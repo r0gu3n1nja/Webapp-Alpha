@@ -1,23 +1,23 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `step0-audit` after the AI Studio cleanup (`bdc6039`). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings below were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
 | Command | Result |
 |---|---|
-| `npm install` | Passes (203 packages after cleanup). |
+| `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm run build` | Passes. Main chunk `index-*.js` 677.6 kB (202.1 kB gzip) — over Vite's 500 kB warning. `CodeMirrorEditor-*.js` 419.5 kB is lazy. Vite warns `__dirname` in `vite.config.ts` is unsupported by the future native config loader. |
-| Tests | None. No test runner installed. |
+| `npm test` (Vitest) | 38 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`. |
+| `npm run build` | Passes. Main chunk 324 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy. |
 
 ## Folder map
 
 ```text
 src/
   main.tsx              createRoot + StrictMode, imports tokens.css + global.css
-  App.tsx               ThemeProvider > ToastProvider > BrowserRouter > AppRoutes
-  routes.tsx            all routes (no React.lazy at route level)
+  App.tsx               ToastProvider > ThemeProvider > BrowserRouter > AppRoutes
+  routes.tsx            all routes; main screens are React.lazy
   types/models.ts       domain types, Viewer, DataEnvelope, theme metadata, topic palette/icons
   data/
     store.ts            DataStore interface + LocalStorageStore (only class the UI imports)
@@ -41,7 +41,8 @@ src/
 
 - `ThemeProvider` sets `data-theme` on the document; theme stored via `dataStore.saveTheme`.
 - `ToastProvider` exposes `showToast(message, tone, action?)`.
-- `AuthProvider` wraps every route **except** `/s/:shareToken`, so the public route never auto-signs-in.
+- `AuthProvider` wraps every route **except** `/s/:shareToken`, so the public route never auto-signs-in. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load, with "Back up and reset" when saved data is unreadable.
+- `AppShell` wraps its `<Outlet />` in `Suspense` for the lazy screens.
 
 | Route | Screen |
 |---|---|
@@ -61,20 +62,22 @@ src/
 
 ## Data layer
 
-All methods are async and take the `viewer` first; reads filter through `permissions.ts`, writes call `assertOwner(viewer)`. Every write calls `notify()`, and `useAsyncResource` re-fetches on every notification.
+All methods are async and take the `viewer` first; reads filter through `permissions.ts`; creates call `assertOwner(viewer)` and updates/deletes call `assertCanEdit(viewer, item)` (`canEdit`). Every write calls `notify()`, and `useAsyncResource` re-fetches on every notification.
 
 | Group | Methods |
 |---|---|
-| Users/session | `getUsers`, `getFriends`, `getSession`, `saveSession`, `getTheme`, `saveTheme` |
+| Users/session | `getUsers`, `getFriends` (Owner only), `getSession`, `saveSession`, `getTheme`, `saveTheme` |
 | Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
 | Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard` (no update/delete yet) |
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
-| Other | `getByShareToken`, `search`, `resetDemoData`, `subscribe` |
+| Other | `getByShareToken`, `search`, `resetDemoData`, `recoverUnreadableData`, `subscribe` |
 
-Storage keys: `learning_hub_data` (envelope, `schemaVersion: 1`), `learning_hub_session` (`{ userId, viewingAsRole }`), `learning_hub_prefs` (`{ theme }`). Seed is written only when the data key is absent. `migrateEnvelope` accepts version 1 only and defaults missing collections to `[]`.
+Storage keys: `learning_hub_data` (envelope, `schemaVersion: 1`), `learning_hub_session` (`{ userId, viewingAsRole }`), `learning_hub_prefs` (`{ theme }`), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`). Seed is written only when the data key is absent. `migrateEnvelope` accepts version 1 only and defaults missing collections to `[]`; unparseable or unknown-version data throws `StoredDataError`.
+
+`getFriends` returns the list to the Owner only.
 
 `localStorage` is referenced only in `src/data/envelope.ts`, which only `store.ts` imports. No UI file touches storage directly.
 
@@ -187,3 +190,28 @@ None found.
 - CodeMirror is lazy-loaded and the editor is theme-synced via tokens.
 
 Not checked in this pass: colour contrast per theme, the mobile layout below 900 px, and keyboard focus order. These are planned for the Phase 6 accessibility audit unless you want them now.
+
+## Step 0.3 status
+
+| Finding | Status | Commit |
+|---|---|---|
+| M9 tests | Done — Vitest + 38 tests | `fc3488d` |
+| H1 silent flush failures | Fixed — error toast | `f3d7fe5` |
+| M1 store writes ignore `canEdit` | Fixed | `d8a3343` |
+| M3 friends' emails visible to Friends | Fixed — Owner only; section hidden for Friends | `7655469` |
+| M5 unreadable data breaks the app | Fixed — recovery screen with backup | `0ec99e4` |
+| M7 677 kB main chunk | Fixed — 324 kB | `93bc23a` |
+| M8 stale responses / loading flicker | Fixed | `3e82fb7` |
+| L6 stray `eslint-disable` comments | Removed with M8 | `3e82fb7` |
+| L1 "Unavailable item" while loading | Fixed — "Loading link…" | `e47c552` |
+| L4, L5 AI Studio config leftovers | Removed | `b08a808` |
+| L7 hard-coded code-block colours | Fixed (whiteboard `#FFFFFF` left for Phase 4) | `d25ad3a` |
+| L8 theme save errors ignored | Fixed | `05ce9f5` |
+| L10 README | Updated | this commit |
+| M2 page tokens revive with topic | **Open — needs your decision** | — |
+| M4 `shareToken` sent to Friends | **Open — tied to spec question 5** | — |
+| M6 `beforeunload` relies on sync writes | Open — only matters once the store is async | — |
+| L2 search-by-content oracle | Open — accept or fix? | — |
+| L3 `getUsers` without viewer | Open — mock auth, until real auth | — |
+| L9 files over ~250 lines | Open — split when next touched | — |
+| Spec vs code table | **Open — needs your answers** | — |
