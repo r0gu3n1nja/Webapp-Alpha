@@ -1,0 +1,146 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { User } from '../types/models';
+import { DATA_STORAGE_KEY, readEnvelope } from './envelope';
+import { SEED_FRIEND_ID, SEED_OWNER_ID } from './seed';
+import { LocalStorageStore } from './store';
+
+const OWNER: User = { id: SEED_OWNER_ID, name: 'Owner', email: 'owner@example.test', role: 'owner' };
+const FRIEND: User = { id: SEED_FRIEND_ID, name: 'Friend', email: 'friend@example.test', role: 'friend' };
+
+let storage: Map<string, string>;
+let store: LocalStorageStore;
+
+beforeEach(() => {
+  storage = new Map();
+  // Tests run in Node; only the localStorage surface envelope.ts uses is needed.
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    },
+  });
+  store = new LocalStorageStore();
+});
+
+function privateTitles() {
+  const data = readEnvelope();
+  const topicById = new Map(data.topics.map((t) => [t.id, t]));
+  return {
+    topics: data.topics.filter((t) => t.visibility === 'private').map((t) => t.name),
+    pages: data.pages
+      .filter((p) => p.visibility === 'private' || topicById.get(p.topicId)?.visibility === 'private')
+      .map((p) => p.title),
+    notes: data.notes.filter((n) => n.visibility === 'private').map((n) => n.title),
+    snippets: data.snippets.filter((s) => s.visibility === 'private').map((s) => s.title),
+  };
+}
+
+describe('seed bootstrapping', () => {
+  it('seeds when the key is absent', async () => {
+    expect(storage.has(DATA_STORAGE_KEY)).toBe(false);
+    expect((await store.getTopics(OWNER)).length).toBeGreaterThan(0);
+    expect(storage.has(DATA_STORAGE_KEY)).toBe(true);
+  });
+
+  it('does not re-seed an emptied workspace', async () => {
+    const empty = { ...readEnvelope(), topics: [], pages: [], notes: [], snippets: [], whiteboards: [] };
+    storage.set(DATA_STORAGE_KEY, JSON.stringify(empty));
+    expect(await store.getTopics(OWNER)).toEqual([]);
+  });
+});
+
+describe('read filtering', () => {
+  it('never returns private items to a friend', async () => {
+    const secret = privateTitles();
+    expect(secret.topics.length + secret.pages.length + secret.notes.length).toBeGreaterThan(0);
+
+    const topics = await store.getTopics(FRIEND);
+    const pages = (await Promise.all(topics.map((t) => store.getPagesByTopic(FRIEND, t.id)))).flat();
+    for (const name of secret.topics) expect(topics.map((t) => t.name)).not.toContain(name);
+    for (const title of secret.pages) expect(pages.map((p) => p.title)).not.toContain(title);
+    for (const title of secret.notes) expect((await store.getNotes(FRIEND)).map((n) => n.title)).not.toContain(title);
+    for (const title of secret.snippets) expect((await store.getSnippets(FRIEND)).map((s) => s.title)).not.toContain(title);
+  });
+
+  it('returns nothing to an anonymous viewer', async () => {
+    expect(await store.getTopics(null)).toEqual([]);
+    expect(await store.getNotes(null)).toEqual([]);
+    expect(await store.getSnippets(null)).toEqual([]);
+    expect(await store.search(null, 'a')).toEqual([]);
+  });
+
+  it('returns null for a private item fetched directly by a friend', async () => {
+    const privateNote = readEnvelope().notes.find((n) => n.visibility === 'private');
+    expect(privateNote).toBeDefined();
+    expect(await store.getNote(FRIEND, privateNote!.id)).toBeNull();
+    expect(await store.getNote(OWNER, privateNote!.id)).not.toBeNull();
+  });
+
+  it('keeps private titles out of a friend’s search results', async () => {
+    const secret = privateTitles();
+    for (const title of [...secret.topics, ...secret.pages, ...secret.notes, ...secret.snippets]) {
+      const results = await store.search(FRIEND, title);
+      for (const r of results) {
+        expect(r.title).not.toBe(title);
+        expect(r.subtitle ?? '').not.toContain(title);
+      }
+    }
+  });
+});
+
+describe('writes', () => {
+  it('rejects every write from friends and anonymous viewers', async () => {
+    const note = readEnvelope().notes[0];
+    for (const viewer of [FRIEND, null]) {
+      await expect(store.updateNote(viewer, note.id, { title: 'x' })).rejects.toThrow();
+      await expect(store.deleteNote(viewer, note.id)).rejects.toThrow();
+      await expect(store.createNote(viewer, { title: 'x' })).rejects.toThrow();
+      await expect(store.resetDemoData(viewer)).rejects.toThrow();
+    }
+    expect(readEnvelope().notes.find((n) => n.id === note.id)?.title).toBe(note.title);
+  });
+
+  it('issues a share token on entering link and clears it on leaving', async () => {
+    const note = await store.createNote(OWNER, { title: 'n' });
+    expect(note.shareToken).toBeUndefined();
+    const linked = await store.updateNote(OWNER, note.id, { visibility: 'link' });
+    expect(linked.shareToken).toBeTruthy();
+    expect((await store.updateNote(OWNER, note.id, { title: 'n2' })).shareToken).toBe(linked.shareToken);
+    expect((await store.updateNote(OWNER, note.id, { visibility: 'friends' })).shareToken).toBeUndefined();
+
+    const snippet = await store.createSnippet(OWNER, { title: 's', visibility: 'link' });
+    expect(snippet.shareToken).toBeTruthy();
+    expect((await store.updateSnippet(OWNER, snippet.id, { visibility: 'private' })).shareToken).toBeUndefined();
+
+    const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
+    expect(topic.shareToken).toBeTruthy();
+    expect((await store.updateTopic(OWNER, topic.id, { visibility: 'friends' })).shareToken).toBeUndefined();
+  });
+
+  it('defaults "Save as snippet"-style creates to private', async () => {
+    expect((await store.createSnippet(OWNER, { title: 's' })).visibility).toBe('private');
+  });
+
+  it('refuses progress on a page the friend cannot view', async () => {
+    const data = readEnvelope();
+    const privateTopic = data.topics.find((t) => t.visibility === 'private')!;
+    const hiddenPage = data.pages.find((p) => p.topicId === privateTopic.id)!;
+    await expect(store.togglePageProgress(FRIEND, hiddenPage.topicId, hiddenPage.id)).rejects.toThrow();
+  });
+});
+
+describe('share token lookup', () => {
+  it('does not open a link page inside a private topic', async () => {
+    const data = readEnvelope();
+    const topicById = new Map(data.topics.map((t) => [t.id, t]));
+    const blocked = data.pages.find((p) => p.shareToken && topicById.get(p.topicId)?.visibility !== 'link');
+    expect(blocked).toBeDefined();
+    expect(await store.getByShareToken(blocked!.shareToken!)).toBeNull();
+  });
+
+  it('returns nothing for an unknown or empty token', async () => {
+    expect(await store.getByShareToken('nope')).toBeNull();
+    expect(await store.getByShareToken('  ')).toBeNull();
+  });
+});
