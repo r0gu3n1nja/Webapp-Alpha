@@ -156,6 +156,39 @@ describe('writes', () => {
     expect(readEnvelope()).toEqual(data);
   });
 
+  it('clears page share tokens when their topic leaves link, so old page links stay dead', async () => {
+    const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
+    const page = await store.createPage(OWNER, { topicId: topic.id, title: 'p', visibility: 'link' });
+    const oldToken = page.shareToken!;
+    expect(await store.getByShareToken(oldToken)).not.toBeNull();
+
+    await store.updateTopic(OWNER, topic.id, { visibility: 'private' });
+    expect((await store.getPage(OWNER, topic.id, page.id))?.shareToken).toBeUndefined();
+
+    await store.updateTopic(OWNER, topic.id, { visibility: 'link' });
+    expect(await store.getByShareToken(oldToken)).toBeNull();
+    const newToken = (await store.getPage(OWNER, topic.id, page.id))?.shareToken;
+    expect(newToken).toBeTruthy();
+    expect(newToken).not.toBe(oldToken);
+    expect(await store.getByShareToken(newToken!)).not.toBeNull();
+  });
+
+  it('does not revive page tokens left over from before revocation existed', async () => {
+    const data = readEnvelope();
+    const topicById = new Map(data.topics.map((t) => [t.id, t]));
+    const stale = data.pages.find((p) => p.shareToken && topicById.get(p.topicId)?.visibility === 'private');
+    expect(stale).toBeDefined();
+    await store.updateTopic(OWNER, stale!.topicId, { visibility: 'link' });
+    expect(await store.getByShareToken(stale!.shareToken!)).toBeNull();
+  });
+
+  it('leaves page tokens alone when a link topic is edited without leaving link', async () => {
+    const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
+    const page = await store.createPage(OWNER, { topicId: topic.id, title: 'p', visibility: 'link' });
+    await store.updateTopic(OWNER, topic.id, { name: 'renamed' });
+    expect(await store.getByShareToken(page.shareToken!)).not.toBeNull();
+  });
+
   it('issues a share token on entering link and clears it on leaving', async () => {
     const note = await store.createNote(OWNER, { title: 'n' });
     expect(note.shareToken).toBeUndefined();

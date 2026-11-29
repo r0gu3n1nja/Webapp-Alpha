@@ -61,8 +61,28 @@ export function applyUpdateTopic(
     nextEnvelope: {
       ...envelope,
       topics: envelope.topics.map((item) => (item.id === topicId ? updated : item)),
+      pages: envelope.pages.map((page) =>
+        page.topicId === topicId
+          ? withTopicShareState(page, existing.visibility, nextVisibility)
+          : page,
+      ),
     },
   };
+}
+
+/**
+ * Page links only work while the topic is 'link'. Revoking them when the topic leaves 'link',
+ * and re-issuing on entry (which also covers tokens left over from before this rule existed),
+ * means an old page URL never comes back to life.
+ */
+function withTopicShareState(page: Page, before: Visibility, after: Visibility): Page {
+  if (after !== 'link') {
+    return page.shareToken ? { ...page, shareToken: undefined } : page;
+  }
+  if (before !== 'link' && page.visibility === 'link') {
+    return { ...page, shareToken: crypto.randomUUID() };
+  }
+  return page;
 }
 
 export function applyDeleteTopic(envelope: DataEnvelope, topicId: string): DataEnvelope {
