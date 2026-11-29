@@ -1,29 +1,11 @@
 import { useCallback } from 'react';
 import { dataStore } from '../data/store';
 import type { Viewer } from '../types/models';
-import { UNAVAILABLE_ITEM_LABEL } from '../utils/unavailableItem';
+import { resolveInternalHref } from '../utils/internalLinks';
+import type { AccessibleTitleIndex, InternalLinkResolution } from '../utils/internalLinks';
 import { useAsyncResource } from './useAsyncResource';
 
-export interface InternalLinkResolution {
-  accessible: boolean;
-  label: string;
-}
-
 export type InternalLinkResolver = (href: string) => InternalLinkResolution | null;
-
-interface AccessibleIndex {
-  topics: Map<string, string>;
-  pages: Map<string, string>;
-  notes: Map<string, string>;
-  snippets: Map<string, string>;
-  whiteboards: Map<string, string>;
-}
-
-const BOARD_PATH = /^\/boards\/([^/?#]+)$/;
-const TOPIC_PAGE_PATH = /^\/topics\/([^/?#]+)\/([^/?#]+)$/;
-const TOPIC_PATH = /^\/topics\/([^/?#]+)$/;
-const NOTE_PATH = /^\/notes\/([^/?#]+)$/;
-const SNIPPET_PATH = /^\/snippets\/([^/?#]+)$/;
 
 /**
  * Loads viewer-accessible resource titles through DataStore so internal Markdown links
@@ -31,7 +13,7 @@ const SNIPPET_PATH = /^\/snippets\/([^/?#]+)$/;
  * always display live viewer-accessible titles or "Unavailable item" with no title leaked.
  */
 export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
-  const { data } = useAsyncResource<AccessibleIndex>(
+  const { data } = useAsyncResource<AccessibleTitleIndex>(
     async () => {
       const [topics, notes, snippets, whiteboards] = await Promise.all([
         dataStore.getTopics(viewer),
@@ -74,49 +56,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         return { accessible: false, label: 'Loading link…' };
       }
 
-      const cleanPath = trimmed.split(/[?#]/)[0];
-
-      const boardMatch = BOARD_PATH.exec(cleanPath);
-      if (boardMatch) {
-        const title = data.whiteboards.get(boardMatch[1]);
-        return title
-          ? { accessible: true, label: title }
-          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
-      }
-
-      const topicPageMatch = TOPIC_PAGE_PATH.exec(cleanPath);
-      if (topicPageMatch) {
-        const title = data.pages.get(`${topicPageMatch[1]}/${topicPageMatch[2]}`);
-        return title
-          ? { accessible: true, label: title }
-          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
-      }
-
-      const topicMatch = TOPIC_PATH.exec(cleanPath);
-      if (topicMatch) {
-        const name = data.topics.get(topicMatch[1]);
-        return name
-          ? { accessible: true, label: name }
-          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
-      }
-
-      const noteMatch = NOTE_PATH.exec(cleanPath);
-      if (noteMatch) {
-        const title = data.notes.get(noteMatch[1]);
-        return title
-          ? { accessible: true, label: title }
-          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
-      }
-
-      const snippetMatch = SNIPPET_PATH.exec(cleanPath);
-      if (snippetMatch) {
-        const title = data.snippets.get(snippetMatch[1]);
-        return title
-          ? { accessible: true, label: title }
-          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
-      }
-
-      return null;
+      return resolveInternalHref(trimmed, data);
     },
     [data],
   );

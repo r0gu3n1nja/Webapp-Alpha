@@ -10,6 +10,8 @@ import type {
   TopicProgressSummary,
   Viewer,
 } from '../types/models';
+import { resolveInternalHref, resolveLinkTextForSearch } from '../utils/internalLinks';
+import type { AccessibleTitleIndex } from '../utils/internalLinks';
 import { UNAVAILABLE_ITEM_LABEL } from '../utils/unavailableItem';
 
 export function buildTopicProgressSummaries(
@@ -77,6 +79,21 @@ export function runAuthorizedSearch(
   const visibleTopicMap = new Map(visibleTopics.map((topic) => [topic.id, topic]));
   const results: SearchResult[] = [];
 
+  // Same titles the renderer's link resolver uses, so search sees exactly the rendered link text.
+  const titleIndex: AccessibleTitleIndex = {
+    topics: new Map(visibleTopics.map((topic) => [topic.id, topic.name])),
+    pages: new Map(
+      envelope.pages
+        .filter((page) => canViewPage(viewer, page, visibleTopicMap.get(page.topicId)))
+        .map((page) => [`${page.topicId}/${page.id}`, page.title]),
+    ),
+    notes: new Map(envelope.notes.filter((n) => canView(viewer, n)).map((n) => [n.id, n.title])),
+    snippets: new Map(envelope.snippets.filter((s) => canView(viewer, s)).map((s) => [s.id, s.title])),
+    whiteboards: new Map(envelope.whiteboards.filter((b) => canView(viewer, b)).map((b) => [b.id, b.title])),
+  };
+  const searchableMarkdown = (markdown: string) =>
+    resolveLinkTextForSearch(markdown, (href) => resolveInternalHref(href, titleIndex)).toLowerCase();
+
   for (const topic of visibleTopics) {
     if (
       topic.name.toLowerCase().includes(term) ||
@@ -101,7 +118,7 @@ export function runAuthorizedSearch(
     }
     if (
       page.title.toLowerCase().includes(term) ||
-      page.contentMd.toLowerCase().includes(term)
+      searchableMarkdown(page.contentMd).includes(term)
     ) {
       results.push({
         id: page.id,
@@ -121,7 +138,7 @@ export function runAuthorizedSearch(
     }
     const matches =
       note.title.toLowerCase().includes(term) ||
-      note.contentMd.toLowerCase().includes(term) ||
+      searchableMarkdown(note.contentMd).includes(term) ||
       note.tags.some((tag) => tag.toLowerCase().includes(term));
     if (matches) {
       results.push({
@@ -143,7 +160,7 @@ export function runAuthorizedSearch(
     const matches =
       snippet.title.toLowerCase().includes(term) ||
       snippet.code.toLowerCase().includes(term) ||
-      snippet.description.toLowerCase().includes(term) ||
+      searchableMarkdown(snippet.description).includes(term) ||
       snippet.language.toLowerCase().includes(term) ||
       snippet.tags.some((tag) => tag.toLowerCase().includes(term));
     if (matches) {

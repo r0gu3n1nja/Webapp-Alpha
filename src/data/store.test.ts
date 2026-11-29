@@ -174,6 +174,25 @@ describe('links to items the viewer cannot access', () => {
   });
 });
 
+describe('search on link text', () => {
+  it('matches the text a friend would see, not a hidden title behind a link', async () => {
+    const data = readEnvelope();
+    const hiddenTopic = data.topics.find((t) => t.visibility === 'private')!;
+    const openTopic = data.topics.find((t) => t.visibility === 'friends')!;
+    await store.createNote(OWNER, {
+      title: 'linkcheck note',
+      visibility: 'friends',
+      contentMd: `See [Xyzzy hidden plan](/topics/${hiddenTopic.id}) and [anything](/topics/${openTopic.id}).`,
+    });
+
+    expect(await store.search(FRIEND, 'Xyzzy')).toEqual([]);
+    expect((await store.search(OWNER, 'Xyzzy')).length).toBe(0);
+    expect((await store.search(OWNER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
+    expect((await store.search(FRIEND, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(false);
+    expect((await store.search(FRIEND, openTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
+  });
+});
+
 describe('writes', () => {
   it('rejects every write from friends and anonymous viewers', async () => {
     const note = readEnvelope().notes[0];
