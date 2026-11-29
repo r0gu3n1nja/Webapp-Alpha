@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-excalidraw-assets.mjs",
     "dev": "vite --port=3000",
+    "prebuild": "node scripts/copy-excalidraw-assets.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
