@@ -350,6 +350,19 @@ describe('whiteboards', () => {
     expect(cleared.scene).toEqual(scene);
   });
 
+  it('drops the linked page when the topic changes to one the page does not belong to', async () => {
+    const data = readEnvelope();
+    const page = data.pages[0];
+    const otherTopic = data.topics.find((t) => t.id !== page.topicId)!;
+    const board = await store.createWhiteboard(OWNER, { title: 'b', topicId: page.topicId, pageId: page.id });
+
+    expect((await store.updateWhiteboard(OWNER, board.id, { topicId: page.topicId })).pageId).toBe(page.id);
+    expect((await store.updateWhiteboard(OWNER, board.id, { topicId: otherTopic.id })).pageId).toBeUndefined();
+
+    await store.updateWhiteboard(OWNER, board.id, { topicId: page.topicId, pageId: page.id });
+    expect((await store.updateWhiteboard(OWNER, board.id, { topicId: null })).pageId).toBeUndefined();
+  });
+
   it('deletes a board and its share link', async () => {
     const board = await store.createWhiteboard(OWNER, { title: 'b', visibility: 'link' });
     await store.deleteWhiteboard(OWNER, board.id);

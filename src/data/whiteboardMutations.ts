@@ -19,12 +19,25 @@ export function applyUpdateWhiteboard(
   }
 
   const nextVisibility = patch.visibility ?? existing.visibility;
+  const nextTopicId = patch.topicId === null ? undefined : (patch.topicId ?? existing.topicId);
+  let nextPageId = patch.pageId === null ? undefined : (patch.pageId ?? existing.pageId);
+
+  // If topic changed or cleared, keep the page only if it belongs to the new topic (same as notes)
+  if (patch.topicId !== undefined && patch.pageId === undefined && nextPageId) {
+    const pageMatchesTopic =
+      !!nextTopicId &&
+      envelope.pages.some((page) => page.id === nextPageId && page.topicId === nextTopicId);
+    if (!pageMatchesTopic) {
+      nextPageId = undefined;
+    }
+  }
+
   const updated: Whiteboard = {
     ...existing,
     title: patch.title !== undefined ? patch.title.trim() || 'Untitled whiteboard' : existing.title,
     scene: patch.scene !== undefined ? patch.scene : existing.scene,
-    topicId: patch.topicId === null ? undefined : (patch.topicId ?? existing.topicId),
-    pageId: patch.pageId === null ? undefined : (patch.pageId ?? existing.pageId),
+    topicId: nextTopicId,
+    pageId: nextPageId,
     visibility: nextVisibility,
     shareToken: nextVisibility === 'link' ? (existing.shareToken ?? crypto.randomUUID()) : undefined,
     updatedAt: new Date().toISOString(),
