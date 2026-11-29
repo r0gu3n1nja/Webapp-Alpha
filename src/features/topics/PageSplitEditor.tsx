@@ -101,9 +101,14 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
         current.contentMd !== lastSavedRef.current.contentMd
       ) {
         lastSavedRef.current = { ...current };
-        void dataStore.updatePage(viewerRef.current, topicId, page.id, {
+        dataStore.updatePage(viewerRef.current, topicId, page.id, {
           title: current.title,
           contentMd: current.contentMd,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
     };
@@ -113,7 +118,7 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
       window.removeEventListener('beforeunload', flushPending);
       flushPending();
     };
-  }, [page.id, topicId]);
+  }, [page.id, topicId, showToast]);
 
   const handleDone = async () => {
     if (timerRef.current !== null) {

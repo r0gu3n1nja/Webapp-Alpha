@@ -140,9 +140,14 @@ export function NoteEditorPane({
         (prev.title !== lastSavedRef.current.title ||
           prev.contentMd !== lastSavedRef.current.contentMd)
       ) {
-        void dataStore.updateNote(viewerRef.current, prev.id, {
+        dataStore.updateNote(viewerRef.current, prev.id, {
           title: prev.title,
           contentMd: prev.contentMd,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
       setTitle(note.title);
@@ -151,7 +156,7 @@ export function NoteEditorPane({
       draftRef.current = { id: note.id, title: note.title, contentMd: note.contentMd };
       setStatus('saved');
     }
-  }, [note.id, note.title, note.contentMd]);
+  }, [note.id, note.title, note.contentMd, showToast]);
 
   // Debounced autosave for title and Markdown content
   useEffect(() => {
@@ -197,9 +202,14 @@ export function NoteEditorPane({
           current.contentMd !== lastSavedRef.current.contentMd)
       ) {
         lastSavedRef.current = { ...current };
-        void dataStore.updateNote(viewerRef.current, current.id, {
+        dataStore.updateNote(viewerRef.current, current.id, {
           title: current.title,
           contentMd: current.contentMd,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
     };
@@ -209,7 +219,7 @@ export function NoteEditorPane({
       window.removeEventListener('beforeunload', flushSynchronously);
       flushSynchronously();
     };
-  }, []);
+  }, [showToast]);
 
   const applyTextareaEdit = (transform: (value: string, start: number, end: number) => TextEditResult) => {
     const el = textareaRef.current;
