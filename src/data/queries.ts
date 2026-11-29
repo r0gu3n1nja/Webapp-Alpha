@@ -6,9 +6,13 @@ import {
 import type {
   DataEnvelope,
   SearchResult,
+  Topic,
   TopicProgressSummary,
   Viewer,
 } from '../types/models';
+import { resolveInternalHref, resolveLinkTextForSearch } from '../utils/internalLinks';
+import type { AccessibleTitleIndex } from '../utils/internalLinks';
+import { UNAVAILABLE_ITEM_LABEL } from '../utils/unavailableItem';
 
 export function buildTopicProgressSummaries(
   envelope: DataEnvelope,
@@ -50,6 +54,13 @@ export function buildTopicProgressSummaries(
   });
 }
 
+function linkedTopicName(topicId: string | undefined, visible: Map<string, Topic>): string | undefined {
+  if (!topicId) {
+    return undefined;
+  }
+  return visible.get(topicId)?.name ?? UNAVAILABLE_ITEM_LABEL;
+}
+
 /**
  * Searches across all viewer-accessible records.
  * Never attaches an inaccessible parent topic's title to a note, snippet, or whiteboard.
@@ -67,6 +78,21 @@ export function runAuthorizedSearch(
   const visibleTopics = envelope.topics.filter((topic) => canView(viewer, topic));
   const visibleTopicMap = new Map(visibleTopics.map((topic) => [topic.id, topic]));
   const results: SearchResult[] = [];
+
+  // Same titles the renderer's link resolver uses, so search sees exactly the rendered link text.
+  const titleIndex: AccessibleTitleIndex = {
+    topics: new Map(visibleTopics.map((topic) => [topic.id, topic.name])),
+    pages: new Map(
+      envelope.pages
+        .filter((page) => canViewPage(viewer, page, visibleTopicMap.get(page.topicId)))
+        .map((page) => [`${page.topicId}/${page.id}`, page.title]),
+    ),
+    notes: new Map(envelope.notes.filter((n) => canView(viewer, n)).map((n) => [n.id, n.title])),
+    snippets: new Map(envelope.snippets.filter((s) => canView(viewer, s)).map((s) => [s.id, s.title])),
+    whiteboards: new Map(envelope.whiteboards.filter((b) => canView(viewer, b)).map((b) => [b.id, b.title])),
+  };
+  const searchableMarkdown = (markdown: string) =>
+    resolveLinkTextForSearch(markdown, (href) => resolveInternalHref(href, titleIndex)).toLowerCase();
 
   for (const topic of visibleTopics) {
     if (
@@ -92,7 +118,7 @@ export function runAuthorizedSearch(
     }
     if (
       page.title.toLowerCase().includes(term) ||
-      page.contentMd.toLowerCase().includes(term)
+      searchableMarkdown(page.contentMd).includes(term)
     ) {
       results.push({
         id: page.id,
@@ -112,15 +138,14 @@ export function runAuthorizedSearch(
     }
     const matches =
       note.title.toLowerCase().includes(term) ||
-      note.contentMd.toLowerCase().includes(term) ||
+      searchableMarkdown(note.contentMd).includes(term) ||
       note.tags.some((tag) => tag.toLowerCase().includes(term));
     if (matches) {
-      const linkedTopic = note.topicId ? visibleTopicMap.get(note.topicId) : undefined;
       results.push({
         id: note.id,
         type: 'note',
         title: note.title,
-        subtitle: linkedTopic?.name,
+        subtitle: linkedTopicName(note.topicId, visibleTopicMap),
         href: `/notes/${note.id}`,
         visibility: note.visibility,
         updatedAt: note.updatedAt,
@@ -135,16 +160,16 @@ export function runAuthorizedSearch(
     const matches =
       snippet.title.toLowerCase().includes(term) ||
       snippet.code.toLowerCase().includes(term) ||
-      snippet.description.toLowerCase().includes(term) ||
+      searchableMarkdown(snippet.description).includes(term) ||
       snippet.language.toLowerCase().includes(term) ||
       snippet.tags.some((tag) => tag.toLowerCase().includes(term));
     if (matches) {
-      const linkedTopic = snippet.topicId ? visibleTopicMap.get(snippet.topicId) : undefined;
+      const topicName = linkedTopicName(snippet.topicId, visibleTopicMap);
       results.push({
         id: snippet.id,
         type: 'snippet',
         title: snippet.title,
-        subtitle: linkedTopic ? `${snippet.language} · ${linkedTopic.name}` : snippet.language,
+        subtitle: topicName ? `${snippet.language} · ${topicName}` : snippet.language,
         href: `/snippets/${snippet.id}`,
         visibility: snippet.visibility,
         updatedAt: snippet.updatedAt,
@@ -157,12 +182,11 @@ export function runAuthorizedSearch(
       continue;
     }
     if (board.title.toLowerCase().includes(term)) {
-      const linkedTopic = board.topicId ? visibleTopicMap.get(board.topicId) : undefined;
       results.push({
         id: board.id,
         type: 'whiteboard',
         title: board.title,
-        subtitle: linkedTopic?.name,
+        subtitle: linkedTopicName(board.topicId, visibleTopicMap),
         href: `/boards/${board.id}`,
         visibility: board.visibility,
         updatedAt: board.updatedAt,

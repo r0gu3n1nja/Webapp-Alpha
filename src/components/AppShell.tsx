@@ -1,5 +1,5 @@
 import { Menu, Search, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { QuickSearchModal } from '../features/search/QuickSearchModal';
@@ -108,7 +108,15 @@ export function AppShell() {
 
         <main className={styles.main}>
           <div className={styles.content}>
-            <Outlet />
+            <Suspense
+              fallback={
+                <div className={styles.routeLoading} role="status">
+                  Loading…
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

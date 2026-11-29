@@ -31,6 +31,9 @@
   --color-code-bg: #0D1219;
   --color-code-header: #161E2A;
   --color-code-text: #E6EDF3;
+  /* Code surfaces are dark in every theme, so these aren't overridden per theme. */
+  --color-code-button-bg: rgba(255, 255, 255, 0.06);
+  --color-code-button-hover: rgba(255, 255, 255, 0.14);
 
   /* Curated Topic Colours */
   --topic-teal: #14B8A6;

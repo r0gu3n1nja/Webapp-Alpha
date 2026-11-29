@@ -1,4 +1,5 @@
 import {
+  canEdit,
   canTrackProgress,
   canView,
   canViewByShareToken,
@@ -7,6 +8,7 @@ import {
   isOwner,
 } from '../auth/permissions';
 import type {
+  Base,
   Friend,
   Note,
   Page,
@@ -25,11 +27,13 @@ import type {
   Whiteboard,
 } from '../types/models';
 import {
+  backUpAndReseed,
   readEnvelope,
   readSessionStorage,
   readThemePreference,
   writeEnvelope,
   writeSessionStorage,
+  StoredDataError,
   writeThemePreference,
 } from './envelope';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
@@ -58,6 +62,7 @@ import type {
 import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
 import { normalizeTags } from '../utils/tags';
 
+export { StoredDataError };
 export type {
   ImportMarkdownInput,
   UpdateNotePatch,
@@ -162,6 +167,8 @@ export interface DataStore {
   getByShareToken(shareToken: string): Promise<SharedResource | null>;
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
   resetDemoData(viewer: Viewer): Promise<void>;
+  /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
+  recoverUnreadableData(): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -170,6 +177,31 @@ function assertOwner(viewer: Viewer): User {
     throw new Error('Only the workspace owner can make changes.');
   }
   return viewer;
+}
+
+/**
+ * Store-side twin of the UI's edit gating: missing items fall through to the
+ * mutation's own "not found" error.
+ */
+function assertCanEdit(viewer: Viewer, item: Base | undefined): User {
+  const owner = assertOwner(viewer);
+  if (item && !canEdit(owner, item)) {
+    throw new Error('Only the workspace owner can make changes.');
+  }
+  return owner;
+}
+
+function findTopic(topicId: string): Topic | undefined {
+  return readEnvelope().topics.find((item) => item.id === topicId);
+}
+
+function findPage(topicId: string, pageId: string): Page | undefined {
+  return readEnvelope().pages.find((item) => item.id === pageId && item.topicId === topicId);
+}
+
+/** Share tokens are owner-only: anyone else gets the record without one. */
+function forViewer<T extends Base>(viewer: Viewer, item: T): T {
+  return item.shareToken && !canEdit(viewer, item) ? { ...item, shareToken: undefined } : item;
 }
 
 function sortByUpdatedDesc<T extends { updatedAt: string }>(items: T[]): T[] {
@@ -195,7 +227,7 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getFriends(viewer: Viewer): Promise<Friend[]> {
-    return viewer ? [...readEnvelope().friends] : [];
+    return viewer && isOwner(viewer) ? [...readEnvelope().friends] : [];
   }
 
   async getSession(): Promise<SessionState | null> {
@@ -217,12 +249,13 @@ export class LocalStorageStore implements DataStore {
   async getTopics(viewer: Viewer): Promise<Topic[]> {
     return readEnvelope()
       .topics.filter((topic) => canView(viewer, topic))
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => a.order - b.order)
+      .map((topic) => forViewer(viewer, topic));
   }
 
   async getTopic(viewer: Viewer, id: string): Promise<Topic | null> {
     const topic = readEnvelope().topics.find((item) => item.id === id);
-    return topic && canView(viewer, topic) ? topic : null;
+    return topic && canView(viewer, topic) ? forViewer(viewer, topic) : null;
   }
 
   async createTopic(viewer: Viewer, input: CreateTopicInput): Promise<Topic> {
@@ -255,7 +288,7 @@ export class LocalStorageStore implements DataStore {
     topicId: string,
     patch: UpdateTopicPatch,
   ): Promise<Topic> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, findTopic(topicId));
     const { nextEnvelope, updated } = applyUpdateTopic(readEnvelope(), topicId, patch);
     writeEnvelope(nextEnvelope);
     this.notify();
@@ -263,7 +296,7 @@ export class LocalStorageStore implements DataStore {
   }
 
   async deleteTopic(viewer: Viewer, topicId: string): Promise<void> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, findTopic(topicId));
     writeEnvelope(applyDeleteTopic(readEnvelope(), topicId));
     this.notify();
   }
@@ -276,20 +309,21 @@ export class LocalStorageStore implements DataStore {
     }
     return envelope.pages
       .filter((page) => page.topicId === topicId && canViewPage(viewer, page, topic))
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => a.order - b.order)
+      .map((page) => forViewer(viewer, page));
   }
 
   async getPage(viewer: Viewer, topicId: string, pageId: string): Promise<Page | null> {
     const envelope = readEnvelope();
     const topic = envelope.topics.find((item) => item.id === topicId);
     const page = envelope.pages.find((item) => item.id === pageId && item.topicId === topicId);
-    return page && canViewPage(viewer, page, topic) ? page : null;
+    return page && canViewPage(viewer, page, topic) ? forViewer(viewer, page) : null;
   }
 
   async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
-    const owner = assertOwner(viewer);
     const envelope = readEnvelope();
     const topic = envelope.topics.find((item) => item.id === input.topicId);
+    const owner = assertCanEdit(viewer, topic);
     if (!topic) {
       throw new Error('Select a valid topic before adding a page.');
     }
@@ -322,7 +356,7 @@ export class LocalStorageStore implements DataStore {
     pageId: string,
     patch: UpdatePagePatch,
   ): Promise<Page> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, findPage(topicId, pageId));
     const { nextEnvelope, updated } = applyUpdatePage(
       readEnvelope(),
       topicId,
@@ -335,7 +369,7 @@ export class LocalStorageStore implements DataStore {
   }
 
   async deletePage(viewer: Viewer, topicId: string, pageId: string): Promise<void> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, findPage(topicId, pageId));
     writeEnvelope(applyDeletePage(readEnvelope(), topicId, pageId));
     this.notify();
   }
@@ -345,7 +379,7 @@ export class LocalStorageStore implements DataStore {
     topicId: string,
     orderedPageIds: string[],
   ): Promise<void> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, findTopic(topicId));
     writeEnvelope(applyReorderPages(readEnvelope(), topicId, orderedPageIds));
     this.notify();
   }
@@ -355,7 +389,7 @@ export class LocalStorageStore implements DataStore {
     topicId: string,
     input: ImportMarkdownInput,
   ): Promise<Page[]> {
-    const owner = assertOwner(viewer);
+    const owner = assertCanEdit(viewer, findTopic(topicId));
     const { nextEnvelope, createdPages } = applyImportMarkdown(
       readEnvelope(),
       owner,
@@ -368,7 +402,9 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getNotes(viewer: Viewer): Promise<Note[]> {
-    return sortByUpdatedDesc(readEnvelope().notes.filter((note) => canView(viewer, note)));
+    return sortByUpdatedDesc(readEnvelope().notes.filter((note) => canView(viewer, note))).map(
+      (note) => forViewer(viewer, note),
+    );
   }
 
   async getNotesByPage(viewer: Viewer, pageId: string): Promise<Note[]> {
@@ -376,12 +412,12 @@ export class LocalStorageStore implements DataStore {
       readEnvelope().notes.filter(
         (note) => note.pageId === pageId && canView(viewer, note),
       ),
-    );
+    ).map((note) => forViewer(viewer, note));
   }
 
   async getNote(viewer: Viewer, id: string): Promise<Note | null> {
     const note = readEnvelope().notes.find((item) => item.id === id);
-    return note && canView(viewer, note) ? note : null;
+    return note && canView(viewer, note) ? forViewer(viewer, note) : null;
   }
 
   async createNote(viewer: Viewer, input: CreateNoteInput): Promise<Note> {
@@ -408,7 +444,7 @@ export class LocalStorageStore implements DataStore {
   }
 
   async updateNote(viewer: Viewer, noteId: string, patch: UpdateNotePatch): Promise<Note> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, readEnvelope().notes.find((item) => item.id === noteId));
     const { nextEnvelope, updated } = applyUpdateNote(readEnvelope(), noteId, patch);
     writeEnvelope(nextEnvelope);
     this.notify();
@@ -416,18 +452,20 @@ export class LocalStorageStore implements DataStore {
   }
 
   async deleteNote(viewer: Viewer, noteId: string): Promise<void> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, readEnvelope().notes.find((item) => item.id === noteId));
     writeEnvelope(applyDeleteNote(readEnvelope(), noteId));
     this.notify();
   }
 
   async getSnippets(viewer: Viewer): Promise<Snippet[]> {
-    return sortByUpdatedDesc(readEnvelope().snippets.filter((item) => canView(viewer, item)));
+    return sortByUpdatedDesc(readEnvelope().snippets.filter((item) => canView(viewer, item))).map(
+      (item) => forViewer(viewer, item),
+    );
   }
 
   async getSnippet(viewer: Viewer, id: string): Promise<Snippet | null> {
     const snippet = readEnvelope().snippets.find((item) => item.id === id);
-    return snippet && canView(viewer, snippet) ? snippet : null;
+    return snippet && canView(viewer, snippet) ? forViewer(viewer, snippet) : null;
   }
 
   async createSnippet(viewer: Viewer, input: CreateSnippetInput): Promise<Snippet> {
@@ -459,7 +497,7 @@ export class LocalStorageStore implements DataStore {
     snippetId: string,
     patch: UpdateSnippetPatch,
   ): Promise<Snippet> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, readEnvelope().snippets.find((item) => item.id === snippetId));
     const { nextEnvelope, updated } = applyUpdateSnippet(readEnvelope(), snippetId, patch);
     writeEnvelope(nextEnvelope);
     this.notify();
@@ -467,18 +505,20 @@ export class LocalStorageStore implements DataStore {
   }
 
   async deleteSnippet(viewer: Viewer, snippetId: string): Promise<void> {
-    assertOwner(viewer);
+    assertCanEdit(viewer, readEnvelope().snippets.find((item) => item.id === snippetId));
     writeEnvelope(applyDeleteSnippet(readEnvelope(), snippetId));
     this.notify();
   }
 
   async getWhiteboards(viewer: Viewer): Promise<Whiteboard[]> {
-    return sortByUpdatedDesc(readEnvelope().whiteboards.filter((item) => canView(viewer, item)));
+    return sortByUpdatedDesc(readEnvelope().whiteboards.filter((item) => canView(viewer, item))).map(
+      (item) => forViewer(viewer, item),
+    );
   }
 
   async getWhiteboard(viewer: Viewer, id: string): Promise<Whiteboard | null> {
     const board = readEnvelope().whiteboards.find((item) => item.id === id);
-    return board && canView(viewer, board) ? board : null;
+    return board && canView(viewer, board) ? forViewer(viewer, board) : null;
   }
 
   async createWhiteboard(viewer: Viewer, input: CreateWhiteboardInput): Promise<Whiteboard> {
@@ -529,7 +569,11 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]> {
-    return buildTopicProgressSummaries(readEnvelope(), viewer);
+    return buildTopicProgressSummaries(readEnvelope(), viewer).map((summary) => ({
+      ...summary,
+      topic: forViewer(viewer, summary.topic),
+      currentPage: summary.currentPage ? forViewer(viewer, summary.currentPage) : null,
+    }));
   }
 
   async getByShareToken(shareToken: string): Promise<SharedResource | null> {
@@ -541,7 +585,7 @@ export class LocalStorageStore implements DataStore {
 
     const topic = envelope.topics.find((item) => canViewByShareToken(item, shareToken));
     if (topic) {
-      return { kind: 'topic', item: topic };
+      return { kind: 'topic', item: forViewer(null, topic) };
     }
     const page = envelope.pages.find((item) =>
       canViewPageByShareToken(item, topicById.get(item.topicId), shareToken),
@@ -549,20 +593,20 @@ export class LocalStorageStore implements DataStore {
     if (page) {
       const parentTopic = topicById.get(page.topicId);
       if (parentTopic) {
-        return { kind: 'page', item: page, topic: parentTopic };
+        return { kind: 'page', item: forViewer(null, page), topic: forViewer(null, parentTopic) };
       }
     }
     const note = envelope.notes.find((item) => canViewByShareToken(item, shareToken));
     if (note) {
-      return { kind: 'note', item: note };
+      return { kind: 'note', item: forViewer(null, note) };
     }
     const snippet = envelope.snippets.find((item) => canViewByShareToken(item, shareToken));
     if (snippet) {
-      return { kind: 'snippet', item: snippet };
+      return { kind: 'snippet', item: forViewer(null, snippet) };
     }
     const whiteboard = envelope.whiteboards.find((item) => canViewByShareToken(item, shareToken));
     if (whiteboard) {
-      return { kind: 'whiteboard', item: whiteboard };
+      return { kind: 'whiteboard', item: forViewer(null, whiteboard) };
     }
     return null;
   }
@@ -575,6 +619,20 @@ export class LocalStorageStore implements DataStore {
     assertOwner(viewer);
     writeEnvelope(createSeedData());
     this.notify();
+  }
+
+  async recoverUnreadableData(): Promise<void> {
+    try {
+      readEnvelope();
+    } catch (err) {
+      if (err instanceof StoredDataError) {
+        backUpAndReseed();
+        this.notify();
+        return;
+      }
+      throw err;
+    }
+    throw new Error('Saved data is readable; use Reset demo data in Settings instead.');
   }
 }
 

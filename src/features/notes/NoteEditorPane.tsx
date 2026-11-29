@@ -26,6 +26,7 @@ import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Note, Page, Topic, Visibility, Whiteboard } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { toggleTaskAtLine } from '../../utils/markdownChecklist';
 import {
   applyInlineWrap,
@@ -140,9 +141,14 @@ export function NoteEditorPane({
         (prev.title !== lastSavedRef.current.title ||
           prev.contentMd !== lastSavedRef.current.contentMd)
       ) {
-        void dataStore.updateNote(viewerRef.current, prev.id, {
+        dataStore.updateNote(viewerRef.current, prev.id, {
           title: prev.title,
           contentMd: prev.contentMd,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
       setTitle(note.title);
@@ -151,7 +157,7 @@ export function NoteEditorPane({
       draftRef.current = { id: note.id, title: note.title, contentMd: note.contentMd };
       setStatus('saved');
     }
-  }, [note.id, note.title, note.contentMd]);
+  }, [note.id, note.title, note.contentMd, showToast]);
 
   // Debounced autosave for title and Markdown content
   useEffect(() => {
@@ -197,9 +203,14 @@ export function NoteEditorPane({
           current.contentMd !== lastSavedRef.current.contentMd)
       ) {
         lastSavedRef.current = { ...current };
-        void dataStore.updateNote(viewerRef.current, current.id, {
+        dataStore.updateNote(viewerRef.current, current.id, {
           title: current.title,
           contentMd: current.contentMd,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
     };
@@ -209,7 +220,7 @@ export function NoteEditorPane({
       window.removeEventListener('beforeunload', flushSynchronously);
       flushSynchronously();
     };
-  }, []);
+  }, [showToast]);
 
   const applyTextareaEdit = (transform: (value: string, start: number, end: number) => TextEditResult) => {
     const el = textareaRef.current;
@@ -352,27 +363,35 @@ export function NoteEditorPane({
 
           <div className={styles.readMetaRow}>
             <span className={styles.metaText}>Updated {formatShortDate(note.updatedAt)}</span>
-            {linkedTopic ? (
+            {note.topicId ? (
               <>
                 <span className={styles.metaSep} aria-hidden="true">
                   ·
                 </span>
-                <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
-                  {linkedTopic.name}
-                </Link>
+                {linkedTopic ? (
+                  <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
+                    {linkedTopic.name}
+                  </Link>
+                ) : (
+                  <span>{UNAVAILABLE_ITEM_LABEL}</span>
+                )}
               </>
             ) : null}
-            {linkedTopic && linkedPage ? (
+            {note.pageId ? (
               <>
                 <span className={styles.metaSep} aria-hidden="true">
                   /
                 </span>
-                <Link
-                  to={`/topics/${linkedTopic.id}/${linkedPage.id}`}
-                  className={styles.metaLink}
-                >
-                  {linkedPage.title}
-                </Link>
+                {linkedPage ? (
+                  <Link
+                    to={`/topics/${linkedPage.topicId}/${linkedPage.id}`}
+                    className={styles.metaLink}
+                  >
+                    {linkedPage.title}
+                  </Link>
+                ) : (
+                  <span>{UNAVAILABLE_ITEM_LABEL}</span>
+                )}
               </>
             ) : null}
           </div>

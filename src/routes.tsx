@@ -1,22 +1,39 @@
+import { lazy } from 'react';
 import { Outlet, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './auth/AuthContext';
+import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { PhasePlaceholder } from './components/PhasePlaceholder';
+import { AuthErrorScreen } from './features/auth/AuthErrorScreen';
 import { SignInPage } from './features/auth/SignInPage';
-import { HomePage } from './features/home/HomePage';
-import { NotesPage } from './features/notes/NotesPage';
-import { SettingsPage } from './features/settings/SettingsPage';
 import { PublicSharePage } from './features/sharing/PublicSharePage';
 import { SharedPlaceholderPage } from './features/sharing/SharedPlaceholderPage';
-import { SnippetsPage } from './features/snippets/SnippetsPage';
-import { PageReaderPage } from './features/topics/PageReaderPage';
-import { TopicOverviewPage } from './features/topics/TopicOverviewPage';
 import { WhiteboardsPlaceholderPage } from './features/whiteboards/WhiteboardsPlaceholderPage';
+
+// Route-level splitting keeps Markdown, Prism and the editors out of the initial bundle.
+const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
+const NotesPage = lazy(() => import('./features/notes/NotesPage').then((m) => ({ default: m.NotesPage })));
+const PageReaderPage = lazy(() =>
+  import('./features/topics/PageReaderPage').then((m) => ({ default: m.PageReaderPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const SnippetsPage = lazy(() =>
+  import('./features/snippets/SnippetsPage').then((m) => ({ default: m.SnippetsPage })),
+);
+const TopicOverviewPage = lazy(() =>
+  import('./features/topics/TopicOverviewPage').then((m) => ({ default: m.TopicOverviewPage })),
+);
+
+function AuthGate() {
+  const { error } = useAuth();
+  return error ? <AuthErrorScreen /> : <Outlet />;
+}
 
 function AuthenticatedRoutesLayout() {
   return (
     <AuthProvider>
-      <Outlet />
+      <AuthGate />
     </AuthProvider>
   );
 }

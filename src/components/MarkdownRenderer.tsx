@@ -275,7 +275,7 @@ export function MarkdownRenderer({
             if (!resolved.accessible) {
               return (
                 <span className={styles.unavailableLink} aria-disabled="true">
-                  Unavailable item
+                  {resolved.label}
                 </span>
               );
             }

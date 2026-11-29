@@ -1,0 +1,255 @@
+# Learning Hub — Architecture (as implemented)
+
+Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings below were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+
+## Build status
+
+| Command | Result |
+|---|---|
+| `npm install` | Passes. |
+| `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
+| `npm test` (Vitest) | 54 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`. |
+| `npm run build` | Passes. Main chunk 324 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy. |
+
+## Folder map
+
+```text
+src/
+  main.tsx              createRoot + StrictMode, imports tokens.css + global.css
+  App.tsx               ToastProvider > ThemeProvider > BrowserRouter > AppRoutes
+  routes.tsx            all routes; main screens are React.lazy
+  types/models.ts       domain types, Viewer, DataEnvelope, theme metadata, topic palette/icons
+  data/
+    store.ts            DataStore interface + LocalStorageStore (only class the UI imports)
+    envelope.ts         localStorage read/write, schema migration, session + prefs keys
+    queries.ts          read-side helpers: progress summaries, authorized search
+    topicMutations.ts   pure topic/page/import/progress transforms
+    noteSnippetMutations.ts  pure note/snippet transforms
+    seed.ts             demo data + CURRENT_SCHEMA_VERSION
+  auth/
+    permissions.ts      all view/edit/share-token checks
+    AuthContext.tsx     mock session, "viewing as" role, effectiveViewer
+  context/              ThemeContext, ToastContext
+  components/           shared UI (AppShell, Sidebar, MarkdownRenderer, CodeBlock, Modal, …)
+  features/             auth, home, topics, notes, snippets, whiteboards, sharing, search, settings
+  hooks/                useAsyncResource + per-screen data hooks
+  utils/                dates, tags, markdown import/checklist/toolbar, snippet languages, study rank
+  styles/               tokens.css (3 themes), global.css
+```
+
+## Providers and routing
+
+- `ThemeProvider` sets `data-theme` on the document; theme stored via `dataStore.saveTheme`.
+- `ToastProvider` exposes `showToast(message, tone, action?)`.
+- `AuthProvider` wraps every route **except** `/s/:shareToken`, so the public route never auto-signs-in. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load, with "Back up and reset" when saved data is unreadable.
+- `AppShell` wraps its `<Outlet />` in `Suspense` for the lazy screens.
+
+| Route | Screen |
+|---|---|
+| `/s/:shareToken` | `PublicSharePage` — resolves the token, renders a Phase 5 placeholder (no content) |
+| `/signin` | `SignInPage` (mock user picker) |
+| `/` | `HomePage` |
+| `/topics/:topicId` | `TopicOverviewPage` |
+| `/topics/:topicId/:pageId` | `PageReaderPage` (`?edit=1` opens split editor) |
+| `/notes`, `/notes/:id` | `NotesPage` |
+| `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
+| `/boards`, `/boards/:id` | `WhiteboardsPlaceholderPage` (Phase 4) |
+| `/shared` | `SharedPlaceholderPage` (Phase 5) |
+| `/settings` | `SettingsPage` |
+| `*` | "Not available" placeholder |
+
+`AppShell` handles `Ctrl/Cmd+K` (quick search) and `Esc` (close mobile menu); `Modal` handles `Esc`.
+
+## Data layer
+
+All methods are async and take the `viewer` first; reads filter through `permissions.ts`; creates call `assertOwner(viewer)` and updates/deletes call `assertCanEdit(viewer, item)` (`canEdit`). Every write calls `notify()`, and `useAsyncResource` re-fetches on every notification.
+
+| Group | Methods |
+|---|---|
+| Users/session | `getUsers`, `getFriends` (Owner only), `getSession`, `saveSession`, `getTheme`, `saveTheme` |
+| Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
+| Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
+| Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
+| Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
+| Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard` (no update/delete yet) |
+| Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
+| Other | `getByShareToken`, `search`, `resetDemoData`, `recoverUnreadableData`, `subscribe` |
+
+Storage keys: `learning_hub_data` (envelope, `schemaVersion: 1`), `learning_hub_session` (`{ userId, viewingAsRole }`), `learning_hub_prefs` (`{ theme }`), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`). Seed is written only when the data key is absent. `migrateEnvelope` accepts version 1 only and defaults missing collections to `[]`; unparseable or unknown-version data throws `StoredDataError`.
+
+`getFriends` returns the list to the Owner only.
+
+`localStorage` is referenced only in `src/data/envelope.ts`, which only `store.ts` imports. No UI file touches storage directly.
+
+## Permissions (`src/auth/permissions.ts`)
+
+| Function | Rule |
+|---|---|
+| `stricterVisibility(a, b)` | private < friends < link |
+| `getEffectivePageVisibility(page, topic)` | stricter of topic and page; missing topic → `private` |
+| `isOwner(viewer)` | role is `owner` |
+| `canEdit(viewer, item)` | owner role **and** `item.ownerId === viewer.id` |
+| `canView(viewer, item)` | owner of item; or friend and visibility `friends`/`link`; anonymous → false |
+| `canViewPage(viewer, page, topic)` | as `canView` but on effective visibility |
+| `canViewByShareToken(item, token)` | visibility `link` and token matches |
+| `canViewPageByShareToken(page, topic, token)` | token matches and effective visibility is `link` |
+| `canTrackProgress(viewer, page, topic)` | signed in and `canViewPage` |
+
+Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `canEdit(viewer, item)`, and Share buttons render only in editable views. When a topic leaves `link`, its pages' tokens are cleared; when it re-enters `link`, its `link` pages get fresh tokens.
+
+Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) and `runAuthorizedSearch` (via `resolveLinkTextForSearch`) both use it.
+
+UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings, Sidebar use `isOwner(effectiveViewer)`.
+
+"Viewing as Friend" swaps `effectiveViewer` to the first seeded friend account (or a built-in preview friend), so every store call runs with real Friend permissions.
+
+## Theme system
+
+`tokens.css` defines colour, type, spacing and radius tokens on `:root, [data-theme="cyber-lab"]`, and overrides on `[data-theme="terminal"]` and `[data-theme="blueprint"]` (the only light theme). Code surfaces use `--color-code-bg`, which is dark in all three themes, so the One Dark (CodeMirror) and Night Owl (Prism) highlight styles stay readable everywhere.
+
+## Data model (as implemented)
+
+Matches the SPEC data model, plus:
+
+- `Topic.icon?: TopicIconKey` (`network | radar | shield | lock | terminal | database`).
+- `Viewer = User | null` (`null` = anonymous).
+- `DataEnvelope { schemaVersion, users, friends, topics, pages, notes, snippets, whiteboards, progress }`.
+- `SessionState { userId: string | null; viewingAsRole: Role }`.
+- `SharedResource` (tagged union returned by `getByShareToken`), `SearchResult`, `TopicProgressSummary`.
+
+## Decisions (confirmed by the Owner)
+
+| Topic | Decision | Done in |
+|---|---|---|
+| M2 page links when a topic leaves `link` | Clear the share tokens of all its pages; issue fresh ones when the topic returns to `link`, so old page links never come back | `c5cdc5b` |
+| M4 / spec Q5 sharing | Friends can't copy share links or see Share buttons. All share controls are Owner-only, and the store strips `shareToken` from records returned to anyone but the item's owner (including share-link lookups and their parent topic) | `2a126ac` |
+| Spec Q2 inaccessible links | Anything linked to a topic/page/board the viewer can't access shows "Unavailable item" with no title — Markdown links, note/snippet headers, list rails, Home, search subtitles (one constant: `UNAVAILABLE_ITEM_LABEL`). Breadcrumbs only render for pages the viewer can open | `ea1a4db` |
+| L2 search on link text | Search matches the viewer-resolved link text (the renderer and search share `resolveInternalHref`), so a private title can't be confirmed through search | `56e78b5` |
+| Spec Q1 Cyber Lab light theme | Deferred to Phase 6 | — |
+| Spec Q3 Friend progress | Friends may mark their own pages complete | no change |
+| Spec Q6 seed names | Vendor/product names in the seed are fine; the rule forbids client/company names and real IPs, emails and secrets | no change |
+| Zero-cost | Vercel Hobby + Supabase Free + GitHub Free only; a free tier that needs a card on file counts as billing. Recorded in `docs/SPEC.md` | `053afa7` |
+
+## Deferred items (decided, scheduled for later phases)
+
+| # | Decision | When |
+|---|---|---|
+| Q4 | "Viewing as Friend" preview never writes data: "Mark as complete" is hidden while previewing (real Friend logins keep it) | Done — `2cac165` |
+| Q7 | Theme stays in its own key `learning_hub_prefs` as a device preference; recorded in SPEC | Done (SPEC) |
+| Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
+| Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Phase 4 |
+| Q10 | `/s/:shareToken` public renderer | Phase 5 |
+| M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Supabase phase (Phase 7) |
+| L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth | Supabase phase (Phase 7) |
+| L9 | Split `NoteEditorPane` (712 lines), `store.ts` (639), `SnippetEditorPane` (561), `TopicOverviewPage` (466) | When a phase next changes each file |
+
+## Audit findings
+
+Verified with a headless browser run against the production build: as a Friend login, as Owner "viewing as Friend", and as anonymous `/s/:token` (all 4 seeded tokens plus an invalid one). It visited all 22 routes, including direct URLs to every seeded item, and ran quick search for 6 terms. **No private titles were rendered** (checked visible text, `title`/`aria-label` attributes and `<option>` labels). A positive control as Owner did find them. The only external requests were to Google Fonts.
+
+Markdown rendering is safe: `react-markdown` + `remark-gfm` with no `rehype-raw`, no `dangerouslySetInnerHTML` anywhere, and react-markdown's default `urlTransform` (strips `javascript:`, `data:` and other unsafe schemes) is active for links and images.
+
+Share tokens are cleared whenever a topic, page, note or snippet leaves `link` (`topicMutations.ts:41-45`, `:112-116`; `noteSnippetMutations.ts:34-38`, `:106-110`).
+
+### Critical
+
+None found.
+
+### High
+
+| # | Finding | File:line | Suggested fix |
+|---|---|---|---|
+| H1 | Saves fired when switching items, unmounting or on `beforeunload` are `void`-ed with no `catch`. If the write fails (e.g. localStorage quota), the edit is lost silently. | `NoteEditorPane.tsx:143`, `:200`; `SnippetEditorPane.tsx:129`, `:200`; `PageSplitEditor.tsx:104` | Route these through the same error path as `persistDraft` (toast + keep the draft as unsaved). Add a test for the flush path. |
+
+### Medium
+
+| # | Finding | File:line | Suggested fix |
+|---|---|---|---|
+| M1 | Store write checks use `assertOwner` (role only) and never `canEdit` (role + `ownerId`). SPEC requires checks in the store; with one owner this can't be exploited, but `SupabaseStore` must not copy it. | `store.ts:168-173`, every mutation e.g. `:410` | Load the item and check `canEdit(viewer, item)` in each mutation. |
+| M2 | Page share tokens survive when the **topic** leaves `link`. The page stays non-public while its topic is private/friends, but switching the topic back to `link` silently re-activates every old page URL. | `topicMutations.ts:41-45` with `permissions.ts:90-99` | When a topic leaves `link`, clear `shareToken` on its pages too (or re-issue tokens when the topic returns to `link`). Needs your call on intended behaviour. |
+| M3 | Friends can read every friend's email: `getFriends` returns the full list to any signed-in viewer, and Settings renders `friend.email`. | `store.ts:197-199`; `SettingsPage.tsx:184` | Return friends only to the Owner (Friend sees nothing or names only). |
+| M4 | Records returned to Friends include `shareToken`. Harmless while all data is in the browser, but the same shape through Supabase would hand tokens to every Friend. | `store.ts` read methods (`:217-226`, `:370-385`, `:424-431`, `:475-482`) | Strip `shareToken` from records returned to non-owners. |
+| M5 | Corrupt or unknown-version data bricks the app: `JSON.parse` and `migrateEnvelope` throw on every store call, including `getUsers`, so Auth fails and "Reset demo data" can't run. | `envelope.ts:26`, `:54` | Catch at `readEnvelope`, back up the raw value under another key, and show a recovery screen with "Reset". |
+| M6 | `beforeunload` flushes only work because `LocalStorageStore` writes synchronously inside an `async` method. The IndexedDB store (Phase 4) will drop the last edit on tab close. | Same lines as H1 | Before Phase 4: keep a synchronous localStorage draft-backup for `beforeunload`, or save on `visibilitychange` / `pagehide`. |
+| M7 | Main chunk is 677 kB: no route-level `React.lazy`, and `MarkdownRenderer` + Prism load eagerly. | `routes.tsx:1-14`; `PageReaderPage.tsx:11` | Lazy-load route screens (at least topics/notes/snippets) so Markdown + Prism split out. |
+| M8 | `useAsyncResource.load` has no "still current" guard, so a store-notify refetch for the old viewer/id can land after the new one (stale data after switching "viewing as" or items). Each notify also sets `loading: true` on every mounted resource. | `useAsyncResource.ts:24-38` | Track a request counter / `active` flag in `load` as the effect already does; skip `setLoading(true)` for background refreshes. |
+| M9 | No tests. SPEC 0.3 requires Vitest for `permissions.ts`, the store and checklist toggling before refactoring. | — | Add Vitest (needs approval, new dependency). |
+
+### Low
+
+| # | Finding | File:line | Suggested fix |
+|---|---|---|---|
+| L1 | Internal-link resolver returns "Unavailable item" while its index is still loading, so the Owner briefly sees accessible links as unavailable. | `useInternalLinkResolver.ts:75-113` | Return `null` (render link text) or a neutral placeholder while `data` is undefined. |
+| L2 | Search matches raw Markdown, so a Friend can confirm a private item's title exists by searching text that appears in a shared note's link (`[Private title](/boards/x)`). Titles aren't displayed, only the visible note. | `queries.ts:95`, `:115` | Strip link text of inaccessible internal links before matching, or accept the risk. |
+| L3 | `getUsers()` takes no viewer and returns all users with emails (used by the mock sign-in). | `store.ts:193` | Fine for mock auth; replace with real auth in Phase 7. |
+| L4 | AI Studio leftovers in `vite.config.ts`: `copy-unbundled-src-assets` plugin copies `src/assets`, which doesn't exist; `DISABLE_HMR` env switch; `@` alias to repo root; `__dirname` warning. | `vite.config.ts:11-33` | Remove the plugin and `DISABLE_HMR` handling; use `import.meta.dirname`. |
+| L5 | More leftovers: `.env.example` still holds AI Studio's `APP_URL` (unused anywhere); `package.json` name is `react-example`; `dev` binds `--host=0.0.0.0`, exposing the dev server to the local network. | `.env.example`; `package.json:2`, `:7` | Delete `.env.example`, rename the package, drop `--host`. |
+| L6 | `// eslint-disable-next-line` comments with no ESLint configured. | `useAsyncResource.ts:35`, `:72` | Remove, or add ESLint (dependency — ask). |
+| L7 | Hard-coded colours outside `tokens.css`: copy-button `rgba(...)` and the new-whiteboard scene background `#FFFFFF`. | `CodeBlock.module.css:43`, `:48`; `store.ts:495` | Add tokens; decide the board background in Phase 4 with theme-aware boards. |
+| L8 | Theme save is fire-and-forget with no error handling. | `ThemeContext.tsx:44` | Catch and toast. |
+| L9 | Files over the ~250-line guideline: `NoteEditorPane.tsx` (693), `store.ts` (581), `SnippetEditorPane.tsx` (546), `TopicOverviewPage.tsx` (466). | — | Split when they're next touched, after tests exist. |
+| L10 | README describes the AI Studio phases but not the new `docs/` files, and its stack notes predate this cleanup. | `README.md` | Update at the end of Step 0. |
+
+### Checked, no issue found
+
+- Friend / anonymous views: lists, Home, Sidebar, search, breadcrumbs, toasts, direct URLs, internal Markdown links (see browser verification above).
+- Direct URLs to inaccessible items show a generic "Not available" with no title (`PhasePlaceholder.tsx:47-60`, `NotesPage.tsx:218`, `SnippetsPage.tsx:281`).
+- Page inheritance applied in lists, reader, search, progress summaries and share tokens.
+- No `any`, `@ts-ignore`, `console.log`, Tailwind, Gemini or server code. The only non-null assertion is `document.getElementById('root')!` in `main.tsx:7`.
+- Checklist toggling maps the AST line of each task item, so fenced code and nested/numbered lists don't shift it; read-only views render disabled checkboxes.
+- Tags are normalised (trim, strip `#`, lowercase, dedupe) on every write.
+- Seed runs only when the data key is absent, so an emptied workspace isn't re-seeded.
+- Lists have empty states; screens have loading and error states (`loading && !data` keeps content mounted during refreshes).
+- CodeMirror is lazy-loaded and the editor is theme-synced via tokens.
+
+Not checked in this pass: colour contrast per theme, the mobile layout below 900 px, and keyboard focus order. These are planned for the Phase 6 accessibility audit unless you want them now.
+
+## Step 0.3 status
+
+| Finding | Status | Commit |
+|---|---|---|
+| M9 tests | Done — Vitest + 38 tests | `fc3488d` |
+| H1 silent flush failures | Fixed — error toast | `f3d7fe5` |
+| M1 store writes ignore `canEdit` | Fixed | `d8a3343` |
+| M3 friends' emails visible to Friends | Fixed — Owner only; section hidden for Friends | `7655469` |
+| M5 unreadable data breaks the app | Fixed — recovery screen with backup | `0ec99e4` |
+| M7 677 kB main chunk | Fixed — 324 kB | `93bc23a` |
+| M8 stale responses / loading flicker | Fixed | `3e82fb7` |
+| L6 stray `eslint-disable` comments | Removed with M8 | `3e82fb7` |
+| L1 "Unavailable item" while loading | Fixed — "Loading link…" | `e47c552` |
+| L4, L5 AI Studio config leftovers | Removed | `b08a808` |
+| L7 hard-coded code-block colours | Fixed (whiteboard `#FFFFFF` left for Phase 4) | `d25ad3a` |
+| L8 theme save errors ignored | Fixed | `05ce9f5` |
+| L10 README | Updated | `fab4631` |
+| M2 page tokens revive with topic | Fixed | `c5cdc5b` |
+| M4 `shareToken` sent to Friends | Fixed — Owner-only tokens and Share controls | `2a126ac` |
+| Spec Q2 "Unavailable item" everywhere | Fixed | `ea1a4db` |
+| L2 search-by-content oracle | Fixed | `56e78b5` |
+| Spec Q4 preview writes progress | Fixed | `2cac165` |
+| M6, L3, L9, spec Q7–Q10 | Decided — see [Deferred items](#deferred-items-decided-scheduled-for-later-phases) | — |
+
+## Phase 4 handover — whiteboards (not started)
+
+**Start condition:** branch `phase4-whiteboards` off `main` only **after** the Owner merges the Step 0 PR.
+
+Research done in Step 0: `@excalidraw/excalidraw@0.18.1` declares `react ^19.0.0` as a peer. The package is ~47 MB unpacked, with 14 MB of fonts (13 MB is the CJK font Xiaolai). Its font loader lists `window.EXCALIDRAW_ASSET_PATH` first and `https://esm.sh/...` as the last `@font-face` source, so a missing local font silently falls back to the CDN. The bundle also contains URLs for libraries.excalidraw.com, collab/AI backends, Firebase and embed hosts.
+
+Decisions:
+
+1. Branch `phase4-whiteboards` off `main` after the Step 0 PR is merged.
+2. Image tool **off** until Supabase Storage. Library browser **hidden**. Embeds **disabled**. No external links or iframes.
+3. Self-host **all** fonts, including CJK. **Zero requests to esm.sh or any CDN is a hard requirement.** Copied assets are git-ignored and generated at build time.
+4. Scene size guard: warn the Owner when a board's saved scene exceeds ~1 MB (localStorage limit until Supabase).
+5. The Excalidraw chunk loads only on `/boards` routes; report its chunk sizes in step 1.
+6. The 6-step plan below is approved; step 1 is a **hard gate** — if React 19 shows runtime problems, stop and report.
+
+Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this phase). Stay host-agnostic and within the zero-cost constraint.
+
+| Step | Work | Verify |
+|---|---|---|
+| 1 | Install `@excalidraw/excalidraw@0.18.1`; mount it on a throwaway route | Renders and edits under React 19 with no console/runtime errors; `npm run build` passes; report chunk sizes. **Gate.** |
+| 2 | `updateWhiteboard` / `deleteWhiteboard` in a new `whiteboardMutations.ts` with `canEdit` checks, `forViewer`, share-token clearing; scene round-trip | Store tests: permissions, tokens, save → reload |
+| 3 | `scripts/copy-excalidraw-assets.mjs` run before `dev`/`build` → `public/excalidraw-assets/` (git-ignored); `window.EXCALIDRAW_ASSET_PATH` from `import.meta.env.BASE_URL`; image tool off, library browser hidden, embeds rejected | Browser test drawing text in every font (incl. CJK): zero requests except the app origin and Google Fonts |
+| 4 | `/boards` list: title, linked topic ("Unavailable item" if hidden), relative time; Owner New/Delete; empty state | Browser check as Owner and Friend |
+| 5 | `/boards/:id`: lazy canvas; top bar (title, linked topic/page, Export PNG, visibility, Owner-only Share); ~800 ms debounced autosave skipping unchanged scenes, flush on unmount/`beforeunload` with error toast; view-only for Friends; light/dark from theme; drop the hard-coded `#FFFFFF`; >1 MB scene warning | Autosave survives reload; no edit/Share controls for Friends; PNG downloads; theme switches; size warning fires |
+| 6 | README + this file; rerun the Friend/anonymous leak check including boards | Leak check clean; network shows only app origin + Google Fonts |

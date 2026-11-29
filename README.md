@@ -8,6 +8,7 @@ A personal, client-side study workspace for organizing technical learning into *
 npm install
 npm run dev      # starts local Vite dev server on port 3000
 npm run lint     # runs strict TypeScript type-checking (tsc --noEmit)
+npm test         # runs the Vitest suite once
 npm run build    # builds production bundle to dist/
 ```
 
@@ -25,9 +26,12 @@ Implemented through Phase 3:
   - **Snippets Library (`/snippets`, `/snippets/:id`)**: two-pane layout with search, language, and tag filters; lazy-loaded native CodeMirror 6 editor supporting `bash`, `yaml`, `json`, `ini`, `python`, `powershell`, `sql`, plus clean plain-text fallback for `spl` and `plaintext`; one-click Copy; normalized tags (trimmed, lowercased, stripped leading `#`, deduplicated); Markdown description with Write/Preview toggle; debounced autosave with `beforeunload` flush; and syntax-highlighted read-only Friend view.
   - **Link & Token Hardening**: changing visibility away from `'link'` clears `shareToken` across Topics, Pages, Notes, and Snippets; internal Markdown links (`/boards/:id`, `/topics/...`, `/notes/:id`, `/snippets/:id`) resolve titles against viewer-accessible data and display `"Unavailable item"` with no title leaked when inaccessible.
 
+See `docs/SPEC.md` for the spec and project rules, and `docs/ARCHITECTURE.md` for how the code is put together and the open audit items.
+
 ## Folder Structure
 
 ```text
+docs/                      # SPEC.md, ARCHITECTURE.md
 src/
   main.tsx, App.tsx, routes.tsx
   types/
@@ -50,7 +54,7 @@ src/
     Button.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
     MarkdownRenderer.tsx, CodeBlock.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
   features/
-    auth/                  # SignInPage
+    auth/                  # SignInPage, AuthErrorScreen (unreadable-data recovery)
     home/                  # HomePage, TopicProgressCard
     topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageSplitEditor, EditTopicModal, MarkdownImportModal
     notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal, NoteLinkWhiteboardModal
@@ -91,6 +95,8 @@ Collections stored in `learning_hub_data` (`schemaVersion: 1`):
 - **Notes, snippets, and whiteboards** do not inherit topic visibility, and linked topic/page titles or internal Markdown links (`/boards/:id`, `/topics/...`) are omitted or rendered as `"Unavailable item"` whenever the viewer cannot access the target.
 
 ## Known Limitations & Phase 4–5 Notes
+
+- **Unreadable saved data**: if `learning_hub_data` can't be parsed or has an unknown schema version, the app offers "Back up and reset"; the raw value is kept under `learning_hub_data_backup` in the same browser.
 
 - **Client-side mock auth**: Profiles and friend access are local-only until a real backend (planned: Supabase) replaces `LocalStorageStore`.
 - **Images in Notes (local image upload → Supabase Storage)**: Note images currently accept external `http://` / `https://` URLs only; local image uploads and binary attachments will be backed by Supabase Storage rather than `data:` URLs in `localStorage`.

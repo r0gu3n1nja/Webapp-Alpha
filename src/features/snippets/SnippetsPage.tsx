@@ -11,6 +11,7 @@ import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useSnippetsWorkspace } from '../../hooks/useSnippetsData';
 import { formatShortDate } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { SNIPPET_LANGUAGES, normalizeSnippetLanguage } from '../../utils/snippetLanguages';
 import { SnippetEditorPane } from './SnippetEditorPane';
 import styles from './SnippetsPage.module.css';
@@ -240,10 +241,12 @@ export function SnippetsPage() {
                       <VisibilityBadge visibility={snippet.visibility} compact />
                       <span aria-hidden="true">·</span>
                       <span>{formatShortDate(snippet.updatedAt)}</span>
-                      {accessibleTopic ? (
+                      {snippet.topicId ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className={styles.itemTopic}>{accessibleTopic.name}</span>
+                          <span className={styles.itemTopic}>
+                            {accessibleTopic?.name ?? UNAVAILABLE_ITEM_LABEL}
+                          </span>
                         </>
                       ) : null}
                     </div>

@@ -14,6 +14,7 @@ import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Snippet, Topic, Visibility } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import {
   SNIPPET_LANGUAGES,
   getSnippetLanguageLabel,
@@ -126,10 +127,15 @@ export function SnippetEditorPane({
           prev.code !== lastSavedRef.current.code ||
           prev.description !== lastSavedRef.current.description)
       ) {
-        void dataStore.updateSnippet(viewerRef.current, prev.id, {
+        dataStore.updateSnippet(viewerRef.current, prev.id, {
           title: prev.title,
           code: prev.code,
           description: prev.description,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
       setTitle(snippet.title);
@@ -149,7 +155,7 @@ export function SnippetEditorPane({
       };
       setStatus('saved');
     }
-  }, [snippet.code, snippet.description, snippet.id, snippet.title]);
+  }, [snippet.code, snippet.description, snippet.id, snippet.title, showToast]);
 
   // Debounced autosave
   useEffect(() => {
@@ -197,10 +203,15 @@ export function SnippetEditorPane({
           current.description !== lastSavedRef.current.description)
       ) {
         lastSavedRef.current = { ...current };
-        void dataStore.updateSnippet(viewerRef.current, current.id, {
+        dataStore.updateSnippet(viewerRef.current, current.id, {
           title: current.title,
           code: current.code,
           description: current.description,
+        }).catch((err: unknown) => {
+          showToast(
+            err instanceof Error ? err.message : 'Your last changes could not be saved.',
+            'error',
+          );
         });
       }
     };
@@ -210,7 +221,7 @@ export function SnippetEditorPane({
       window.removeEventListener('beforeunload', flushSynchronously);
       flushSynchronously();
     };
-  }, []);
+  }, [showToast]);
 
   const handleCopyCode = async () => {
     try {
@@ -314,12 +325,16 @@ export function SnippetEditorPane({
 
           <div className={styles.readMetaRow}>
             <span>Updated {formatShortDate(snippet.updatedAt)}</span>
-            {linkedTopic ? (
+            {snippet.topicId ? (
               <>
                 <span aria-hidden="true">·</span>
-                <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
-                  {linkedTopic.name}
-                </Link>
+                {linkedTopic ? (
+                  <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
+                    {linkedTopic.name}
+                  </Link>
+                ) : (
+                  <span>{UNAVAILABLE_ITEM_LABEL}</span>
+                )}
               </>
             ) : null}
           </div>

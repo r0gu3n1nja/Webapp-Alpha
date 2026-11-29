@@ -11,6 +11,7 @@ import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useNotesWorkspace } from '../../hooks/useNotesData';
 import { formatShortDate } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { NoteEditorPane } from './NoteEditorPane';
 import styles from './NotesPage.module.css';
 
@@ -177,10 +178,12 @@ export function NotesPage() {
 
                     <div className={styles.itemMeta}>
                       <span>{formatShortDate(note.updatedAt)}</span>
-                      {accessibleTopic ? (
+                      {note.topicId ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className={styles.itemTopic}>{accessibleTopic.name}</span>
+                          <span className={styles.itemTopic}>
+                            {accessibleTopic?.name ?? UNAVAILABLE_ITEM_LABEL}
+                          </span>
                         </>
                       ) : null}
                     </div>
