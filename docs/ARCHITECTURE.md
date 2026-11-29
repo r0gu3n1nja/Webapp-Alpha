@@ -8,7 +8,7 @@ Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 38 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`. |
+| `npm test` (Vitest) | 54 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`. |
 | `npm run build` | Passes. Main chunk 324 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy. |
 
 ## Folder map
@@ -95,6 +95,10 @@ Storage keys: `learning_hub_data` (envelope, `schemaVersion: 1`), `learning_hub_
 | `canViewPageByShareToken(page, topic, token)` | token matches and effective visibility is `link` |
 | `canTrackProgress(viewer, page, topic)` | signed in and `canViewPage` |
 
+Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `canEdit(viewer, item)`, and Share buttons render only in editable views. When a topic leaves `link`, its pages' tokens are cleared; when it re-enters `link`, its `link` pages get fresh tokens.
+
+Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) and `runAuthorizedSearch` (via `resolveLinkTextForSearch`) both use it.
+
 UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings, Sidebar use `isOwner(effectiveViewer)`.
 
 "Viewing as Friend" swaps `effectiveViewer` to the first seeded friend account (or a built-in preview friend), so every store call runs with real Friend permissions.
@@ -113,22 +117,31 @@ Matches the SPEC data model, plus:
 - `SessionState { userId: string | null; viewingAsRole: Role }`.
 - `SharedResource` (tagged union returned by `getByShareToken`), `SearchResult`, `TopicProgressSummary`.
 
-## Spec vs code differences
+## Decisions (confirmed by the Owner)
 
-Not changed — each needs a decision.
+| Topic | Decision | Done in |
+|---|---|---|
+| M2 page links when a topic leaves `link` | Clear the share tokens of all its pages; issue fresh ones when the topic returns to `link`, so old page links never come back | `c5cdc5b` |
+| M4 / spec Q5 sharing | Friends can't copy share links or see Share buttons. All share controls are Owner-only, and the store strips `shareToken` from records returned to anyone but the item's owner (including share-link lookups and their parent topic) | `2a126ac` |
+| Spec Q2 inaccessible links | Anything linked to a topic/page/board the viewer can't access shows "Unavailable item" with no title — Markdown links, note/snippet headers, list rails, Home, search subtitles (one constant: `UNAVAILABLE_ITEM_LABEL`). Breadcrumbs only render for pages the viewer can open | `ea1a4db` |
+| L2 search on link text | Search matches the viewer-resolved link text (the renderer and search share `resolveInternalHref`), so a private title can't be confirmed through search | `56e78b5` |
+| Spec Q1 Cyber Lab light theme | Deferred to Phase 6 | — |
+| Spec Q3 Friend progress | Friends may mark their own pages complete | no change |
+| Spec Q6 seed names | Vendor/product names in the seed are fine; the rule forbids client/company names and real IPs, emails and secrets | no change |
+| Zero-cost | Vercel Hobby + Supabase Free + GitHub Free only; recorded in `docs/SPEC.md` | `053afa7` |
 
-| # | Area | SPEC says | Code does | Question |
-|---|---|---|---|---|
-| 1 | Themes | Cyber Lab (dark + light), Hacker Terminal, Cyber Blueprint | Three themes: Cyber Lab (dark), Hacker Terminal (dark), Cyber Blueprint (light). No Cyber Lab light variant. | Is Blueprint the "light" theme, or is a Cyber Lab light variant still wanted? |
-| 2 | Unavailable linked titles | Show "Unavailable item" for a topic/page/board the viewer can't access | Markdown links show "Unavailable item"; the linked-topic/page line in note and snippet headers is **omitted** instead | Is omitting acceptable, or should headers also say "Unavailable item"? |
-| 3 | Friend progress | Friend is read-only | Friends can mark pages complete (own progress records) | Intended? |
-| 4 | Viewing as Friend | Toggle exists | Preview uses the seeded friend's account, so toggling progress while previewing writes to that friend's records | Fine for a mock, or should preview be fully read-only? |
-| 5 | Share link for Friends | Not specified | Friends see a Share button on pages whose effective visibility is `link` and can copy the `/s/` URL | Should only the Owner be able to copy share links? |
-| 6 | Seed names | No real company names in seed data; seed topics Cribl / Splunk / CrowdStrike NG SIEM / SentinelOne | Seed uses those vendor names | These names are listed in the spec itself; confirm they're allowed. |
-| 7 | Storage keys | Session and viewing-as under a separate key | Also a third key `learning_hub_prefs` for theme | OK as is? |
-| 8 | Extra model field | — | `Topic.icon` | Add to spec? |
-| 9 | Whiteboards | Phase 4 | `createWhiteboard` exists, no update/delete; `/boards` is a placeholder; Excalidraw not installed | Expected for Phase 4. |
-| 10 | `/s/:shareToken` | Phase 5 renderer | Resolves token, renders placeholder only | Expected for Phase 5. |
+## Open questions — recommendations awaiting confirmation (not applied)
+
+| # | Question | Code today | Recommendation |
+|---|---|---|---|
+| Q4 | Should "Viewing as Friend" be fully read-only? | Preview runs as the seeded friend account, so "Mark as complete" while previewing writes that friend's progress | Yes: hide/disable "Mark as complete" while the Owner is previewing, so a preview never writes data |
+| Q7 | Third storage key `learning_hub_prefs` (theme) | Theme is stored apart from session/viewing-as | Keep it — theme is a device preference, not session state; add it to SPEC |
+| Q8 | `Topic.icon` isn't in the SPEC data model | Optional field used by the sidebar and topic header | Add `icon?: TopicIconKey` to the SPEC data model |
+| Q9 | Whiteboards | `createWhiteboard` only; placeholder screens; scene seeded with `viewBackgroundColor: '#FFFFFF'` | Phase 4 as planned below; drop the hard-coded background there |
+| Q10 | `/s/:shareToken` | Resolves the token, shows a placeholder | Phase 5 as planned |
+| M6 | `beforeunload` saves rely on synchronous `localStorage` | Works today | Fix in the phase that makes the store asynchronous (IndexedDB or Supabase): keep a synchronous draft backup or save on `pagehide` |
+| L3 | `getUsers()` takes no viewer | Needed by mock sign-in | Replace with real auth in Phase 7 |
+| L9 | Files over ~250 lines (`NoteEditorPane` ~710, `store.ts` ~650, `SnippetEditorPane` ~560, `TopicOverviewPage` ~470) | — | Split each the next time a phase has to change it, now that tests exist |
 
 ## Audit findings
 
@@ -207,11 +220,35 @@ Not checked in this pass: colour contrast per theme, the mobile layout below 900
 | L4, L5 AI Studio config leftovers | Removed | `b08a808` |
 | L7 hard-coded code-block colours | Fixed (whiteboard `#FFFFFF` left for Phase 4) | `d25ad3a` |
 | L8 theme save errors ignored | Fixed | `05ce9f5` |
-| L10 README | Updated | this commit |
-| M2 page tokens revive with topic | **Open — needs your decision** | — |
-| M4 `shareToken` sent to Friends | **Open — tied to spec question 5** | — |
-| M6 `beforeunload` relies on sync writes | Open — only matters once the store is async | — |
-| L2 search-by-content oracle | Open — accept or fix? | — |
-| L3 `getUsers` without viewer | Open — mock auth, until real auth | — |
-| L9 files over ~250 lines | Open — split when next touched | — |
-| Spec vs code table | **Open — needs your answers** | — |
+| L10 README | Updated | `fab4631` |
+| M2 page tokens revive with topic | Fixed | `c5cdc5b` |
+| M4 `shareToken` sent to Friends | Fixed — Owner-only tokens and Share controls | `2a126ac` |
+| Spec Q2 "Unavailable item" everywhere | Fixed | `ea1a4db` |
+| L2 search-by-content oracle | Fixed | `56e78b5` |
+| M6, L3, L9, spec Q4/Q7–Q10 | Open — see [Open questions](#open-questions--recommendations-awaiting-confirmation-not-applied) | — |
+
+## Phase 4 handover — whiteboards (not started)
+
+**Start condition:** branch `phase4-whiteboards` off `main` only **after** the Owner merges the Step 0 PR.
+
+Research done in Step 0: `@excalidraw/excalidraw@0.18.1` declares `react ^19.0.0` as a peer. The package is ~47 MB unpacked, with 14 MB of fonts (13 MB is the CJK font Xiaolai). Its font loader lists `window.EXCALIDRAW_ASSET_PATH` first and `https://esm.sh/...` as the last `@font-face` source, so a missing local font silently falls back to the CDN. The bundle also contains URLs for libraries.excalidraw.com, collab/AI backends, Firebase and embed hosts.
+
+Decisions:
+
+1. Branch `phase4-whiteboards` off `main` after the Step 0 PR is merged.
+2. Image tool **off** until Supabase Storage. Library browser **hidden**. Embeds **disabled**. No external links or iframes.
+3. Self-host **all** fonts, including CJK. **Zero requests to esm.sh or any CDN is a hard requirement.** Copied assets are git-ignored and generated at build time.
+4. Scene size guard: warn the Owner when a board's saved scene exceeds ~1 MB (localStorage limit until Supabase).
+5. The Excalidraw chunk loads only on `/boards` routes; report its chunk sizes in step 1.
+6. The 6-step plan below is approved; step 1 is a **hard gate** — if React 19 shows runtime problems, stop and report.
+
+Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this phase). Stay host-agnostic and within the zero-cost constraint.
+
+| Step | Work | Verify |
+|---|---|---|
+| 1 | Install `@excalidraw/excalidraw@0.18.1`; mount it on a throwaway route | Renders and edits under React 19 with no console/runtime errors; `npm run build` passes; report chunk sizes. **Gate.** |
+| 2 | `updateWhiteboard` / `deleteWhiteboard` in a new `whiteboardMutations.ts` with `canEdit` checks, `forViewer`, share-token clearing; scene round-trip | Store tests: permissions, tokens, save → reload |
+| 3 | `scripts/copy-excalidraw-assets.mjs` run before `dev`/`build` → `public/excalidraw-assets/` (git-ignored); `window.EXCALIDRAW_ASSET_PATH` from `import.meta.env.BASE_URL`; image tool off, library browser hidden, embeds rejected | Browser test drawing text in every font (incl. CJK): zero requests except the app origin and Google Fonts |
+| 4 | `/boards` list: title, linked topic ("Unavailable item" if hidden), relative time; Owner New/Delete; empty state | Browser check as Owner and Friend |
+| 5 | `/boards/:id`: lazy canvas; top bar (title, linked topic/page, Export PNG, visibility, Owner-only Share); ~800 ms debounced autosave skipping unchanged scenes, flush on unmount/`beforeunload` with error toast; view-only for Friends; light/dark from theme; drop the hard-coded `#FFFFFF`; >1 MB scene warning | Autosave survives reload; no edit/Share controls for Friends; PNG downloads; theme switches; size warning fires |
+| 6 | README + this file; rerun the Friend/anonymous leak check including boards | Leak check clean; network shows only app origin + Google Fonts |
