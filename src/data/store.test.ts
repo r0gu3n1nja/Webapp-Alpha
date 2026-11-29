@@ -305,3 +305,55 @@ describe('share token lookup', () => {
     expect(await store.getByShareToken('  ')).toBeNull();
   });
 });
+
+describe('whiteboards', () => {
+  it('rejects board updates and deletes from friends, anonymous viewers and non-owning owners', async () => {
+    const board = await store.createWhiteboard(OWNER, { title: 'b' });
+    const data = readEnvelope();
+    for (const viewer of [FRIEND, null, { ...OWNER, id: 'another-owner' }]) {
+      await expect(store.updateWhiteboard(viewer, board.id, { title: 'x', scene: {} })).rejects.toThrow();
+      await expect(store.deleteWhiteboard(viewer, board.id)).rejects.toThrow();
+    }
+    await expect(store.updateWhiteboard(OWNER, 'missing', { title: 'x' })).rejects.toThrow();
+    expect(readEnvelope()).toEqual(data);
+  });
+
+  it('issues a share token on entering link, keeps it on edits, clears it on leaving', async () => {
+    const board = await store.createWhiteboard(OWNER, { title: 'b' });
+    expect(board.shareToken).toBeUndefined();
+    const linked = await store.updateWhiteboard(OWNER, board.id, { visibility: 'link' });
+    expect(linked.shareToken).toBeTruthy();
+    expect(await store.getByShareToken(linked.shareToken!)).not.toBeNull();
+    expect((await store.getWhiteboard(FRIEND, board.id))?.shareToken).toBeUndefined();
+    expect((await store.updateWhiteboard(OWNER, board.id, { title: 'b2' })).shareToken).toBe(linked.shareToken);
+
+    expect((await store.updateWhiteboard(OWNER, board.id, { visibility: 'friends' })).shareToken).toBeUndefined();
+    expect(await store.getByShareToken(linked.shareToken!)).toBeNull();
+  });
+
+  it('saves a scene and reads it back unchanged after reload', async () => {
+    const board = await store.createWhiteboard(OWNER, { title: 'b' });
+    const scene = {
+      elements: [{ id: 'r1', type: 'rectangle', x: 10, y: 20, width: 30, height: 40, text: 'Ünïcode 学习' }],
+      appState: { viewBackgroundColor: '#123456' },
+      files: {},
+    };
+    await store.updateWhiteboard(OWNER, board.id, { scene, topicId: 'tp', pageId: 'pg' });
+    const reloaded = await new LocalStorageStore().getWhiteboard(OWNER, board.id);
+    expect(reloaded?.scene).toEqual(scene);
+    expect(reloaded?.title).toBe('b');
+    expect(reloaded?.topicId).toBe('tp');
+
+    const cleared = await store.updateWhiteboard(OWNER, board.id, { topicId: null, pageId: null });
+    expect(cleared.topicId).toBeUndefined();
+    expect(cleared.pageId).toBeUndefined();
+    expect(cleared.scene).toEqual(scene);
+  });
+
+  it('deletes a board and its share link', async () => {
+    const board = await store.createWhiteboard(OWNER, { title: 'b', visibility: 'link' });
+    await store.deleteWhiteboard(OWNER, board.id);
+    expect(await store.getWhiteboard(OWNER, board.id)).toBeNull();
+    expect(await store.getByShareToken(board.shareToken!)).toBeNull();
+  });
+});

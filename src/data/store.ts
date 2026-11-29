@@ -59,6 +59,8 @@ import type {
   UpdatePagePatch,
   UpdateTopicPatch,
 } from './topicMutations';
+import { applyDeleteWhiteboard, applyUpdateWhiteboard } from './whiteboardMutations';
+import type { UpdateWhiteboardPatch } from './whiteboardMutations';
 import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
 import { normalizeTags } from '../utils/tags';
 
@@ -69,6 +71,7 @@ export type {
   UpdatePagePatch,
   UpdateSnippetPatch,
   UpdateTopicPatch,
+  UpdateWhiteboardPatch,
 };
 
 export interface CreateTopicInput {
@@ -159,6 +162,12 @@ export interface DataStore {
   getWhiteboards(viewer: Viewer): Promise<Whiteboard[]>;
   getWhiteboard(viewer: Viewer, id: string): Promise<Whiteboard | null>;
   createWhiteboard(viewer: Viewer, input: CreateWhiteboardInput): Promise<Whiteboard>;
+  updateWhiteboard(
+    viewer: Viewer,
+    whiteboardId: string,
+    patch: UpdateWhiteboardPatch,
+  ): Promise<Whiteboard>;
+  deleteWhiteboard(viewer: Viewer, whiteboardId: string): Promise<void>;
 
   getProgress(viewer: Viewer): Promise<Progress[]>;
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
@@ -541,6 +550,24 @@ export class LocalStorageStore implements DataStore {
     writeEnvelope({ ...envelope, whiteboards: [...envelope.whiteboards, board] });
     this.notify();
     return board;
+  }
+
+  async updateWhiteboard(
+    viewer: Viewer,
+    whiteboardId: string,
+    patch: UpdateWhiteboardPatch,
+  ): Promise<Whiteboard> {
+    assertCanEdit(viewer, readEnvelope().whiteboards.find((item) => item.id === whiteboardId));
+    const { nextEnvelope, updated } = applyUpdateWhiteboard(readEnvelope(), whiteboardId, patch);
+    writeEnvelope(nextEnvelope);
+    this.notify();
+    return updated;
+  }
+
+  async deleteWhiteboard(viewer: Viewer, whiteboardId: string): Promise<void> {
+    assertCanEdit(viewer, readEnvelope().whiteboards.find((item) => item.id === whiteboardId));
+    writeEnvelope(applyDeleteWhiteboard(readEnvelope(), whiteboardId));
+    this.notify();
   }
 
   async getProgress(viewer: Viewer): Promise<Progress[]> {
