@@ -8,12 +8,14 @@ Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 59 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`. |
+| `npm test` (Vitest) | 61 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`, `mermaidText.test.ts`. |
 | `npm run build` | Passes. Main chunk 324 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy. |
 
 ## Folder map
 
 ```text
+scripts/
+  copy-excalidraw-assets.mjs  predev/prebuild: Excalidraw fonts → public/excalidraw-assets/ (git-ignored)
 src/
   main.tsx              createRoot + StrictMode, imports tokens.css + global.css
   App.tsx               ToastProvider > ThemeProvider > BrowserRouter > AppRoutes
@@ -32,9 +34,9 @@ src/
     AuthContext.tsx     mock session, "viewing as" role, effectiveViewer
   context/              ThemeContext, ToastContext
   components/           shared UI (AppShell, Sidebar, MarkdownRenderer, CodeBlock, Modal, …)
-  features/             auth, home, topics, notes, snippets, whiteboards, sharing, search, settings
+  features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
-  utils/                dates, tags, markdown import/checklist/toolbar, snippet languages, study rank
+  utils/                dates, tags, markdown import/checklist/toolbar, snippet languages, study rank, Mermaid text detection
   styles/               tokens.css (3 themes), global.css
 ```
 
@@ -257,7 +259,7 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 
 ### Phase 4 status
 
-Step 1 gate **passed**. Step 2 **done**. Step 3 (self-hosted fonts) is next and waits for the Owner's go-ahead.
+Step 1 gate **passed**. Steps 2 and 3 **done**. Step 4 (`/boards` list) is next and waits for the Owner's go-ahead.
 
 - `@excalidraw/excalidraw@0.18.1` installed (exact pin). `main` merged in (bun.lock removed); `package-lock.json` regenerated with `npm install`; `npm ci`, lint and the 54 tests pass.
 - **React 19:** checked on a throwaway route (`/boards/__spike`, since removed) in both the production build and the dev server (StrictMode). Rendering, drawing (rectangle, ellipse, freedraw, text), moving, recolouring, undo/redo, text editing, delete, main menu, context menu, theme toggle, Mermaid dialog + insert and the export dialog all worked. **No React or Radix warnings or errors.** `@radix-ui/react-tabs@1.0.2` (nested under Excalidraw) still declares React `^16.8 || ^17 || ^18`, so `npm ls` flags it "invalid". Its only use is the Mermaid / text-to-diagram dialog, which opened and inserted without errors. `@radix-ui/react-popover@1.1.6` (colour pickers) supports React 19.
@@ -281,4 +283,17 @@ Step 1 gate **passed**. Step 2 **done**. Step 3 (self-hosted fonts) is next and 
 - **Overrides** (decision 2): `lodash-es` → `^4.18.1` (resolves 4.18.1); Excalidraw's `nanoid` → `^3.3.18` (resolves 3.3.20, deduped with postcss); mermaid-to-excalidraw's `nanoid` → `^5.1.16` (resolves 5.1.16). The stale nested `nanoid@3.3.3` lock entry had to be removed for the override to apply. `npm ls` reports no invalid packages after a clean `npm ci`.
 - **`npm audit`:** 12 findings → **4 low**. All lodash-es and nanoid advisories are gone (the chevrotain/langium/`@mermaid-js/parser` chain, `nanoid`, and their Excalidraw parents). What remains is one advisory, GHSA-238p-pmpm-9mq7 in `katex@0.16.47`, reported on `katex` and its three parents (`mermaid`, `@excalidraw/mermaid-to-excalidraw`, `@excalidraw/excalidraw`) — the accepted risk in decision 3.
 - **Browser check with the overrides** (dev server, StrictMode, throwaway page since removed): rectangle, ellipse, freedraw, text, move, recolour, text edit, undo/redo, delete, main menu, context menu, theme toggle, export dialog, and Mermaid parse + insert (a flowchart became 9 elements; element ids normal) all worked, confirmed through the Excalidraw API's scene elements. **No React or runtime errors.** Console still shows only the expected `esm.sh` font failure (fixed by step 3) and the harmless `unload` permissions-policy message.
+
+#### CI
+
+`npm audit --audit-level=moderate` runs after `npm ci`, so a lockfile regression (e.g. the old `nanoid` coming back) fails the PR. The 4 low katex findings pass; the pre-override lockfile fails it.
+
+#### Step 3 results
+
+- **Self-hosted fonts:** `scripts/copy-excalidraw-assets.mjs` runs as `predev` / `prebuild` and copies `@excalidraw/excalidraw/dist/prod/fonts` (all 9 families incl. CJK Xiaolai, 234 files, 14 MB) to the git-ignored `public/excalidraw-assets/fonts/`; Vite copies them into `dist/`. `WhiteboardCanvas.tsx` sets `window.EXCALIDRAW_ASSET_PATH = BASE_URL + 'excalidraw-assets/'` at module load, before any font is requested.
+- **Locked-down canvas (`WhiteboardCanvas`):** `UIOptions.tools.image = false`, `validateEmbeddable={false}` (every URL rejected; pasted video URLs become text), `aiEnabled={false}` (hides Text to diagram, magic frame and the command-palette Mermaid entry). Excalidraw 0.18.1 has no props for the rest, so `WhiteboardCanvas.module.css` hides by selector: the Library button, the Library tab + panel in the sidebar (still opened by Ctrl+F search), the More tools "Web Embed" and "Mermaid to Excalidraw" items (they share a test id), and the empty "Generate" heading. The command palette isn't mounted (Excalidraw only renders it if the host passes `<CommandPalette />`). Selectors must be rechecked on any Excalidraw upgrade.
+- **Mermaid paste:** pasting Mermaid text **did** convert it into a diagram (Excalidraw's paste handler calls `parseMermaidToExcalidraw` on anything matching `isMaybeMermaidDefinition`). Blocked: `onPaste` returns `false` for such text and shows a toast. `src/utils/mermaidText.ts` mirrors Excalidraw's detection (not exported), with tests; ordinary text still pastes.
+- **Browser test** (dev server and a production build of a throwaway page, since removed): text in all 9 drawing families (Virgil, Helvetica, Cascadia, Excalifont, Nunito, Lilita One, Comic Shanns, Liberation Sans) with Chinese, Japanese and Korean plus emoji, both via the API and typed; all fonts loaded from the app origin with none in error; SVG export embedded 15 fonts as `data:` URLs with no external URLs. **Requests went only to the app origin and `fonts.googleapis.com`** — zero to esm.sh or any other CDN, no failed requests, no Mermaid/KaTeX chunks loaded. No visible external links (the library's libraries.excalidraw.com link is unreachable).
+- Console: the harmless `unload` permissions-policy message, and in the production build `Failed to use workers for subsetting, falling back to the main thread` — the font-subsetting worker can't start from Vite's bundled chunk, so export subsetting runs on the main thread (export still works, just slower on big boards).
+- Belt-and-braces not added: Excalidraw always lists esm.sh as the last `@font-face` source, so if a local font file ever went missing the browser would fall back to the CDN. A `font-src 'self' https://fonts.gstatic.com data:` CSP would make that impossible; not added (not in the plan).
 
