@@ -101,6 +101,30 @@ describe('writes', () => {
     expect(readEnvelope().notes.find((n) => n.id === note.id)?.title).toBe(note.title);
   });
 
+  it('rejects writes from an owner who does not own the item', async () => {
+    const intruder: User = { ...OWNER, id: 'another-owner' };
+    const data = readEnvelope();
+    const topic = data.topics[0];
+    const page = data.pages.find((p) => p.topicId === topic.id)!;
+    const note = data.notes[0];
+    const snippet = data.snippets[0];
+    const attempts = [
+      store.updateTopic(intruder, topic.id, { name: 'x' }),
+      store.deleteTopic(intruder, topic.id),
+      store.createPage(intruder, { topicId: topic.id, title: 'x' }),
+      store.updatePage(intruder, topic.id, page.id, { title: 'x' }),
+      store.deletePage(intruder, topic.id, page.id),
+      store.reorderPages(intruder, topic.id, [page.id]),
+      store.importMarkdownToTopic(intruder, topic.id, { mode: 'replace', updateDescription: false, pages: [] }),
+      store.updateNote(intruder, note.id, { title: 'x' }),
+      store.deleteNote(intruder, note.id),
+      store.updateSnippet(intruder, snippet.id, { title: 'x' }),
+      store.deleteSnippet(intruder, snippet.id),
+    ];
+    for (const attempt of attempts) await expect(attempt).rejects.toThrow();
+    expect(readEnvelope()).toEqual(data);
+  });
+
   it('issues a share token on entering link and clears it on leaving', async () => {
     const note = await store.createNote(OWNER, { title: 'n' });
     expect(note.shareToken).toBeUndefined();
