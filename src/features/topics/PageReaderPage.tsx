@@ -152,14 +152,10 @@ export function PageReaderPage() {
       return;
     }
 
-    if (editable) {
-      showToast(
-        'Set both this topic and page to "Anyone with link" to copy a public share URL. Full Share dialog arrives in Phase 5.',
-        'info',
-      );
-    } else {
-      showToast('This page is not enabled for public link sharing.', 'info');
-    }
+    showToast(
+      'Set both this topic and page to "Anyone with link" to copy a public share URL. Full Share dialog arrives in Phase 5.',
+      'info',
+    );
   };
 
   return (
@@ -213,14 +209,16 @@ export function PageReaderPage() {
             </Button>
           ) : null}
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void handleShareClick()}
-          >
-            <Share2 size={14} aria-hidden="true" />
-            <span>Share</span>
-          </Button>
+          {editable ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleShareClick()}
+            >
+              <Share2 size={14} aria-hidden="true" />
+              <span>Share</span>
+            </Button>
+          ) : null}
         </div>
       </header>
 

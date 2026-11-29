@@ -199,6 +199,11 @@ function findPage(topicId: string, pageId: string): Page | undefined {
   return readEnvelope().pages.find((item) => item.id === pageId && item.topicId === topicId);
 }
 
+/** Share tokens are owner-only: anyone else gets the record without one. */
+function forViewer<T extends Base>(viewer: Viewer, item: T): T {
+  return item.shareToken && !canEdit(viewer, item) ? { ...item, shareToken: undefined } : item;
+}
+
 function sortByUpdatedDesc<T extends { updatedAt: string }>(items: T[]): T[] {
   return [...items].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
@@ -244,12 +249,13 @@ export class LocalStorageStore implements DataStore {
   async getTopics(viewer: Viewer): Promise<Topic[]> {
     return readEnvelope()
       .topics.filter((topic) => canView(viewer, topic))
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => a.order - b.order)
+      .map((topic) => forViewer(viewer, topic));
   }
 
   async getTopic(viewer: Viewer, id: string): Promise<Topic | null> {
     const topic = readEnvelope().topics.find((item) => item.id === id);
-    return topic && canView(viewer, topic) ? topic : null;
+    return topic && canView(viewer, topic) ? forViewer(viewer, topic) : null;
   }
 
   async createTopic(viewer: Viewer, input: CreateTopicInput): Promise<Topic> {
@@ -303,14 +309,15 @@ export class LocalStorageStore implements DataStore {
     }
     return envelope.pages
       .filter((page) => page.topicId === topicId && canViewPage(viewer, page, topic))
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => a.order - b.order)
+      .map((page) => forViewer(viewer, page));
   }
 
   async getPage(viewer: Viewer, topicId: string, pageId: string): Promise<Page | null> {
     const envelope = readEnvelope();
     const topic = envelope.topics.find((item) => item.id === topicId);
     const page = envelope.pages.find((item) => item.id === pageId && item.topicId === topicId);
-    return page && canViewPage(viewer, page, topic) ? page : null;
+    return page && canViewPage(viewer, page, topic) ? forViewer(viewer, page) : null;
   }
 
   async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
@@ -395,7 +402,9 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getNotes(viewer: Viewer): Promise<Note[]> {
-    return sortByUpdatedDesc(readEnvelope().notes.filter((note) => canView(viewer, note)));
+    return sortByUpdatedDesc(readEnvelope().notes.filter((note) => canView(viewer, note))).map(
+      (note) => forViewer(viewer, note),
+    );
   }
 
   async getNotesByPage(viewer: Viewer, pageId: string): Promise<Note[]> {
@@ -403,12 +412,12 @@ export class LocalStorageStore implements DataStore {
       readEnvelope().notes.filter(
         (note) => note.pageId === pageId && canView(viewer, note),
       ),
-    );
+    ).map((note) => forViewer(viewer, note));
   }
 
   async getNote(viewer: Viewer, id: string): Promise<Note | null> {
     const note = readEnvelope().notes.find((item) => item.id === id);
-    return note && canView(viewer, note) ? note : null;
+    return note && canView(viewer, note) ? forViewer(viewer, note) : null;
   }
 
   async createNote(viewer: Viewer, input: CreateNoteInput): Promise<Note> {
@@ -449,12 +458,14 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getSnippets(viewer: Viewer): Promise<Snippet[]> {
-    return sortByUpdatedDesc(readEnvelope().snippets.filter((item) => canView(viewer, item)));
+    return sortByUpdatedDesc(readEnvelope().snippets.filter((item) => canView(viewer, item))).map(
+      (item) => forViewer(viewer, item),
+    );
   }
 
   async getSnippet(viewer: Viewer, id: string): Promise<Snippet | null> {
     const snippet = readEnvelope().snippets.find((item) => item.id === id);
-    return snippet && canView(viewer, snippet) ? snippet : null;
+    return snippet && canView(viewer, snippet) ? forViewer(viewer, snippet) : null;
   }
 
   async createSnippet(viewer: Viewer, input: CreateSnippetInput): Promise<Snippet> {
@@ -500,12 +511,14 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getWhiteboards(viewer: Viewer): Promise<Whiteboard[]> {
-    return sortByUpdatedDesc(readEnvelope().whiteboards.filter((item) => canView(viewer, item)));
+    return sortByUpdatedDesc(readEnvelope().whiteboards.filter((item) => canView(viewer, item))).map(
+      (item) => forViewer(viewer, item),
+    );
   }
 
   async getWhiteboard(viewer: Viewer, id: string): Promise<Whiteboard | null> {
     const board = readEnvelope().whiteboards.find((item) => item.id === id);
-    return board && canView(viewer, board) ? board : null;
+    return board && canView(viewer, board) ? forViewer(viewer, board) : null;
   }
 
   async createWhiteboard(viewer: Viewer, input: CreateWhiteboardInput): Promise<Whiteboard> {
@@ -556,7 +569,11 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]> {
-    return buildTopicProgressSummaries(readEnvelope(), viewer);
+    return buildTopicProgressSummaries(readEnvelope(), viewer).map((summary) => ({
+      ...summary,
+      topic: forViewer(viewer, summary.topic),
+      currentPage: summary.currentPage ? forViewer(viewer, summary.currentPage) : null,
+    }));
   }
 
   async getByShareToken(shareToken: string): Promise<SharedResource | null> {
@@ -568,7 +585,7 @@ export class LocalStorageStore implements DataStore {
 
     const topic = envelope.topics.find((item) => canViewByShareToken(item, shareToken));
     if (topic) {
-      return { kind: 'topic', item: topic };
+      return { kind: 'topic', item: forViewer(null, topic) };
     }
     const page = envelope.pages.find((item) =>
       canViewPageByShareToken(item, topicById.get(item.topicId), shareToken),
@@ -576,20 +593,20 @@ export class LocalStorageStore implements DataStore {
     if (page) {
       const parentTopic = topicById.get(page.topicId);
       if (parentTopic) {
-        return { kind: 'page', item: page, topic: parentTopic };
+        return { kind: 'page', item: forViewer(null, page), topic: forViewer(null, parentTopic) };
       }
     }
     const note = envelope.notes.find((item) => canViewByShareToken(item, shareToken));
     if (note) {
-      return { kind: 'note', item: note };
+      return { kind: 'note', item: forViewer(null, note) };
     }
     const snippet = envelope.snippets.find((item) => canViewByShareToken(item, shareToken));
     if (snippet) {
-      return { kind: 'snippet', item: snippet };
+      return { kind: 'snippet', item: forViewer(null, snippet) };
     }
     const whiteboard = envelope.whiteboards.find((item) => canViewByShareToken(item, shareToken));
     if (whiteboard) {
-      return { kind: 'whiteboard', item: whiteboard };
+      return { kind: 'whiteboard', item: forViewer(null, whiteboard) };
     }
     return null;
   }

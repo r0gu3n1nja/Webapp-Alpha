@@ -112,6 +112,41 @@ describe('read filtering', () => {
   });
 });
 
+describe('share tokens are owner-only', () => {
+  it('are never included in records returned to a friend', async () => {
+    const topics = await store.getTopics(FRIEND);
+    const records = [
+      ...topics,
+      ...(await Promise.all(topics.map((t) => store.getPagesByTopic(FRIEND, t.id)))).flat(),
+      ...(await store.getNotes(FRIEND)),
+      ...(await store.getSnippets(FRIEND)),
+      ...(await store.getWhiteboards(FRIEND)),
+      ...(await store.getTopicProgressSummaries(FRIEND)).flatMap((s) => [s.topic, ...(s.currentPage ? [s.currentPage] : [])]),
+    ];
+    expect(records.some((r) => r.visibility === 'link')).toBe(true);
+    for (const r of records) expect(r.shareToken).toBeUndefined();
+    const linkTopic = topics.find((t) => t.visibility === 'link')!;
+    expect((await store.getTopic(FRIEND, linkTopic.id))?.shareToken).toBeUndefined();
+  });
+
+  it('are kept for the owner', async () => {
+    const topics = await store.getTopics(OWNER);
+    expect(topics.find((t) => t.visibility === 'link')?.shareToken).toBeTruthy();
+  });
+
+  it('are not handed out by a share-link lookup (including the parent topic)', async () => {
+    const page = await store.createPage(OWNER, {
+      topicId: (await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' })).id,
+      title: 'p',
+      visibility: 'link',
+    });
+    const shared = await store.getByShareToken(page.shareToken!);
+    expect(shared?.kind).toBe('page');
+    expect(shared?.item.shareToken).toBeUndefined();
+    expect(shared?.kind === 'page' ? shared.topic.shareToken : 'n/a').toBeUndefined();
+  });
+});
+
 describe('friends list', () => {
   it('is returned only to the owner', async () => {
     expect((await store.getFriends(OWNER)).length).toBeGreaterThan(0);
