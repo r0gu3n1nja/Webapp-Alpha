@@ -141,7 +141,7 @@ Matches the SPEC data model, plus:
 | Q10 | `/s/:shareToken` | Resolves the token, shows a placeholder | Phase 5 as planned |
 | M6 | `beforeunload` saves rely on synchronous `localStorage` | Works today | Fix in the phase that makes the store asynchronous (IndexedDB or Supabase): keep a synchronous draft backup or save on `pagehide` |
 | L3 | `getUsers()` takes no viewer | Needed by mock sign-in | Replace with real auth in Phase 7 |
-| L9 | Files over ~250 lines (`NoteEditorPane` ~710, `store.ts` ~650, `SnippetEditorPane` ~560, `TopicOverviewPage` ~470) | — | Split each the next time a phase has to change it, now that tests exist |
+| L9 | Files over ~250 lines (`NoteEditorPane` 712, `store.ts` 639, `SnippetEditorPane` 561, `TopicOverviewPage` 466) | — | Split each the next time a phase has to change it, now that tests exist |
 
 ## Audit findings
 
