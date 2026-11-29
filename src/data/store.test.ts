@@ -89,6 +89,14 @@ describe('read filtering', () => {
   });
 });
 
+describe('friends list', () => {
+  it('is returned only to the owner', async () => {
+    expect((await store.getFriends(OWNER)).length).toBeGreaterThan(0);
+    expect(await store.getFriends(FRIEND)).toEqual([]);
+    expect(await store.getFriends(null)).toEqual([]);
+  });
+});
+
 describe('writes', () => {
   it('rejects every write from friends and anonymous viewers', async () => {
     const note = readEnvelope().notes[0];

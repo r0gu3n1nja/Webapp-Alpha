@@ -217,7 +217,7 @@ export class LocalStorageStore implements DataStore {
   }
 
   async getFriends(viewer: Viewer): Promise<Friend[]> {
-    return viewer ? [...readEnvelope().friends] : [];
+    return viewer && isOwner(viewer) ? [...readEnvelope().friends] : [];
   }
 
   async getSession(): Promise<SessionState | null> {
