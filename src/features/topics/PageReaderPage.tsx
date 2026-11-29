@@ -25,7 +25,9 @@ import { PageSplitEditor } from './PageSplitEditor';
 export function PageReaderPage() {
   const { topicId, pageId } = useParams<{ topicId: string; pageId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { effectiveViewer } = useAuth();
+  const { effectiveViewer, currentUser, viewingAsRole } = useAuth();
+  // A preview must never write data, so it can't record the preview friend's progress.
+  const isPreviewingAsFriend = currentUser?.role === 'owner' && viewingAsRole === 'friend';
   const { data, loading, error, reload } = usePageReaderData(topicId, pageId);
   const { showToast } = useToast();
   const resolveInternalLink = useInternalLinkResolver(effectiveViewer);
@@ -238,7 +240,7 @@ export function PageReaderPage() {
             completedPageIds={completedSet}
             isCurrentCompleted={isCompleted}
             togglingProgress={togglingProgress}
-            onToggleComplete={() => void handleToggleComplete()}
+            onToggleComplete={isPreviewingAsFriend ? undefined : () => void handleToggleComplete()}
           />
 
           <article className={styles.articleCard}>

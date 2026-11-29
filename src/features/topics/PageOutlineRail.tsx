@@ -12,7 +12,8 @@ interface PageOutlineRailProps {
   completedPageIds: ReadonlySet<string>;
   isCurrentCompleted: boolean;
   togglingProgress: boolean;
-  onToggleComplete: () => void;
+  /** Omitted to hide the button, e.g. while the Owner previews as a Friend. */
+  onToggleComplete?: () => void;
 }
 
 export function PageOutlineRail({
@@ -67,23 +68,25 @@ export function PageOutlineRail({
         })}
       </ol>
 
-      <div className={styles.footer}>
-        <Button
-          variant={isCurrentCompleted ? 'secondary' : 'primary'}
-          className={styles.completeButton}
-          onClick={onToggleComplete}
-          disabled={togglingProgress}
-        >
-          <CheckCircle2 size={15} aria-hidden="true" />
-          <span>
-            {togglingProgress
-              ? 'Updating…'
-              : isCurrentCompleted
-                ? 'Completed'
-                : 'Mark as complete'}
-          </span>
-        </Button>
-      </div>
+      {onToggleComplete ? (
+        <div className={styles.footer}>
+          <Button
+            variant={isCurrentCompleted ? 'secondary' : 'primary'}
+            className={styles.completeButton}
+            onClick={onToggleComplete}
+            disabled={togglingProgress}
+          >
+            <CheckCircle2 size={15} aria-hidden="true" />
+            <span>
+              {togglingProgress
+                ? 'Updating…'
+                : isCurrentCompleted
+                  ? 'Completed'
+                  : 'Mark as complete'}
+            </span>
+          </Button>
+        </div>
+      ) : null}
     </aside>
   );
 }
