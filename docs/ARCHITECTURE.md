@@ -8,7 +8,7 @@ Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 54 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`. |
+| `npm test` (Vitest) | 59 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`. |
 | `npm run build` | Passes. Main chunk 324 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy. |
 
 ## Folder map
@@ -25,6 +25,7 @@ src/
     queries.ts          read-side helpers: progress summaries, authorized search
     topicMutations.ts   pure topic/page/import/progress transforms
     noteSnippetMutations.ts  pure note/snippet transforms
+    whiteboardMutations.ts   pure whiteboard update/delete transforms
     seed.ts             demo data + CURRENT_SCHEMA_VERSION
   auth/
     permissions.ts      all view/edit/share-token checks
@@ -71,7 +72,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
-| Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard` (no update/delete yet) |
+| Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard`, `updateWhiteboard`, `deleteWhiteboard` |
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
 | Other | `getByShareToken`, `search`, `resetDemoData`, `recoverUnreadableData`, `subscribe` |
 
@@ -256,7 +257,7 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 
 ### Phase 4 status
 
-Step 1 gate **passed**. Step 2 is approved and starts in the next session.
+Step 1 gate **passed**. Step 2 **done**. Step 3 (self-hosted fonts) is next and waits for the Owner's go-ahead.
 
 - `@excalidraw/excalidraw@0.18.1` installed (exact pin). `main` merged in (bun.lock removed); `package-lock.json` regenerated with `npm install`; `npm ci`, lint and the 54 tests pass.
 - **React 19:** checked on a throwaway route (`/boards/__spike`, since removed) in both the production build and the dev server (StrictMode). Rendering, drawing (rectangle, ellipse, freedraw, text), moving, recolouring, undo/redo, text editing, delete, main menu, context menu, theme toggle, Mermaid dialog + insert and the export dialog all worked. **No React or Radix warnings or errors.** `@radix-ui/react-tabs@1.0.2` (nested under Excalidraw) still declares React `^16.8 || ^17 || ^18`, so `npm ls` flags it "invalid". Its only use is the Mermaid / text-to-diagram dialog, which opened and inserted without errors. `@radix-ui/react-popover@1.1.6` (colour pickers) supports React 19.
@@ -271,4 +272,13 @@ Step 1 gate **passed**. Step 2 is approved and starts in the next session.
 | 1 | Hide the "Mermaid to Excalidraw" tool. Also verify that pasting Mermaid text onto the canvas does not trigger conversion; if it does, block it. | Step 3 |
 | 2 | Add npm `overrides`: `lodash-es` → `^4.18.1`; nested `nanoid` → `^3.3.18` (Excalidraw's `3.3.3`) and `^5.1.16` (mermaid-to-excalidraw's `4.0.2`). Then rerun tests, the browser check and `npm audit`. | Step 2 |
 | 3 | **Accepted risk:** audit findings 11–12, `katex@0.16.47` (via `mermaid@11.17.2`). Low severity, reachable only through the hidden Mermaid tool, Owner-only. **Do not override `katex`** (mermaid expects `^0.16`). | — |
-| 4 | Step 2 approved; it starts in the next session. | — |
+| 4 | Step 2 approved. | Done |
+
+#### Step 2 results
+
+- **Store:** `updateWhiteboard` / `deleteWhiteboard` (`whiteboardMutations.ts`) go through `assertCanEdit` (`canEdit`), so Friends, anonymous viewers and non-owning owners are rejected and nothing is written. Entering `link` issues a share token, edits keep it, leaving `link` clears it; reads strip it for non-owners via `forViewer`. Changing the topic drops the linked page unless it belongs to the new topic (same rule as notes); `null` clears either link. The scene is stored as-is and round-trips through JSON.
+- **Tests:** 5 new store tests (permissions, share tokens, save → reload of a scene with Unicode/CJK text, topic/page consistency, delete kills the share link). 59 tests pass; lint and build pass; main chunk unchanged at 327 kB.
+- **Overrides** (decision 2): `lodash-es` → `^4.18.1` (resolves 4.18.1); Excalidraw's `nanoid` → `^3.3.18` (resolves 3.3.20, deduped with postcss); mermaid-to-excalidraw's `nanoid` → `^5.1.16` (resolves 5.1.16). The stale nested `nanoid@3.3.3` lock entry had to be removed for the override to apply. `npm ls` reports no invalid packages after a clean `npm ci`.
+- **`npm audit`:** 12 findings → **4 low**. All lodash-es and nanoid advisories are gone (the chevrotain/langium/`@mermaid-js/parser` chain, `nanoid`, and their Excalidraw parents). What remains is one advisory, GHSA-238p-pmpm-9mq7 in `katex@0.16.47`, reported on `katex` and its three parents (`mermaid`, `@excalidraw/mermaid-to-excalidraw`, `@excalidraw/excalidraw`) — the accepted risk in decision 3.
+- **Browser check with the overrides** (dev server, StrictMode, throwaway page since removed): rectangle, ellipse, freedraw, text, move, recolour, text edit, undo/redo, delete, main menu, context menu, theme toggle, export dialog, and Mermaid parse + insert (a flowchart became 9 elements; element ids normal) all worked, confirmed through the Excalidraw API's scene elements. **No React or runtime errors.** Console still shows only the expected `esm.sh` font failure (fixed by step 3) and the harmless `unload` permissions-policy message.
+
