@@ -256,10 +256,10 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 
 ### Phase 4 status
 
-Step 1 is in progress and the gate has **not** been passed yet.
+Step 1 checks are done. Awaiting the Owner's go-ahead for step 2.
 
-- `@excalidraw/excalidraw@0.18.1` is installed (exact pin in `package.json`), and `package-lock.json` has been added.
-- Peer warning: the bundled `@radix-ui/react-tabs` declares `react`/`react-dom` `^16.8 || ^17.0 || ^18.0`, so `npm ls` marks React 19.3.1 as "invalid" for it. Excalidraw itself declares `^19.0.0`. Whether this causes runtime problems is what the step 1 browser check has to show.
-- `npm audit` reports 12 vulnerabilities (2 low, 1 moderate, 9 high) after the install. Not yet reviewed.
-- Lockfile conflict: PR #2 (`ci-setup`) also adds `package-lock.json` and removes `bun.lock`. After it merges, merge `main` into this branch and regenerate the lockfile with `npm install`.
-- Still pending for step 1: the throwaway route, a browser check (renders and edits, no console/runtime errors), `npm run build`, and chunk sizes.
+- `@excalidraw/excalidraw@0.18.1` installed (exact pin). `main` merged in (bun.lock removed); `package-lock.json` regenerated with `npm install`; `npm ci`, lint and the 54 tests pass.
+- **React 19:** checked on a throwaway route (`/boards/__spike`, since removed) in both the production build and the dev server (StrictMode). Rendering, drawing (rectangle, ellipse, freedraw, text), moving, recolouring, undo/redo, text editing, delete, main menu, context menu, theme toggle, Mermaid dialog + insert and the export dialog all worked. **No React or Radix warnings or errors.** `@radix-ui/react-tabs@1.0.2` (nested under Excalidraw) still declares React `^16.8 || ^17 || ^18`, so `npm ls` flags it "invalid". Its only use is the Mermaid / text-to-diagram dialog, which opened and inserted without errors. `@radix-ui/react-popover@1.1.6` (colour pickers) supports React 19.
+- Console errors seen, none from React: (1) the Excalifont font request to `esm.sh`, which this sandbox blocks — expected until step 3 self-hosts the fonts; (2) `Permissions policy violation: unload` — Excalidraw registers a `window` `unload` listener, which this Chromium blocks; it's harmless.
+- **Build:** passes. The Excalidraw route chunk is 1,088 kB (343 kB gzip) plus a 1,821 kB (744 kB gzip) lazy chunk (inlined font-subsetting WASM), plus lazy Mermaid chunks (`mermaid-parser.core` 677 kB, `dist` 706 kB, `cytoscape` 441 kB, `katex` 258 kB, ~25 diagram chunks) and 57 locale chunks. The main chunk stays at 327 kB. In the browser run, visiting `/`, `/notes`, `/snippets`, `/settings` and `/boards` requested **no** Excalidraw, Mermaid or KaTeX chunks; they load only on the Excalidraw route.
+- **`npm audit`:** 12 findings (9 high, 1 moderate, 2 low), all from Excalidraw's runtime tree via `@excalidraw/mermaid-to-excalidraw`: `lodash-es@4.17.21` (via chevrotain/langium/`@mermaid-js/parser`, pinned exactly by chevrotain), `katex@0.16.47` (via mermaid), and `nanoid@3.3.3`/`4.0.2` (pinned exactly by Excalidraw and mermaid-to-excalidraw). `npm audit fix` without `--force` changes nothing; `--force` would downgrade to Excalidraw 0.17.6. None is reachable with untrusted input in this app; details and options are in the step 1 report.
