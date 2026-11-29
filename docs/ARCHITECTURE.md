@@ -256,10 +256,19 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 
 ### Phase 4 status
 
-Step 1 checks are done. Awaiting the Owner's go-ahead for step 2.
+Step 1 gate **passed**. Step 2 is approved and starts in the next session.
 
 - `@excalidraw/excalidraw@0.18.1` installed (exact pin). `main` merged in (bun.lock removed); `package-lock.json` regenerated with `npm install`; `npm ci`, lint and the 54 tests pass.
 - **React 19:** checked on a throwaway route (`/boards/__spike`, since removed) in both the production build and the dev server (StrictMode). Rendering, drawing (rectangle, ellipse, freedraw, text), moving, recolouring, undo/redo, text editing, delete, main menu, context menu, theme toggle, Mermaid dialog + insert and the export dialog all worked. **No React or Radix warnings or errors.** `@radix-ui/react-tabs@1.0.2` (nested under Excalidraw) still declares React `^16.8 || ^17 || ^18`, so `npm ls` flags it "invalid". Its only use is the Mermaid / text-to-diagram dialog, which opened and inserted without errors. `@radix-ui/react-popover@1.1.6` (colour pickers) supports React 19.
 - Console errors seen, none from React: (1) the Excalifont font request to `esm.sh`, which this sandbox blocks — expected until step 3 self-hosts the fonts; (2) `Permissions policy violation: unload` — Excalidraw registers a `window` `unload` listener, which this Chromium blocks; it's harmless.
 - **Build:** passes. The Excalidraw route chunk is 1,088 kB (343 kB gzip) plus a 1,821 kB (744 kB gzip) lazy chunk (inlined font-subsetting WASM), plus lazy Mermaid chunks (`mermaid-parser.core` 677 kB, `dist` 706 kB, `cytoscape` 441 kB, `katex` 258 kB, ~25 diagram chunks) and 57 locale chunks. The main chunk stays at 327 kB. In the browser run, visiting `/`, `/notes`, `/snippets`, `/settings` and `/boards` requested **no** Excalidraw, Mermaid or KaTeX chunks; they load only on the Excalidraw route.
-- **`npm audit`:** 12 findings (9 high, 1 moderate, 2 low), all from Excalidraw's runtime tree via `@excalidraw/mermaid-to-excalidraw`: `lodash-es@4.17.21` (via chevrotain/langium/`@mermaid-js/parser`, pinned exactly by chevrotain), `katex@0.16.47` (via mermaid), and `nanoid@3.3.3`/`4.0.2` (pinned exactly by Excalidraw and mermaid-to-excalidraw). `npm audit fix` without `--force` changes nothing; `--force` would downgrade to Excalidraw 0.17.6. None is reachable with untrusted input in this app; details and options are in the step 1 report.
+- **`npm audit`:** 12 findings (9 high, 1 moderate, 2 low), all from Excalidraw's runtime tree via `@excalidraw/mermaid-to-excalidraw`: `lodash-es@4.17.21` (via chevrotain/langium/`@mermaid-js/parser`, pinned exactly by chevrotain), `katex@0.16.47` (via mermaid), and `nanoid@3.3.3`/`4.0.2` (pinned exactly by Excalidraw and mermaid-to-excalidraw). `npm audit fix` without `--force` changes nothing; `--force` would downgrade to Excalidraw 0.17.6. None is reachable with untrusted input in this app.
+
+#### Step 1 decisions (Owner)
+
+| # | Decision | When |
+|---|---|---|
+| 1 | Hide the "Mermaid to Excalidraw" tool. Also verify that pasting Mermaid text onto the canvas does not trigger conversion; if it does, block it. | Step 3 |
+| 2 | Add npm `overrides`: `lodash-es` → `^4.18.1`; nested `nanoid` → `^3.3.18` (Excalidraw's `3.3.3`) and `^5.1.16` (mermaid-to-excalidraw's `4.0.2`). Then rerun tests, the browser check and `npm audit`. | Step 2 |
+| 3 | **Accepted risk:** audit findings 11–12, `katex@0.16.47` (via `mermaid@11.17.2`). Low severity, reachable only through the hidden Mermaid tool, Owner-only. **Do not override `katex`** (mermaid expects `^0.16`). | — |
+| 4 | Step 2 approved; it starts in the next session. | — |
