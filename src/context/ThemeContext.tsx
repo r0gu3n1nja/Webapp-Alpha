@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react';
 import { dataStore } from '../data/store';
 import type { ThemeMode } from '../types/models';
+import { useToast } from './ToastContext';
 
 interface ThemeContextValue {
   theme: ThemeMode;
@@ -12,6 +13,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>('cyber-lab');
+  const { showToast } = useToast();
 
   useEffect(() => {
     let active = true;
@@ -41,8 +43,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback((nextTheme: ThemeMode) => {
     setThemeState(nextTheme);
     document.documentElement.setAttribute('data-theme', nextTheme);
-    void dataStore.saveTheme(nextTheme);
-  }, []);
+    dataStore.saveTheme(nextTheme).catch((err: unknown) => {
+      showToast(
+        err instanceof Error ? err.message : 'Theme changed but could not be saved.',
+        'error',
+      );
+    });
+  }, [showToast]);
 
   const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
 

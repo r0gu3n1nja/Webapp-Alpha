@@ -5,12 +5,12 @@ import { AppRoutes } from './routes';
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <ToastProvider>
+    <ToastProvider>
+      <ThemeProvider>
         <BrowserRouter>
           <AppRoutes />
         </BrowserRouter>
-      </ToastProvider>
-    </ThemeProvider>
+      </ThemeProvider>
+    </ToastProvider>
   );
 }
