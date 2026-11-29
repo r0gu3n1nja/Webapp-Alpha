@@ -228,7 +228,7 @@ Not checked in this pass: colour contrast per theme, the mobile layout below 900
 | Spec Q4 preview writes progress | Fixed | `2cac165` |
 | M6, L3, L9, spec Q7–Q10 | Decided — see [Deferred items](#deferred-items-decided-scheduled-for-later-phases) | — |
 
-## Phase 4 handover — whiteboards (not started)
+## Phase 4 handover — whiteboards (in progress)
 
 **Start condition:** branch `phase4-whiteboards` off `main` only **after** the Owner merges the Step 0 PR.
 
@@ -253,3 +253,13 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 | 4 | `/boards` list: title, linked topic ("Unavailable item" if hidden), relative time; Owner New/Delete; empty state | Browser check as Owner and Friend |
 | 5 | `/boards/:id`: lazy canvas; top bar (title, linked topic/page, Export PNG, visibility, Owner-only Share); ~800 ms debounced autosave skipping unchanged scenes, flush on unmount/`beforeunload` with error toast; view-only for Friends; light/dark from theme; drop the hard-coded `#FFFFFF`; >1 MB scene warning | Autosave survives reload; no edit/Share controls for Friends; PNG downloads; theme switches; size warning fires |
 | 6 | README + this file; rerun the Friend/anonymous leak check including boards | Leak check clean; network shows only app origin + Google Fonts |
+
+### Phase 4 status
+
+Step 1 is in progress and the gate has **not** been passed yet.
+
+- `@excalidraw/excalidraw@0.18.1` is installed (exact pin in `package.json`), and `package-lock.json` has been added.
+- Peer warning: the bundled `@radix-ui/react-tabs` declares `react`/`react-dom` `^16.8 || ^17.0 || ^18.0`, so `npm ls` marks React 19.3.1 as "invalid" for it. Excalidraw itself declares `^19.0.0`. Whether this causes runtime problems is what the step 1 browser check has to show.
+- `npm audit` reports 12 vulnerabilities (2 low, 1 moderate, 9 high) after the install. Not yet reviewed.
+- Lockfile conflict: PR #2 (`ci-setup`) also adds `package-lock.json` and removes `bun.lock`. After it merges, merge `main` into this branch and regenerate the lockfile with `npm install`.
+- Still pending for step 1: the throwaway route, a browser check (renders and edits, no console/runtime errors), `npm run build`, and chunk sizes.
