@@ -267,6 +267,15 @@ Step 1 gate **passed**. Steps 2 and 3 **done**. Step 4 (`/boards` list) is next 
 - **Build:** passes. The Excalidraw route chunk is 1,088 kB (343 kB gzip) plus a 1,821 kB (744 kB gzip) lazy chunk (inlined font-subsetting WASM), plus lazy Mermaid chunks (`mermaid-parser.core` 677 kB, `dist` 706 kB, `cytoscape` 441 kB, `katex` 258 kB, ~25 diagram chunks) and 57 locale chunks. The main chunk stays at 327 kB. In the browser run, visiting `/`, `/notes`, `/snippets`, `/settings` and `/boards` requested **no** Excalidraw, Mermaid or KaTeX chunks; they load only on the Excalidraw route.
 - **`npm audit`:** 12 findings (9 high, 1 moderate, 2 low), all from Excalidraw's runtime tree via `@excalidraw/mermaid-to-excalidraw`: `lodash-es@4.17.21` (via chevrotain/langium/`@mermaid-js/parser`, pinned exactly by chevrotain), `katex@0.16.47` (via mermaid), and `nanoid@3.3.3`/`4.0.2` (pinned exactly by Excalidraw and mermaid-to-excalidraw). `npm audit fix` without `--force` changes nothing; `--force` would downgrade to Excalidraw 0.17.6. None is reachable with untrusted input in this app.
 
+#### Open items
+
+| # | Item | When |
+|---|---|---|
+| 1 | Add a CSP with `font-src 'self' https://fonts.gstatic.com` to block Excalidraw's esm.sh font fallback. As a `<meta>` tag in `index.html` for now (host-agnostic); move it to host headers at deploy. Check whether SVG/PNG export needs `data:` too. | Not started; Owner to schedule |
+| 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Step 5 |
+| 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | Phase 6 (performance) |
+| 4 | Recheck the `WhiteboardCanvas.module.css` selectors that hide Library / Mermaid / Web Embed, and the copied `isMaybeMermaidText` pattern, on any Excalidraw upgrade | Every Excalidraw upgrade |
+
 #### Step 1 decisions (Owner)
 
 | # | Decision | When |
