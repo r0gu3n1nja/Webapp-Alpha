@@ -37,6 +37,12 @@ Work in plan mode. Do not add features until I approve the fix list.
 - No real company, client, IP, email or secret values in code, seed data or commits.
 - Ask before adding a dependency.
 
+## Zero-cost constraint
+- Allowed services: **Vercel Hobby + Supabase Free + GitHub Free** only.
+- No paid plans, no payment methods on any account, no custom domain.
+- No dependency or service that needs billing (including "free tiers" that require a card).
+- If a feature would need a paid tier, **stop and ask me** before building it.
+
 ## Roles and visibility (current rules)
 - **Owner:** full edit. Signed in automatically as Owner (mock auth) except on `/s/:shareToken`, which always renders as an anonymous viewer.
 - **Friend:** read-only. Sees `friends` and `link` items only. "Viewing as Owner / Friend" toggle exists in the sidebar user card and Settings.
