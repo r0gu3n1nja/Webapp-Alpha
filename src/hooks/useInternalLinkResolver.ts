@@ -68,11 +68,16 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         return null;
       }
 
+      // Never fall back to the author's link text here: it may name an item this viewer can't see.
+      if (!data) {
+        return { accessible: false, label: 'Loading link…' };
+      }
+
       const cleanPath = trimmed.split(/[?#]/)[0];
 
       const boardMatch = BOARD_PATH.exec(cleanPath);
       if (boardMatch) {
-        const title = data?.whiteboards.get(boardMatch[1]);
+        const title = data.whiteboards.get(boardMatch[1]);
         return title
           ? { accessible: true, label: title }
           : { accessible: false, label: 'Unavailable item' };
@@ -80,7 +85,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
 
       const topicPageMatch = TOPIC_PAGE_PATH.exec(cleanPath);
       if (topicPageMatch) {
-        const title = data?.pages.get(`${topicPageMatch[1]}/${topicPageMatch[2]}`);
+        const title = data.pages.get(`${topicPageMatch[1]}/${topicPageMatch[2]}`);
         return title
           ? { accessible: true, label: title }
           : { accessible: false, label: 'Unavailable item' };
@@ -88,7 +93,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
 
       const topicMatch = TOPIC_PATH.exec(cleanPath);
       if (topicMatch) {
-        const name = data?.topics.get(topicMatch[1]);
+        const name = data.topics.get(topicMatch[1]);
         return name
           ? { accessible: true, label: name }
           : { accessible: false, label: 'Unavailable item' };
@@ -96,7 +101,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
 
       const noteMatch = NOTE_PATH.exec(cleanPath);
       if (noteMatch) {
-        const title = data?.notes.get(noteMatch[1]);
+        const title = data.notes.get(noteMatch[1]);
         return title
           ? { accessible: true, label: title }
           : { accessible: false, label: 'Unavailable item' };
@@ -104,7 +109,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
 
       const snippetMatch = SNIPPET_PATH.exec(cleanPath);
       if (snippetMatch) {
-        const title = data?.snippets.get(snippetMatch[1]);
+        const title = data.snippets.get(snippetMatch[1]);
         return title
           ? { accessible: true, label: title }
           : { accessible: false, label: 'Unavailable item' };
