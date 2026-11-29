@@ -128,20 +128,20 @@ Matches the SPEC data model, plus:
 | Spec Q1 Cyber Lab light theme | Deferred to Phase 6 | — |
 | Spec Q3 Friend progress | Friends may mark their own pages complete | no change |
 | Spec Q6 seed names | Vendor/product names in the seed are fine; the rule forbids client/company names and real IPs, emails and secrets | no change |
-| Zero-cost | Vercel Hobby + Supabase Free + GitHub Free only; recorded in `docs/SPEC.md` | `053afa7` |
+| Zero-cost | Vercel Hobby + Supabase Free + GitHub Free only; a free tier that needs a card on file counts as billing. Recorded in `docs/SPEC.md` | `053afa7` |
 
-## Open questions — recommendations awaiting confirmation (not applied)
+## Deferred items (decided, scheduled for later phases)
 
-| # | Question | Code today | Recommendation |
-|---|---|---|---|
-| Q4 | Should "Viewing as Friend" be fully read-only? | Preview runs as the seeded friend account, so "Mark as complete" while previewing writes that friend's progress | Yes: hide/disable "Mark as complete" while the Owner is previewing, so a preview never writes data |
-| Q7 | Third storage key `learning_hub_prefs` (theme) | Theme is stored apart from session/viewing-as | Keep it — theme is a device preference, not session state; add it to SPEC |
-| Q8 | `Topic.icon` isn't in the SPEC data model | Optional field used by the sidebar and topic header | Add `icon?: TopicIconKey` to the SPEC data model |
-| Q9 | Whiteboards | `createWhiteboard` only; placeholder screens; scene seeded with `viewBackgroundColor: '#FFFFFF'` | Phase 4 as planned below; drop the hard-coded background there |
-| Q10 | `/s/:shareToken` | Resolves the token, shows a placeholder | Phase 5 as planned |
-| M6 | `beforeunload` saves rely on synchronous `localStorage` | Works today | Fix in the phase that makes the store asynchronous (IndexedDB or Supabase): keep a synchronous draft backup or save on `pagehide` |
-| L3 | `getUsers()` takes no viewer | Needed by mock sign-in | Replace with real auth in Phase 7 |
-| L9 | Files over ~250 lines (`NoteEditorPane` 712, `store.ts` 639, `SnippetEditorPane` 561, `TopicOverviewPage` 466) | — | Split each the next time a phase has to change it, now that tests exist |
+| # | Decision | When |
+|---|---|---|
+| Q4 | "Viewing as Friend" preview never writes data: "Mark as complete" is hidden while previewing (real Friend logins keep it) | Done — `2cac165` |
+| Q7 | Theme stays in its own key `learning_hub_prefs` as a device preference; recorded in SPEC | Done (SPEC) |
+| Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
+| Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Phase 4 |
+| Q10 | `/s/:shareToken` public renderer | Phase 5 |
+| M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Supabase phase (Phase 7) |
+| L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth | Supabase phase (Phase 7) |
+| L9 | Split `NoteEditorPane` (712 lines), `store.ts` (639), `SnippetEditorPane` (561), `TopicOverviewPage` (466) | When a phase next changes each file |
 
 ## Audit findings
 
@@ -225,7 +225,8 @@ Not checked in this pass: colour contrast per theme, the mobile layout below 900
 | M4 `shareToken` sent to Friends | Fixed — Owner-only tokens and Share controls | `2a126ac` |
 | Spec Q2 "Unavailable item" everywhere | Fixed | `ea1a4db` |
 | L2 search-by-content oracle | Fixed | `56e78b5` |
-| M6, L3, L9, spec Q4/Q7–Q10 | Open — see [Open questions](#open-questions--recommendations-awaiting-confirmation-not-applied) | — |
+| Spec Q4 preview writes progress | Fixed | `2cac165` |
+| M6, L3, L9, spec Q7–Q10 | Decided — see [Deferred items](#deferred-items-decided-scheduled-for-later-phases) | — |
 
 ## Phase 4 handover — whiteboards (not started)
 

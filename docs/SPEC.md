@@ -45,7 +45,7 @@ Work in plan mode. Do not add features until I approve the fix list.
 
 ## Roles and visibility (current rules)
 - **Owner:** full edit. Signed in automatically as Owner (mock auth) except on `/s/:shareToken`, which always renders as an anonymous viewer.
-- **Friend:** read-only. Sees `friends` and `link` items only. "Viewing as Owner / Friend" toggle exists in the sidebar user card and Settings.
+- **Friend:** read-only. Sees `friends` and `link` items only. "Viewing as Owner / Friend" toggle exists in the sidebar user card and Settings. Friends may mark their own pages complete; the Owner's "Viewing as Friend" preview never writes data, so "Mark as complete" is hidden there.
 - **Visibility:** `private` | `friends` | `link`. A page's effective visibility is the stricter of its topic and itself. Notes, snippets and boards don't inherit, but never show a viewer the title of a topic/page/board they can't access — show "Unavailable item".
 - "Save as snippet" creates a **private** snippet. Leaving `link` visibility clears `shareToken`.
 - Owner sees "Shared by me" (all non-private items); Friend sees "Shared with me".
@@ -56,7 +56,7 @@ Work in plan mode. Do not add features until I approve the fix list.
 - **Topics:** topic overview, Markdown page reader (GFM tables, callouts `**Tip:** / **Warning:** / **Splunk analogy:**`, code blocks with Copy), split-view editor with autosave, progress tracking, Markdown import splitting at `## `.
 - **Notes:** list rail with text and `#tag` filter, Write / Split / Preview editor, toolbar (heading, bold, italic, checklist, code block, image by URL, link whiteboard), interactive checklists, tags, topic/page links, visibility, "Save as snippet" with toast.
 - **Snippets:** list with language + tag filters, CodeMirror 6 mounted directly (lazy-loaded, theme-synced), languages bash/yaml/json/ini/spl/python/powershell/sql/plaintext with plain-text fallback for spl, Markdown description, Copy.
-- **Data:** `LocalStorageStore`, `schemaVersion` + migration, seed (owner "Indrajit", friend "Demo Friend", topics Cribl / Splunk / CrowdStrike NG SIEM / SentinelOne). Session and viewing-as stored under a separate key.
+- **Data:** `LocalStorageStore`, `schemaVersion` + migration, seed (owner "Indrajit", friend "Demo Friend", topics Cribl / Splunk / CrowdStrike NG SIEM / SentinelOne). Session and viewing-as stored under a separate key. Theme is a device preference stored under its own key (`learning_hub_prefs`), not part of the session.
 
 ## Data model (intent)
 ```ts
@@ -65,7 +65,8 @@ type Role = 'owner' | 'friend';
 interface User { id: string; name: string; email: string; role: Role; }
 interface Base { id: string; ownerId: string; visibility: Visibility;
   shareToken?: string; createdAt: string; updatedAt: string; }
-interface Topic extends Base { name: string; description: string; color: string; order: number; }
+type TopicIconKey = 'network' | 'radar' | 'shield' | 'lock' | 'terminal' | 'database';
+interface Topic extends Base { name: string; description: string; color: string; icon?: TopicIconKey; order: number; }
 interface Page extends Base { topicId: string; title: string; contentMd: string; order: number; }
 interface Note extends Base { title: string; contentMd: string; tags: string[]; topicId?: string; pageId?: string; }
 interface Snippet extends Base { title: string; language: string; code: string; description: string; tags: string[]; topicId?: string; }
