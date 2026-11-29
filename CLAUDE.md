@@ -7,6 +7,10 @@ Learning Hub. Spec and project rules: docs/SPEC.md. Follow its "Project constrai
 - If the Karpathy guidelines and the ponytails skill conflict, Karpathy wins.
 - If anything conflicts with docs/SPEC.md on stack, architecture or security, SPEC.md wins. Ask me if unsure.
 
+## Git workflow
+- Never push to main, merge into main, force-push or delete branches.
+- Work only on feature branches and open PRs. Only I merge into main.
+
 ## Working guidelines
 # CLAUDE.md
 
