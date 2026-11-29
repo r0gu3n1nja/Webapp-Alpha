@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { dataStore } from '../data/store';
 
 export interface AsyncResourceState<T> {
@@ -20,57 +20,45 @@ export function useAsyncResource<T>(
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const fetcherRef = useRef(fetcher);
+  // Only the newest request may write state, so a slow response for old deps can't overwrite new data.
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await fetcher();
-      setData(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong while loading data.');
-    } finally {
-      setLoading(false);
+  fetcherRef.current = fetcher;
+
+  const run = useCallback(async (background: boolean) => {
+    const requestId = ++requestIdRef.current;
+    if (!background) {
+      setLoading(true);
+      setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+    try {
+      const result = await fetcherRef.current();
+      if (requestId === requestIdRef.current) {
+        setData(result);
+        setError(null);
+      }
+    } catch (err) {
+      if (requestId === requestIdRef.current) {
+        setError(err instanceof Error ? err.message : 'Something went wrong while loading data.');
+      }
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    fetcher()
-      .then((result) => {
-        if (active) {
-          setData(result);
-          setLoading(false);
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Something went wrong while loading data.');
-          setLoading(false);
-        }
-      });
-
-    if (!subscribeToStore) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const unsubscribe = dataStore.subscribe(() => {
-      if (active) {
-        void load();
-      }
-    });
-
+    void run(false);
+    const unsubscribe = subscribeToStore ? dataStore.subscribe(() => void run(true)) : () => {};
     return () => {
-      active = false;
+      requestIdRef.current += 1;
       unsubscribe();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, subscribeToStore]);
+  }, [run, subscribeToStore, ...deps]);
 
-  return { data, loading, error, reload: load };
+  const reload = useCallback(() => run(false), [run]);
+
+  return { data, loading, error, reload };
 }
