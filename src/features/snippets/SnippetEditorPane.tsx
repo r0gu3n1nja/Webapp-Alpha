@@ -14,6 +14,7 @@ import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Snippet, Topic, Visibility } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import {
   SNIPPET_LANGUAGES,
   getSnippetLanguageLabel,
@@ -324,12 +325,16 @@ export function SnippetEditorPane({
 
           <div className={styles.readMetaRow}>
             <span>Updated {formatShortDate(snippet.updatedAt)}</span>
-            {linkedTopic ? (
+            {snippet.topicId ? (
               <>
                 <span aria-hidden="true">·</span>
-                <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
-                  {linkedTopic.name}
-                </Link>
+                {linkedTopic ? (
+                  <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
+                    {linkedTopic.name}
+                  </Link>
+                ) : (
+                  <span>{UNAVAILABLE_ITEM_LABEL}</span>
+                )}
               </>
             ) : null}
           </div>

@@ -155,6 +155,25 @@ describe('friends list', () => {
   });
 });
 
+describe('links to items the viewer cannot access', () => {
+  it('show "Unavailable item" in search subtitles, never the hidden title', async () => {
+    const hidden = readEnvelope().topics.find((t) => t.visibility === 'private')!;
+    await store.createNote(OWNER, { title: 'zeta shared note', topicId: hidden.id, visibility: 'friends' });
+    await store.createSnippet(OWNER, { title: 'zeta shared snippet', language: 'bash', topicId: hidden.id, visibility: 'friends' });
+    const board = await store.createWhiteboard(OWNER, { title: 'zeta shared board', topicId: hidden.id, visibility: 'friends' });
+    expect(board.topicId).toBe(hidden.id);
+
+    const results = await store.search(FRIEND, 'zeta shared');
+    expect(results.map((r) => r.type).sort()).toEqual(['note', 'snippet', 'whiteboard']);
+    for (const r of results) {
+      expect(r.subtitle).toContain('Unavailable item');
+      expect(r.subtitle).not.toContain(hidden.name);
+    }
+    const ownerResults = await store.search(OWNER, 'zeta shared');
+    for (const r of ownerResults) expect(r.subtitle).toContain(hidden.name);
+  });
+});
+
 describe('writes', () => {
   it('rejects every write from friends and anonymous viewers', async () => {
     const note = readEnvelope().notes[0];

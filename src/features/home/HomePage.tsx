@@ -10,6 +10,7 @@ import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useHomeData } from '../../hooks/useHomeData';
 import { formatRelativeTime } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { computeStudyRank } from '../../utils/studyRank';
 import styles from './HomePage.module.css';
 import { TopicProgressCard } from './TopicProgressCard';
@@ -234,9 +235,11 @@ export function HomePage() {
                     <Link to={`/notes/${note.id}`} className={styles.itemLink}>
                       <span className={styles.itemTitle}>{note.title}</span>
                       <span className={styles.itemMeta}>
-                        {linkedTopic ? (
+                        {note.topicId ? (
                           <>
-                            <span className={styles.metaLabel}>{linkedTopic.name}</span>
+                            <span className={styles.metaLabel}>
+                              {linkedTopic?.name ?? UNAVAILABLE_ITEM_LABEL}
+                            </span>
                             <span aria-hidden="true">·</span>
                           </>
                         ) : null}
@@ -280,10 +283,12 @@ export function HomePage() {
                       <span className={styles.itemTitle}>{snippet.title}</span>
                       <span className={styles.itemMeta}>
                         <span className={styles.langLabel}>{snippet.language}</span>
-                        {linkedTopic ? (
+                        {snippet.topicId ? (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className={styles.metaLabel}>{linkedTopic.name}</span>
+                            <span className={styles.metaLabel}>
+                              {linkedTopic?.name ?? UNAVAILABLE_ITEM_LABEL}
+                            </span>
                           </>
                         ) : null}
                         <span aria-hidden="true">·</span>

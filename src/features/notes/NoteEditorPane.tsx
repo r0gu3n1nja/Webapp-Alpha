@@ -26,6 +26,7 @@ import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Note, Page, Topic, Visibility, Whiteboard } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
+import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { toggleTaskAtLine } from '../../utils/markdownChecklist';
 import {
   applyInlineWrap,
@@ -362,27 +363,35 @@ export function NoteEditorPane({
 
           <div className={styles.readMetaRow}>
             <span className={styles.metaText}>Updated {formatShortDate(note.updatedAt)}</span>
-            {linkedTopic ? (
+            {note.topicId ? (
               <>
                 <span className={styles.metaSep} aria-hidden="true">
                   ·
                 </span>
-                <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
-                  {linkedTopic.name}
-                </Link>
+                {linkedTopic ? (
+                  <Link to={`/topics/${linkedTopic.id}`} className={styles.metaLink}>
+                    {linkedTopic.name}
+                  </Link>
+                ) : (
+                  <span>{UNAVAILABLE_ITEM_LABEL}</span>
+                )}
               </>
             ) : null}
-            {linkedTopic && linkedPage ? (
+            {note.pageId ? (
               <>
                 <span className={styles.metaSep} aria-hidden="true">
                   /
                 </span>
-                <Link
-                  to={`/topics/${linkedTopic.id}/${linkedPage.id}`}
-                  className={styles.metaLink}
-                >
-                  {linkedPage.title}
-                </Link>
+                {linkedPage ? (
+                  <Link
+                    to={`/topics/${linkedPage.topicId}/${linkedPage.id}`}
+                    className={styles.metaLink}
+                  >
+                    {linkedPage.title}
+                  </Link>
+                ) : (
+                  <span>{UNAVAILABLE_ITEM_LABEL}</span>
+                )}
               </>
             ) : null}
           </div>

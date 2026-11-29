@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { dataStore } from '../data/store';
 import type { Viewer } from '../types/models';
+import { UNAVAILABLE_ITEM_LABEL } from '../utils/unavailableItem';
 import { useAsyncResource } from './useAsyncResource';
 
 export interface InternalLinkResolution {
@@ -80,7 +81,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         const title = data.whiteboards.get(boardMatch[1]);
         return title
           ? { accessible: true, label: title }
-          : { accessible: false, label: 'Unavailable item' };
+          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
       }
 
       const topicPageMatch = TOPIC_PAGE_PATH.exec(cleanPath);
@@ -88,7 +89,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         const title = data.pages.get(`${topicPageMatch[1]}/${topicPageMatch[2]}`);
         return title
           ? { accessible: true, label: title }
-          : { accessible: false, label: 'Unavailable item' };
+          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
       }
 
       const topicMatch = TOPIC_PATH.exec(cleanPath);
@@ -96,7 +97,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         const name = data.topics.get(topicMatch[1]);
         return name
           ? { accessible: true, label: name }
-          : { accessible: false, label: 'Unavailable item' };
+          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
       }
 
       const noteMatch = NOTE_PATH.exec(cleanPath);
@@ -104,7 +105,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         const title = data.notes.get(noteMatch[1]);
         return title
           ? { accessible: true, label: title }
-          : { accessible: false, label: 'Unavailable item' };
+          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
       }
 
       const snippetMatch = SNIPPET_PATH.exec(cleanPath);
@@ -112,7 +113,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         const title = data.snippets.get(snippetMatch[1]);
         return title
           ? { accessible: true, label: title }
-          : { accessible: false, label: 'Unavailable item' };
+          : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
       }
 
       return null;

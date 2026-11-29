@@ -6,9 +6,11 @@ import {
 import type {
   DataEnvelope,
   SearchResult,
+  Topic,
   TopicProgressSummary,
   Viewer,
 } from '../types/models';
+import { UNAVAILABLE_ITEM_LABEL } from '../utils/unavailableItem';
 
 export function buildTopicProgressSummaries(
   envelope: DataEnvelope,
@@ -48,6 +50,13 @@ export function buildTopicProgressSummaries(
       currentPageNumber: activeIndex >= 0 ? activeIndex + 1 : 0,
     };
   });
+}
+
+function linkedTopicName(topicId: string | undefined, visible: Map<string, Topic>): string | undefined {
+  if (!topicId) {
+    return undefined;
+  }
+  return visible.get(topicId)?.name ?? UNAVAILABLE_ITEM_LABEL;
 }
 
 /**
@@ -115,12 +124,11 @@ export function runAuthorizedSearch(
       note.contentMd.toLowerCase().includes(term) ||
       note.tags.some((tag) => tag.toLowerCase().includes(term));
     if (matches) {
-      const linkedTopic = note.topicId ? visibleTopicMap.get(note.topicId) : undefined;
       results.push({
         id: note.id,
         type: 'note',
         title: note.title,
-        subtitle: linkedTopic?.name,
+        subtitle: linkedTopicName(note.topicId, visibleTopicMap),
         href: `/notes/${note.id}`,
         visibility: note.visibility,
         updatedAt: note.updatedAt,
@@ -139,12 +147,12 @@ export function runAuthorizedSearch(
       snippet.language.toLowerCase().includes(term) ||
       snippet.tags.some((tag) => tag.toLowerCase().includes(term));
     if (matches) {
-      const linkedTopic = snippet.topicId ? visibleTopicMap.get(snippet.topicId) : undefined;
+      const topicName = linkedTopicName(snippet.topicId, visibleTopicMap);
       results.push({
         id: snippet.id,
         type: 'snippet',
         title: snippet.title,
-        subtitle: linkedTopic ? `${snippet.language} · ${linkedTopic.name}` : snippet.language,
+        subtitle: topicName ? `${snippet.language} · ${topicName}` : snippet.language,
         href: `/snippets/${snippet.id}`,
         visibility: snippet.visibility,
         updatedAt: snippet.updatedAt,
@@ -157,12 +165,11 @@ export function runAuthorizedSearch(
       continue;
     }
     if (board.title.toLowerCase().includes(term)) {
-      const linkedTopic = board.topicId ? visibleTopicMap.get(board.topicId) : undefined;
       results.push({
         id: board.id,
         type: 'whiteboard',
         title: board.title,
-        subtitle: linkedTopic?.name,
+        subtitle: linkedTopicName(board.topicId, visibleTopicMap),
         href: `/boards/${board.id}`,
         visibility: board.visibility,
         updatedAt: board.updatedAt,
