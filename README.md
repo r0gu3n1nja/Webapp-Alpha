@@ -1,11 +1,100 @@
-<div align="center">
+# Learning Hub
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A personal, client-side study workspace for organizing technical learning into **Topics → Pages**, taking **Notes**, storing **Code/Config Snippets**, and sketching **Whiteboards**, with read-only sharing for signed-in friends and anonymous link viewers.
 
-  <h1>Built with AI Studio</h2>
+## Setup
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install
+npm run dev      # starts local Vite dev server on port 3000
+npm run lint     # runs strict TypeScript type-checking (tsc --noEmit)
+npm run build    # builds production bundle to dist/
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Current Status — Phase 3 (Notes & Snippets)
 
-</div>
+Implemented through Phase 3:
+- **Phase 1 — Shell + Multi-Theme Cyber UI**: Three switchable themes via `data-theme` (**Cyber Lab**, **Hacker Terminal**, **Cyber Blueprint**), responsive collapsible sidebar (`260px`, drawer under `900px`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard with grounded Study Rank, Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
+- **Phase 2 — Topics & Pages**:
+  - **Topic Overview (`/topics/:topicId`)**: topic header with security icon, progress bar, Owner visibility selector, edit/delete topic modals, ordered page list with completion badges, effective-visibility hints, page reordering, and delete confirmation.
+  - **Markdown Importer**: paste Markdown or upload a `.md` file; splits cleanly at top-level `## ` headings (ignoring fenced code blocks) with live preview, optional topic description extraction from preamble text, and choice of **Append** or **Replace**.
+  - **Page Reader (`/topics/:topicId/:pageId`)**: breadcrumb top bar, numbered outline rail with per-user **"Mark as complete"** toggle (supported for both Owner and signed-in Friends), safe `react-markdown` + `remark-gfm` rendering (tables, `Tip`, `Warning`, and `Splunk analogy` callouts, `prism-react-renderer` syntax highlighting with plain-text fallback for `SPL` and Copy button), Previous/Next page navigation, and right-hand **"My notes on this page"** panel.
+  - **Owner Split-View Editor**: side-by-side Markdown textarea and live preview with debounced autosave (`Saving… / Saved`) and `beforeunload` flush.
+- **Phase 3 — Notes & Snippets**:
+  - **Notes Workspace (`/notes`, `/notes/:id`)**: two-pane layout with `"Notes | Snippets"` tab bar, title/`#tag` filtering, Owner `+ New note`, Write / Split / Preview switcher (defaults to Split on desktop, Write on mobile), formatting toolbar (Heading, Bold, Italic, Checklist, Code block, Image by URL, Link whiteboard), AST-line-mapped interactive GFM checklists (supporting nested and numbered task items), one-click **"Save as snippet"** on fenced code blocks (creates a Private snippet inheriting code, language, normalized tags, and topic only, with toast `"View snippet"` link), debounced autosave with `beforeunload` flush, and clean read-only Friend view.
+  - **Snippets Library (`/snippets`, `/snippets/:id`)**: two-pane layout with search, language, and tag filters; lazy-loaded native CodeMirror 6 editor supporting `bash`, `yaml`, `json`, `ini`, `python`, `powershell`, `sql`, plus clean plain-text fallback for `spl` and `plaintext`; one-click Copy; normalized tags (trimmed, lowercased, stripped leading `#`, deduplicated); Markdown description with Write/Preview toggle; debounced autosave with `beforeunload` flush; and syntax-highlighted read-only Friend view.
+  - **Link & Token Hardening**: changing visibility away from `'link'` clears `shareToken` across Topics, Pages, Notes, and Snippets; internal Markdown links (`/boards/:id`, `/topics/...`, `/notes/:id`, `/snippets/:id`) resolve titles against viewer-accessible data and display `"Unavailable item"` with no title leaked when inaccessible.
+
+## Folder Structure
+
+```text
+src/
+  main.tsx, App.tsx, routes.tsx
+  types/
+    models.ts              # Shared domain interfaces, theme metadata, and DTO types
+  data/
+    envelope.ts            # Versioned localStorage envelope + separate session & prefs storage
+    queries.ts             # Authorized topic progress summaries and search queries
+    topicMutations.ts      # Pure topic, page, Markdown import, and progress mutations
+    noteSnippetMutations.ts# Pure note & snippet mutations (tag normalization, shareToken revocation)
+    seed.ts                # Generic sample topics, pages, notes, snippets, whiteboard, progress
+    store.ts               # Async DataStore interface + LocalStorageStore implementation
+  auth/
+    permissions.ts         # Centralized canView / canViewPage / canEdit / canTrackProgress / share-token checks
+    AuthContext.tsx        # Mock user session + Owner "Viewing as" role override
+  context/
+    ThemeContext.tsx       # Multi-theme data-theme attribute provider (cyber-lab, terminal, blueprint)
+    ToastContext.tsx       # Accessible toast notifications with optional action button
+  components/
+    AppShell.tsx, Sidebar.tsx, ThemeSwitcher.tsx, TopicIcon.tsx
+    Button.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
+    MarkdownRenderer.tsx, CodeBlock.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
+  features/
+    auth/                  # SignInPage
+    home/                  # HomePage, TopicProgressCard
+    topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageSplitEditor, EditTopicModal, MarkdownImportModal
+    notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal, NoteLinkWhiteboardModal
+    snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
+    whiteboards/           # WhiteboardsPlaceholderPage (Phase 4)
+    sharing/               # SharedPlaceholderPage, anonymous PublicSharePage (Phase 5)
+    search/                # QuickSearchModal
+    settings/              # SettingsPage
+  hooks/
+    useAsyncResource.ts, useTopics.ts, useHomeData.ts, useTopicData.ts, useFriends.ts
+    useNotesData.ts, useSnippetsData.ts, useInternalLinkResolver.ts
+  utils/
+    dates.ts, studyRank.ts, markdownImport.ts, markdownChecklist.ts, markdownToolbar.ts, snippetLanguages.ts, tags.ts
+  styles/
+    tokens.css, global.css
+```
+
+## Data Model
+
+Every content record extends `Base`:
+- `id` (`crypto.randomUUID()`), `ownerId`, `visibility` (`'private' | 'friends' | 'link'`), optional `shareToken`, `createdAt`, `updatedAt` (ISO strings).
+
+Collections stored in `learning_hub_data` (`schemaVersion: 1`):
+- `users`: `{ id, name, email, role: 'owner' | 'friend' }`
+- `friends`: `{ id, name, email }`
+- `topics`: `Base & { name, description, color, order }`
+- `pages`: `Base & { topicId, title, contentMd, order }`
+- `notes`: `Base & { title, contentMd, tags, topicId?, pageId? }`
+- `snippets`: `Base & { title, language, code, description, tags, topicId? }`
+- `whiteboards`: `Base & { title, scene, topicId?, pageId? }`
+- `progress`: `{ userId, pageId, completedAt }`
+
+### Visibility Rules
+- **Owner** can view and edit all owned items.
+- **Friend** (or Owner using "Viewing as: Friend") is strictly read-only on content and sees only `friends` or `link` items (Friends may still track their own per-user page completion progress).
+- **Page inheritance**: a page's effective visibility is the stricter of its parent topic and the page itself (`private` < `friends` < `link`). A link share on a page inside a `private` (or `friends`) topic does not open.
+- **Share token revocation**: switching visibility away from `'link'` clears `shareToken` so previously shared URLs stop working immediately.
+- **Notes, snippets, and whiteboards** do not inherit topic visibility, and linked topic/page titles or internal Markdown links (`/boards/:id`, `/topics/...`) are omitted or rendered as `"Unavailable item"` whenever the viewer cannot access the target.
+
+## Known Limitations & Phase 4–5 Notes
+
+- **Client-side mock auth**: Profiles and friend access are local-only until a real backend (planned: Supabase) replaces `LocalStorageStore`.
+- **Images in Notes (local image upload → Supabase Storage)**: Note images currently accept external `http://` / `https://` URLs only; local image uploads and binary attachments will be backed by Supabase Storage rather than `data:` URLs in `localStorage`.
+- **Remaining planned screens (Phases 4–5)**: Excalidraw whiteboards (`/boards`), full Share dialog, `/shared` catalog, full `/s/:shareToken` renderer, and Settings friends CRUD / JSON & Markdown export/import are scheduled for Phases 4 and 5.
+- **Phase 4 — Self-hosted Excalidraw fonts**: Bundle and self-host Excalidraw font assets locally (`EXCALIDRAW_ASSET_PATH`) so the app makes zero external CDN requests beyond Google Fonts (`Inter`, `JetBrains Mono`).
+- **Phase 4 — React 19 compatibility check**: Verify `@excalidraw/excalidraw` peer dependency and runtime compatibility with React 19 before installing (CodeMirror 6 was mounted directly via core packages in Phase 3 to avoid React 18 wrapper conflicts).
+- **Phase 4 — IndexedDB storage upgrade**: Migrate `DataStore` persistence to IndexedDB in Phase 4 because `localStorage` is capped at ~5 MB and Excalidraw scenes plus growing Markdown libraries can approach that ceiling.

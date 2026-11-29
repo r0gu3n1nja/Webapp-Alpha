@@ -1,0 +1,6 @@
+{
+  "name": "Learning Hub",
+  "description": "Personal study workspace for topics, notes, code snippets, and whiteboards with read-only sharing for friends.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

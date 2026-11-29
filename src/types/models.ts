@@ -1,0 +1,181 @@
+export type Visibility = 'private' | 'friends' | 'link';
+export type Role = 'owner' | 'friend';
+export type ThemeMode = 'cyber-lab' | 'terminal' | 'blueprint';
+
+export type TopicIconKey =
+  | 'network'
+  | 'radar'
+  | 'shield'
+  | 'lock'
+  | 'terminal'
+  | 'database';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export interface Base {
+  id: string;
+  ownerId: string;
+  visibility: Visibility;
+  shareToken?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Topic extends Base {
+  name: string;
+  description: string;
+  color: string;
+  icon?: TopicIconKey;
+  order: number;
+}
+
+export interface Page extends Base {
+  topicId: string;
+  title: string;
+  contentMd: string;
+  order: number;
+}
+
+export interface Note extends Base {
+  title: string;
+  contentMd: string;
+  tags: string[];
+  topicId?: string;
+  pageId?: string;
+}
+
+export interface Snippet extends Base {
+  title: string;
+  language: string;
+  code: string;
+  description: string;
+  tags: string[];
+  topicId?: string;
+}
+
+export interface Whiteboard extends Base {
+  title: string;
+  scene: unknown;
+  topicId?: string;
+  pageId?: string;
+}
+
+export interface Progress {
+  userId: string;
+  pageId: string;
+  completedAt: string;
+}
+
+export interface Friend {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/**
+ * Effective viewer passed to permissions and DataStore queries.
+ * null represents an anonymous viewer (e.g. /s/:shareToken).
+ */
+export type Viewer = User | null;
+
+export interface SessionState {
+  userId: string | null;
+  viewingAsRole: Role;
+}
+
+export interface DataEnvelope {
+  schemaVersion: number;
+  users: User[];
+  friends: Friend[];
+  topics: Topic[];
+  pages: Page[];
+  notes: Note[];
+  snippets: Snippet[];
+  whiteboards: Whiteboard[];
+  progress: Progress[];
+}
+
+export interface TopicProgressSummary {
+  topic: Topic;
+  totalPages: number;
+  completedPages: number;
+  currentPage: Page | null;
+  currentPageNumber: number;
+}
+
+export type SharedResource =
+  | { kind: 'topic'; item: Topic }
+  | { kind: 'page'; item: Page; topic: Topic }
+  | { kind: 'note'; item: Note }
+  | { kind: 'snippet'; item: Snippet }
+  | { kind: 'whiteboard'; item: Whiteboard };
+
+export type SearchResultType = 'topic' | 'page' | 'note' | 'snippet' | 'whiteboard';
+
+export interface SearchResult {
+  id: string;
+  type: SearchResultType;
+  title: string;
+  subtitle?: string;
+  href: string;
+  visibility: Visibility;
+  updatedAt: string;
+}
+
+export const TOPIC_COLOR_PALETTE: ReadonlyArray<{ label: string; value: string }> = [
+  { label: 'Teal', value: '#14B8A6' },
+  { label: 'Amber', value: '#D97706' },
+  { label: 'Crimson', value: '#DC2626' },
+  { label: 'Violet', value: '#7C3AED' },
+  { label: 'Cobalt', value: '#2563EB' },
+];
+
+export const TOPIC_ICON_OPTIONS: ReadonlyArray<{ key: TopicIconKey; label: string }> = [
+  { key: 'network', label: 'Network' },
+  { key: 'radar', label: 'Radar' },
+  { key: 'shield', label: 'Shield' },
+  { key: 'lock', label: 'Lock' },
+  { key: 'terminal', label: 'Terminal' },
+  { key: 'database', label: 'Database' },
+];
+
+export interface ThemeMeta {
+  id: ThemeMode;
+  name: string;
+  shortLabel: string;
+  polarity: 'Dark' | 'Light';
+  description: string;
+  swatches: readonly [string, string, string];
+}
+
+export const THEME_OPTIONS: ReadonlyArray<ThemeMeta> = [
+  {
+    id: 'cyber-lab',
+    name: 'Cyber Lab',
+    shortLabel: 'Lab',
+    polarity: 'Dark',
+    description: 'Deep obsidian-slate canvas, subtle dot-grid, and calm phosphor teal accents.',
+    swatches: ['#0B1017', '#131B26', '#14B8A6'],
+  },
+  {
+    id: 'terminal',
+    name: 'Hacker Terminal',
+    shortLabel: 'Term',
+    polarity: 'Dark',
+    description: 'Matte charcoal wireframe surfaces, phosphor lime accents, and segmented progress tracks.',
+    swatches: ['#0A0D0C', '#121815', '#4ADE80'],
+  },
+  {
+    id: 'blueprint',
+    name: 'Cyber Blueprint',
+    shortLabel: 'Light',
+    polarity: 'Light',
+    description: 'Crisp engineering dot-grid daylight theme with tactile borders and electric teal.',
+    swatches: ['#F3F6FA', '#FFFFFF', '#0D9488'],
+  },
+];

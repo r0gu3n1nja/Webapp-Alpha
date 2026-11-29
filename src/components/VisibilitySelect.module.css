@@ -1,0 +1,51 @@
+.wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  min-height: 36px;
+  transition: border-color var(--transition-fast);
+}
+
+.wrapper:hover {
+  border-color: var(--color-border-strong);
+}
+
+.icon {
+  position: absolute;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.private .icon {
+  color: var(--color-text-muted);
+}
+
+.friends .icon {
+  color: var(--color-accent);
+}
+
+.link .icon {
+  color: var(--color-warning);
+}
+
+.select {
+  appearance: none;
+  background: transparent;
+  border: none;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-6) var(--space-1) 30px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.select option {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}

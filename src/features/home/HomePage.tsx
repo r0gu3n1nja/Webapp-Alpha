@@ -1,0 +1,307 @@
+import { ArrowRight, Award, Code2, FilePlus2, FileText, PenTool } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../auth/AuthContext';
+import { isOwner } from '../../auth/permissions';
+import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
+import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
+import { dataStore } from '../../data/store';
+import { useHomeData } from '../../hooks/useHomeData';
+import { formatRelativeTime } from '../../utils/dates';
+import { computeStudyRank } from '../../utils/studyRank';
+import styles from './HomePage.module.css';
+import { TopicProgressCard } from './TopicProgressCard';
+
+type QuickActionKind = 'page' | 'note' | 'snippet' | 'whiteboard';
+
+export function HomePage() {
+  const { effectiveViewer } = useAuth();
+  const { theme } = useTheme();
+  const { data, loading, error, reload } = useHomeData();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const [creating, setCreating] = useState<QuickActionKind | null>(null);
+  const viewerIsOwner = isOwner(effectiveViewer);
+
+  const handleQuickCreate = async (kind: QuickActionKind) => {
+    if (!viewerIsOwner) {
+      return;
+    }
+
+    try {
+      setCreating(kind);
+      if (kind === 'page') {
+        const firstTopic = data?.topicSummaries[0]?.topic;
+        if (!firstTopic) {
+          showToast('Create a topic first before adding a page.', 'error');
+          return;
+        }
+        const page = await dataStore.createPage(effectiveViewer, {
+          topicId: firstTopic.id,
+          title: 'Untitled page',
+        });
+        navigate(`/topics/${page.topicId}/${page.id}?edit=1`);
+        return;
+      }
+
+      if (kind === 'note') {
+        const note = await dataStore.createNote(effectiveViewer, {
+          title: 'Untitled note',
+        });
+        navigate(`/notes/${note.id}`);
+        return;
+      }
+
+      if (kind === 'snippet') {
+        const snippet = await dataStore.createSnippet(effectiveViewer, {
+          title: 'Untitled snippet',
+        });
+        navigate(`/snippets/${snippet.id}`);
+        return;
+      }
+
+      const board = await dataStore.createWhiteboard(effectiveViewer, {
+        title: 'Untitled whiteboard',
+      });
+      navigate(`/boards/${board.id}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to create item.', 'error');
+    } finally {
+      setCreating(null);
+    }
+  };
+
+  if (loading && !data) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.loadingBlock} role="status">
+          Loading workspace…
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={styles.page}>
+        <EmptyState
+          tone="error"
+          title="Unable to load Home"
+          description={error}
+          action={
+            <Button variant="secondary" onClick={() => void reload()}>
+              Retry
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const topicSummaries = data?.topicSummaries ?? [];
+  const recentNotes = data?.recentNotes ?? [];
+  const recentSnippets = data?.recentSnippets ?? [];
+  const visibleTopicsById = data?.visibleTopicsById ?? {};
+  const studyRank = computeStudyRank(topicSummaries);
+  const handleSlug = (effectiveViewer?.name ?? 'learner')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div className={styles.heroTop}>
+          <div className={styles.greetingBlock}>
+            {theme === 'terminal' ? (
+              <p className={styles.terminalPrompt}>
+                <span>{handleSlug || 'learner'}@learning-hub</span>
+                <span className={styles.promptSymbol} aria-hidden="true">
+                  ~ $
+                </span>
+              </p>
+            ) : null}
+            <h1 className={styles.heading}>
+              Welcome back, {effectiveViewer?.name ?? 'Learner'}
+            </h1>
+            <p className={styles.subheading}>
+              {viewerIsOwner
+                ? 'Pick up a topic where you left off or capture something new.'
+                : 'Read-only view of topics, notes, and snippets shared with you.'}
+            </p>
+          </div>
+
+          <div className={styles.rankCard} aria-label="Study mastery progress">
+            <span className={styles.rankIcon} aria-hidden="true">
+              <Award size={16} />
+            </span>
+            <div className={styles.rankText}>
+              <span className={styles.rankLabel}>{studyRank.label}</span>
+              <span className={`${styles.rankCount} tabular-nums`}>
+                {studyRank.completedPages} of {studyRank.totalPages}{' '}
+                {studyRank.totalPages === 1 ? 'page' : 'pages'} completed
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {viewerIsOwner ? (
+          <div className={styles.quickActions} aria-label="Quick create actions">
+            <Button
+              variant="primary"
+              onClick={() => void handleQuickCreate('page')}
+              disabled={creating !== null}
+            >
+              <FilePlus2 size={15} aria-hidden="true" />
+              <span>{creating === 'page' ? 'Creating…' : 'Page'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void handleQuickCreate('note')}
+              disabled={creating !== null}
+            >
+              <FileText size={15} aria-hidden="true" />
+              <span>{creating === 'note' ? 'Creating…' : 'Note'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void handleQuickCreate('snippet')}
+              disabled={creating !== null}
+            >
+              <Code2 size={15} aria-hidden="true" />
+              <span>{creating === 'snippet' ? 'Creating…' : 'Snippet'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void handleQuickCreate('whiteboard')}
+              disabled={creating !== null}
+            >
+              <PenTool size={15} aria-hidden="true" />
+              <span>{creating === 'whiteboard' ? 'Creating…' : 'Whiteboard'}</span>
+            </Button>
+          </div>
+        ) : null}
+      </header>
+
+      <section className={styles.section} aria-labelledby="continue-learning-heading">
+        <div className={styles.sectionHeader}>
+          <h2 id="continue-learning-heading" className={styles.sectionTitle}>
+            Continue learning
+          </h2>
+        </div>
+
+        {topicSummaries.length === 0 ? (
+          <EmptyState
+            title="No topics available"
+            description={
+              viewerIsOwner
+                ? 'Use "+ New topic" in the sidebar to start organizing your study material.'
+                : 'No topics have been shared with you yet.'
+            }
+          />
+        ) : (
+          <div className={styles.topicGrid}>
+            {topicSummaries.map((summary) => (
+              <TopicProgressCard key={summary.topic.id} summary={summary} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className={styles.panelsGrid}>
+        <section className={styles.panel} aria-labelledby="recent-notes-heading">
+          <div className={styles.panelHeader}>
+            <h2 id="recent-notes-heading" className={styles.panelTitle}>
+              Recent notes
+            </h2>
+            <Link to="/notes" className={styles.viewAllLink}>
+              <span>View all</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+
+          {recentNotes.length === 0 ? (
+            <p className={styles.panelEmpty}>No accessible notes yet.</p>
+          ) : (
+            <ul className={styles.itemList}>
+              {recentNotes.map((note) => {
+                const linkedTopic = note.topicId ? visibleTopicsById[note.topicId] : undefined;
+                return (
+                  <li key={note.id} className={styles.itemRow}>
+                    <Link to={`/notes/${note.id}`} className={styles.itemLink}>
+                      <span className={styles.itemTitle}>{note.title}</span>
+                      <span className={styles.itemMeta}>
+                        {linkedTopic ? (
+                          <>
+                            <span className={styles.metaLabel}>{linkedTopic.name}</span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        ) : null}
+                        <time
+                          dateTime={note.updatedAt}
+                          className="tabular-nums"
+                        >
+                          {formatRelativeTime(note.updatedAt)}
+                        </time>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className={styles.panel} aria-labelledby="recent-snippets-heading">
+          <div className={styles.panelHeader}>
+            <h2 id="recent-snippets-heading" className={styles.panelTitle}>
+              Recent snippets
+            </h2>
+            <Link to="/snippets" className={styles.viewAllLink}>
+              <span>View all</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+
+          {recentSnippets.length === 0 ? (
+            <p className={styles.panelEmpty}>No accessible snippets yet.</p>
+          ) : (
+            <ul className={styles.itemList}>
+              {recentSnippets.map((snippet) => {
+                const linkedTopic = snippet.topicId
+                  ? visibleTopicsById[snippet.topicId]
+                  : undefined;
+                return (
+                  <li key={snippet.id} className={styles.itemRow}>
+                    <Link to={`/snippets/${snippet.id}`} className={styles.itemLink}>
+                      <span className={styles.itemTitle}>{snippet.title}</span>
+                      <span className={styles.itemMeta}>
+                        <span className={styles.langLabel}>{snippet.language}</span>
+                        {linkedTopic ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className={styles.metaLabel}>{linkedTopic.name}</span>
+                          </>
+                        ) : null}
+                        <span aria-hidden="true">·</span>
+                        <time
+                          dateTime={snippet.updatedAt}
+                          className="tabular-nums"
+                        >
+                          {formatRelativeTime(snippet.updatedAt)}
+                        </time>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
