@@ -4,6 +4,10 @@ import { CURRENT_SCHEMA_VERSION, createSeedData } from './seed';
 export const DATA_STORAGE_KEY = 'learning_hub_data';
 export const SESSION_STORAGE_KEY = 'learning_hub_session';
 export const PREFS_STORAGE_KEY = 'learning_hub_prefs';
+export const DATA_BACKUP_STORAGE_KEY = 'learning_hub_data_backup';
+
+/** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
+export class StoredDataError extends Error {}
 
 const VALID_THEMES: ReadonlySet<string> = new Set<ThemeMode>([
   'cyber-lab',
@@ -51,12 +55,31 @@ export function readEnvelope(): DataEnvelope {
     return seeded;
   }
 
-  const parsed: unknown = JSON.parse(raw);
-  const migrated = migrateEnvelope(parsed);
+  let parsed: unknown;
+  let migrated: DataEnvelope;
+  try {
+    parsed = JSON.parse(raw);
+    migrated = migrateEnvelope(parsed);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown error';
+    throw new StoredDataError(`Saved Learning Hub data could not be read (${reason}).`);
+  }
   if (migrated.schemaVersion !== (parsed as Partial<DataEnvelope>).schemaVersion) {
     writeEnvelope(migrated);
   }
   return migrated;
+}
+
+/**
+ * Keeps the unreadable value under DATA_BACKUP_STORAGE_KEY so nothing is destroyed,
+ * then starts again from demo data.
+ */
+export function backUpAndReseed(): void {
+  const raw = window.localStorage.getItem(DATA_STORAGE_KEY);
+  if (raw !== null) {
+    window.localStorage.setItem(DATA_BACKUP_STORAGE_KEY, raw);
+  }
+  writeEnvelope(createSeedData());
 }
 
 export function writeEnvelope(envelope: DataEnvelope): void {

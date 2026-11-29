@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { dataStore } from '../data/store';
+import { dataStore, StoredDataError } from '../data/store';
 import type { Role, User, Viewer } from '../types/models';
 
 interface AuthContextValue {
@@ -10,6 +10,7 @@ interface AuthContextValue {
   effectiveViewer: Viewer;
   loading: boolean;
   error: string | null;
+  dataUnreadable: boolean;
   signIn: (userId: string) => Promise<void>;
   setViewingAsRole: (role: Role) => Promise<void>;
   refreshUsers: () => Promise<void>;
@@ -30,11 +31,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [viewingAsRole, setViewingAsRoleState] = useState<Role>('owner');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [dataUnreadable, setDataUnreadable] = useState(false);
 
   const loadSession = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
+      setDataUnreadable(false);
       const [availableUsers, storedSession] = await Promise.all([
         dataStore.getUsers(),
         dataStore.getSession(),
@@ -66,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setViewingAsRoleState(activeRole);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load user session.');
+      setDataUnreadable(err instanceof StoredDataError);
     } finally {
       setLoading(false);
     }
@@ -119,11 +123,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       effectiveViewer,
       loading,
       error,
+      dataUnreadable,
       signIn,
       setViewingAsRole,
       refreshUsers: loadSession,
     }),
-    [users, currentUser, viewingAsRole, effectiveViewer, loading, error, signIn, setViewingAsRole, loadSession],
+    [users, currentUser, viewingAsRole, effectiveViewer, loading, error, dataUnreadable, signIn, setViewingAsRole, loadSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

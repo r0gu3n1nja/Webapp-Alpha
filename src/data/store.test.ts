@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../types/models';
-import { DATA_STORAGE_KEY, readEnvelope } from './envelope';
+import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, readEnvelope } from './envelope';
 import { SEED_FRIEND_ID, SEED_OWNER_ID } from './seed';
-import { LocalStorageStore } from './store';
+import { LocalStorageStore, StoredDataError } from './store';
 
 const OWNER: User = { id: SEED_OWNER_ID, name: 'Owner', email: 'owner@example.test', role: 'owner' };
 const FRIEND: User = { id: SEED_FRIEND_ID, name: 'Friend', email: 'friend@example.test', role: 'friend' };
@@ -47,6 +47,29 @@ describe('seed bootstrapping', () => {
     const empty = { ...readEnvelope(), topics: [], pages: [], notes: [], snippets: [], whiteboards: [] };
     storage.set(DATA_STORAGE_KEY, JSON.stringify(empty));
     expect(await store.getTopics(OWNER)).toEqual([]);
+  });
+});
+
+describe('unreadable stored data', () => {
+  for (const [label, raw] of [
+    ['invalid JSON', '{not json'],
+    ['unknown schema version', JSON.stringify({ schemaVersion: 999 })],
+  ]) {
+    it(`reports ${label} as StoredDataError and recovers with a backup`, async () => {
+      storage.set(DATA_STORAGE_KEY, raw);
+      await expect(store.getUsers()).rejects.toBeInstanceOf(StoredDataError);
+
+      await store.recoverUnreadableData();
+      expect(storage.get(DATA_BACKUP_STORAGE_KEY)).toBe(raw);
+      expect((await store.getTopics(OWNER)).length).toBeGreaterThan(0);
+    });
+  }
+
+  it('refuses to recover when the data is readable', async () => {
+    const before = JSON.stringify(readEnvelope());
+    await expect(store.recoverUnreadableData()).rejects.toThrow();
+    expect(storage.get(DATA_STORAGE_KEY)).toBe(before);
+    expect(storage.has(DATA_BACKUP_STORAGE_KEY)).toBe(false);
   });
 });
 

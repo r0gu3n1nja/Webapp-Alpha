@@ -27,11 +27,13 @@ import type {
   Whiteboard,
 } from '../types/models';
 import {
+  backUpAndReseed,
   readEnvelope,
   readSessionStorage,
   readThemePreference,
   writeEnvelope,
   writeSessionStorage,
+  StoredDataError,
   writeThemePreference,
 } from './envelope';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
@@ -60,6 +62,7 @@ import type {
 import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
 import { normalizeTags } from '../utils/tags';
 
+export { StoredDataError };
 export type {
   ImportMarkdownInput,
   UpdateNotePatch,
@@ -164,6 +167,8 @@ export interface DataStore {
   getByShareToken(shareToken: string): Promise<SharedResource | null>;
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
   resetDemoData(viewer: Viewer): Promise<void>;
+  /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
+  recoverUnreadableData(): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -597,6 +602,20 @@ export class LocalStorageStore implements DataStore {
     assertOwner(viewer);
     writeEnvelope(createSeedData());
     this.notify();
+  }
+
+  async recoverUnreadableData(): Promise<void> {
+    try {
+      readEnvelope();
+    } catch (err) {
+      if (err instanceof StoredDataError) {
+        backUpAndReseed();
+        this.notify();
+        return;
+      }
+      throw err;
+    }
+    throw new Error('Saved data is readable; use Reset demo data in Settings instead.');
   }
 }
 
