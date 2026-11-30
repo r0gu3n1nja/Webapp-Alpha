@@ -14,40 +14,16 @@ import { dataStore } from '../../data/store';
 import type { UpdateWhiteboardPatch } from '../../data/whiteboardMutations';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { THEME_OPTIONS } from '../../types/models';
-import type { Page, Topic, Viewer, Whiteboard } from '../../types/models';
+import type { Page, Topic, Whiteboard } from '../../types/models';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
+import { createSceneAutosave, readScene } from './sceneAutosave';
+import type { SaveStatus } from './sceneAutosave';
 import type { ExcalidrawApi } from './WhiteboardCanvas';
 import styles from './WhiteboardPage.module.css';
 
 const WhiteboardCanvas = lazy(() =>
   import('./WhiteboardCanvas').then((m) => ({ default: m.WhiteboardCanvas })),
 );
-
-const AUTOSAVE_DEBOUNCE_MS = 800;
-// localStorage holds ~5 M UTF-16 chars for the whole app; warn well before one board eats it.
-const SCENE_WARN_CHARS = 1_000_000;
-
-type SaveStatus = 'saved' | 'saving' | 'error';
-type Pending = {
-  sig: string;
-  elements: readonly OrderedExcalidrawElement[];
-  background: string;
-  viewer: Viewer; // who edited, so toggling "Viewing as Friend" mid-debounce still saves as the Owner
-};
-
-function sceneSig(elements: readonly { version: number }[], background: string) {
-  return `${elements.reduce((sum, element) => sum + element.version, 0)}|${background}`;
-}
-
-/** The saved scene is `unknown` in the model; keep only what the canvas understands. */
-function readScene(scene: unknown) {
-  const value = (scene ?? {}) as { elements?: unknown; appState?: { viewBackgroundColor?: unknown } };
-  const background = value.appState?.viewBackgroundColor;
-  return {
-    elements: (Array.isArray(value.elements) ? value.elements : []) as OrderedExcalidrawElement[],
-    appState: { viewBackgroundColor: typeof background === 'string' ? background : undefined },
-  };
-}
 
 export function WhiteboardPage() {
   const { id = '' } = useParams<{ id: string }>();
@@ -89,82 +65,33 @@ function BoardScreen({ board, topics, pages }: { board: Whiteboard; topics: Topi
 
   const [title, setTitle] = useState(board.title);
   const [status, setStatus] = useState<SaveStatus>('saved');
-  const [initialData] = useState(() => ({ ...readScene(board.scene), scrollToContent: true }));
+  const [initialData] = useState(() => ({
+    ...readScene<OrderedExcalidrawElement>(board.scene),
+    scrollToContent: true,
+  }));
 
   const apiRef = useRef<ExcalidrawApi | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const savedSigRef = useRef<string | null>(null);
-  const pendingRef = useRef<Pending | null>(null);
-  const warnedRef = useRef(false);
-
-  const flushRef = useRef(() => {});
-  flushRef.current = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    const pending = pendingRef.current;
-    if (!pending) {
-      return;
-    }
-    pendingRef.current = null;
-    const scene = {
-      elements: pending.elements.filter((element) => !element.isDeleted),
-      appState: { viewBackgroundColor: pending.background },
-    };
-    if (!warnedRef.current && JSON.stringify(scene).length > SCENE_WARN_CHARS) {
-      warnedRef.current = true;
-      showToast('This board is over 1 MB. Very large boards may not fit in browser storage.', 'info');
-    }
-    dataStore
-      .updateWhiteboard(pending.viewer, board.id, { scene })
-      .then(() => {
-        savedSigRef.current = pending.sig;
-        if (!pendingRef.current) {
-          setStatus('saved');
-        }
-      })
-      .catch((err: unknown) => {
-        pendingRef.current ??= pending; // keep the unsaved scene so the next change or flush retries it
-        setStatus('error');
-        showToast(err instanceof Error ? err.message : 'Your last changes could not be saved.', 'error');
-      });
-  };
+  const [autosave] = useState(() =>
+    createSceneAutosave<OrderedExcalidrawElement>({
+      savedElements: initialData.elements,
+      savedBackground: initialData.appState.viewBackgroundColor,
+      save: (scene, viewer) => dataStore.updateWhiteboard(viewer, board.id, { scene }),
+      onStatus: setStatus,
+      onError: (err) =>
+        showToast(err instanceof Error ? err.message : 'Your last changes could not be saved.', 'error'),
+      onLargeScene: () =>
+        showToast('This board is over 1 MB. Very large boards may not fit in browser storage.', 'info'),
+    }),
+  );
 
   // Flush a pending save when leaving the board or closing the tab.
   useEffect(() => {
-    const flush = () => flushRef.current();
-    window.addEventListener('beforeunload', flush);
+    window.addEventListener('beforeunload', autosave.flush);
     return () => {
-      window.removeEventListener('beforeunload', flush);
-      flush();
+      window.removeEventListener('beforeunload', autosave.flush);
+      autosave.flush();
     };
-  }, []);
-
-  const handleSceneChange = (
-    elements: readonly OrderedExcalidrawElement[],
-    appState: { viewBackgroundColor: string },
-  ) => {
-    if (!editable) {
-      return;
-    }
-    // onChange also fires for selection, scroll and hover; element versions only move on real edits.
-    const sig = sceneSig(elements, appState.viewBackgroundColor);
-    // Baseline is the saved scene; a board saved without a background takes the canvas default.
-    savedSigRef.current ??= sceneSig(
-      initialData.elements,
-      initialData.appState.viewBackgroundColor ?? appState.viewBackgroundColor,
-    );
-    if (sig === (pendingRef.current?.sig ?? savedSigRef.current)) {
-      return;
-    }
-    pendingRef.current = { sig, elements, background: appState.viewBackgroundColor, viewer: effectiveViewer };
-    setStatus('saving');
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-    }
-    timerRef.current = window.setTimeout(() => flushRef.current(), AUTOSAVE_DEBOUNCE_MS);
-  };
+  }, [autosave]);
 
   const update = async (patch: UpdateWhiteboardPatch, failure: string) => {
     try {
@@ -357,7 +284,11 @@ function BoardScreen({ board, topics, pages }: { board: Whiteboard; topics: Topi
             excalidrawAPI={(api) => {
               apiRef.current = api;
             }}
-            onChange={handleSceneChange}
+            onChange={(elements, appState) => {
+              if (editable) {
+                autosave.change(elements, appState.viewBackgroundColor, effectiveViewer);
+              }
+            }}
             viewModeEnabled={!editable}
             theme={darkCanvas ? 'dark' : 'light'}
             name={board.title}
