@@ -123,6 +123,8 @@ Matches the SPEC data model, plus:
 
 ## Decisions (confirmed by the Owner)
 
+> **Superseded 2026-11-30:** rows below that mention Friends (M3, M4, Spec Q3, Q4) describe the old Friend model. Friend accounts are removed; see [Phase 5+ plan](#phase-5-plan-decided-2026-11-30).
+
 | Topic | Decision | Done in |
 |---|---|---|
 | M2 page links when a topic leaves `link` | Clear the share tokens of all its pages; issue fresh ones when the topic returns to `link`, so old page links never come back | `c5cdc5b` |
@@ -143,8 +145,8 @@ Matches the SPEC data model, plus:
 | Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
 | Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Done — `1217508`, `712728d` |
 | Q10 | `/s/:shareToken` public renderer | Phase 5 |
-| M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Supabase phase (Phase 7) |
-| L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth | Supabase phase (Phase 7) |
+| M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | PR 5b |
+| L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth (Owner magic link only) | PR 5b |
 | L9 | Split `NoteEditorPane` (712 lines), `store.ts` (639), `SnippetEditorPane` (561), `TopicOverviewPage` (466) | When a phase next changes each file |
 
 ## Audit findings
@@ -232,7 +234,7 @@ Not checked in this pass: colour contrast per theme, the mobile layout below 900
 | Spec Q4 preview writes progress | Fixed | `2cac165` |
 | M6, L3, L9, spec Q7–Q10 | Decided — see [Deferred items](#deferred-items-decided-scheduled-for-later-phases) | — |
 
-## Phase 4 handover — whiteboards (done, PR open)
+## Phase 4 handover — whiteboards (done, merged in `502173e`)
 
 **Start condition:** branch `phase4-whiteboards` off `main` only **after** the Owner merges the Step 0 PR.
 
@@ -272,11 +274,11 @@ Step 1 gate **passed**. Steps 2–6 **done**. Open item 2 done; items 1, 3 and 5
 
 | # | Item | When |
 |---|---|---|
-| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as Vercel security headers in `vercel.json`; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | Phase 7 (deploy) |
+| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as Vercel security headers in `vercel.json`; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | PR 9 (polish, CSP) |
 | 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Done — `2387362` |
-| 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | Phase 6 (performance) |
+| 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | PR 9 (polish) |
 | 4 | On any Excalidraw upgrade, recheck: the `WhiteboardCanvas.module.css` selectors that hide Library / Mermaid / Web Embed and the external links (main-menu socials group, Help dialog buttons); that `canvasActions.loadScene` / `clearCanvas: false` still hide **Open** and **Reset canvas** (and Ctrl+O); that the Ctrl/Cmd+Backspace/Delete reset shortcut is still blocked (`WhiteboardCanvas.tsx`); and the copied `isMaybeMermaidText` pattern | Every Excalidraw upgrade |
-| 5 | Board screen layout below 900 px (top bar wrapping, canvas height) | Phase 6 (responsive pass) |
+| 5 | Board screen layout below 900 px (top bar wrapping, canvas height) | PR 9 (polish) |
 
 #### Step 1 decisions (Owner)
 
@@ -343,3 +345,172 @@ A `font-src 'self' https://fonts.gstatic.com` `<meta>` CSP was added (`4a6854a`)
   - **Positive control (Owner):** all 6 titles found.
   - Requests: app origin, `fonts.googleapis.com`, `fonts.gstatic.com` only; no console or page errors.
 
+
+## Phase 5+ plan (decided 2026-11-30)
+
+Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` holds the rules ("Roles and visibility") and the PR order. The Friend model described above is still how the code works until PR 5b.
+
+### Owner decisions
+
+| # | Decision |
+|---|---|
+| D1 | Sharing is link-only. No friend accounts: GitHub OAuth, the friends allowlist, `friends` and `profiles` tables, the "Viewing as Friend" switch and `/shared` are removed. Visibility is `private` \| `link`; existing `friends` items migrate to `private`. `permissions.ts`, its tests and the leak check change to match (PR 5b). |
+| D2 | Only the Owner signs in, by magic link (Supabase built-in email; it delivers to project team members only, 2 per hour). After the first sign-in the Owner turns **off** new sign-ups. No sign-up hook. The Owner is the `app_owner` row. |
+| D3 | Sharing unit = a whole topic: one link opens a read-only topic view with page navigation; private pages stay hidden. The view also lists the topic's snippets and boards that are themselves `link`. Notes are never shown. Single-item links remain for snippets and boards. Rotating a link kills the old one. `get_shared` returns display fields only. |
+| D4 | Progress for share-link viewers: deferred (e.g. in the viewer's own browser). Owner progress unchanged. |
+| D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. |
+| D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. |
+
+### PR 5a — schema, RLS, share functions, tests (app unchanged)
+
+Branch `phase5a-supabase-schema`. Merging to `main` lets the Supabase GitHub integration apply the migrations to the production project. No app code, no new npm dependency.
+
+**Files**
+
+- `supabase/config.toml` — from `supabase init`, for the local stack and CI only. `[auth] enable_signup = false` and `site_url = "http://localhost:3000"`.
+- `supabase/migrations/<ts>_core_schema.sql` — tables, constraints, indexes, `updated_at` triggers, grants, RLS on.
+- `supabase/migrations/<ts>_owner_rls.sql` — `is_owner()` and the policies.
+- `supabase/migrations/<ts>_share_links.sql` — share-token trigger, `get_shared`, `get_shared_board`.
+- `supabase/tests/*.test.sql` — pgTAP (`supabase test db`).
+- `supabase/tests/api/fixture.sql` + `supabase/tests/api/api-check.mjs` — real HTTP checks against the local stack (Node built-in `fetch` + `node:test`, no dependency).
+- `.github/workflows/ci.yml` — new `supabase` job.
+- README + this file.
+
+**Tables** (all `public`, RLS enabled, timestamps `timestamptz not null default now()`)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `app_owner` | `singleton boolean pk default true check (singleton)`, `owner_id uuid not null unique → auth.users` | One row, inserted by the Owner in the SQL Editor. No grants to `anon`/`authenticated`. |
+| `topics` | `id uuid pk`, `owner_id uuid not null default auth.uid() → auth.users`, `name`, `description`, `color` (`#RRGGBB` check), `icon` (6-value check, nullable), `sort_order int`, `visibility` (`private`\|`link`), `share_token uuid unique null`, `created_at`, `updated_at` | Check: `(visibility = 'link') = (share_token is not null)`. |
+| `pages` | `id`, `owner_id`, `topic_id → topics on delete cascade`, `title`, `content_md`, `sort_order`, `visibility`, timestamps; `unique (topic_id, id)` | No share token: pages are shared only through their topic. |
+| `notes` | `id`, `owner_id`, `title`, `content_md`, `tags text[]`, `topic_id → topics on delete set null`, `page_id → pages on delete set null`, `(topic_id, page_id) → pages (topic_id, id) on delete set null (page_id)`, timestamps | No `visibility`/`share_token` (Q-A). |
+| `snippets` | `id`, `owner_id`, `title`, `language`, `code`, `description`, `tags text[]`, `topic_id → topics on delete set null`, `visibility`, `share_token`, timestamps | Same token check as topics. |
+| `whiteboards` | `id`, `owner_id`, `title`, `scene jsonb`, `topic_id`, `page_id` (FKs as notes), `visibility`, `share_token`, timestamps | Same token check. The composite FK keeps a board's page inside its topic. |
+| `progress` | `user_id uuid default auth.uid() → auth.users`, `page_id → pages on delete cascade`, `completed_at`; pk `(user_id, page_id)` | Owner only. |
+
+The delete behaviour matches `applyDeleteTopic` / `applyDeletePage`: deleting a topic deletes its pages and their progress and unlinks notes, snippets and boards; deleting a page unlinks `page_id` only. Page order may keep gaps (positions are computed by sort). FK columns get indexes. Existing ids (`crypto.randomUUID()`) fit `uuid`, so internal Markdown links survive the import.
+
+**Grants** (auto-grant is off): `revoke all on all tables in schema public from anon, authenticated`; `grant select, insert, update, delete` on the six data tables `to authenticated`; nothing on any table `to anon`. `alter default privileges in schema public revoke execute on functions from public`; every function is `revoke … from public` and then granted explicitly.
+
+**Functions** (all `set search_path = ''`)
+
+| Function | Kind | Execute | Purpose |
+|---|---|---|---|
+| `is_owner() returns boolean` | `sql stable security definer` | `authenticated` | `auth.uid()` is in `app_owner`. Used by policies; PR 5b calls it to show "No access". |
+| `set_updated_at()` | trigger | — | `updated_at = now()` on update. Inserts keep the supplied timestamps (the import keeps history). |
+| `manage_share_token()` | trigger, before insert/update on topics, snippets, whiteboards | — | Not `link` → token null. Insert as `link` → new token (a client-supplied value is ignored). Entering `link`, or an update setting the token to `null` while `link` (= **rotate**) → new token. Any other token change → error. |
+| `get_shared(p_token text) returns jsonb` | `plpgsql stable security definer` | `anon`, `authenticated` | Non-UUID or unknown token → `null`. **Topic token** (topic is `link`): `{kind:'topic', topic:{name, description, color, icon, updatedAt}, pages:[{id, title, contentMd, order, updatedAt}] (link pages, by order), snippets:[{id, title, language, code, description, tags, updatedAt}] (link, same topic), boards:[{id, title, pageId (only if that page is listed, else null), updatedAt}] (link, same topic)}`. **Snippet token**: `{kind:'snippet', snippet:{title, language, code, description, tags, updatedAt}}`. **Board token**: `{kind:'whiteboard', board:{title, scene, updatedAt}}`. Never: notes, owner ids, visibility, tokens, topic ids, hidden items. |
+| `get_shared_board(p_token text, p_board_id uuid) returns jsonb` | same | `anon`, `authenticated` | `{title, scene, updatedAt}` for a `link` board in the `link` topic that the token opens, else `null`. Keeps scenes out of the topic bundle. |
+
+**Policies** — one `for all to authenticated` policy per table. Nothing for `anon`; anonymous reads happen only through the two functions.
+
+| Table | `using` and `with check` |
+|---|---|
+| `topics`, `notes`, `snippets`, `whiteboards` | `owner_id = (select auth.uid()) and (select public.is_owner())` |
+| `pages` | same, and on write the topic must belong to the same owner (`canViewPage` requires owning both) |
+| `progress` | `user_id = (select auth.uid()) and (select public.is_owner())` |
+| `app_owner` | RLS on, no policy, no grants |
+
+A signed-in non-owner (possible only before sign-ups are turned off) sees zero rows and every write fails.
+
+**Tests**
+
+pgTAP. Each file runs in a rolled-back transaction, creates its own auth users and switches to `anon` or to `authenticated` with `request.jwt.claims` (this is how the Data API applies RLS):
+
+- `00_structure` — every `public` table has RLS on; `anon` has no table privilege anywhere; `authenticated` has none on `app_owner`; only `get_shared*` are executable by `anon`; every `security definer` function has `search_path` set.
+- `10_owner_rls` — Owner CRUD on all six tables. Stranger: 0 rows from each, inserts raise 42501, updates and deletes change nothing (re-read as Owner). Anon `select` raises permission denied. Owner can't insert or change `owner_id`/`user_id` to someone else. No one can read or write `app_owner` through these roles.
+- `20_share_tokens` — the insert/enter/leave/rotate/forge cases of `manage_share_token`; an old token returns `null` after a rotate or after leaving `link`.
+- `30_get_shared` — as `anon` and as a stranger: the topic bundle holds only `link` pages, snippets and boards of that topic, and no notes. Its JSON text contains no fixture marker of any private item (`PRIVATE-…` titles and bodies). Exact key sets. A board's `pageId` is `null` when its page is private. A `link` snippet in a private topic is missing from the topic bundle but opens by its own token. Bad input returns `null` without an error. `get_shared_board` refuses boards that are private, from another topic, or reached with a wrong token.
+- `40_deletes` — topic and page delete behaviour as above; the composite FK rejects a board whose page is in another topic.
+
+API check: `api-check.mjs`, run after `psql -f fixture.sql` loads an Owner, a stranger (password users, local stack only), `app_owner` and marked data. Over HTTP:
+
+- anon `GET /rest/v1/<table>` is refused for every table;
+- the stranger gets `[]` everywhere, and a `POST` is refused;
+- the Owner gets every row (positive control);
+- anon `rpc/get_shared` returns the expected shape, with no `PRIVATE-` marker anywhere in the body;
+- anon `rpc/is_owner` is refused.
+
+**CI job `supabase`** (on PRs to `main`, alongside `check`), all steps on GitHub's free runners for a public repo:
+
+- `supabase/setup-cli` at a pinned version;
+- `supabase start` excluding the services 5a doesn't need (Studio, Storage, Realtime, imgproxy, mail, edge runtime, logs);
+- `supabase db lint`;
+- `supabase test db`;
+- the fixture and `node --test supabase/tests/api/api-check.mjs`.
+
+**No secrets needed:** it uses the local stack's built-in keys, read with `supabase status -o env` and never stored. It never touches the hosted project. Docker isn't running in the Claude cloud container, so CI is the gate for these tests.
+
+**Verify after merge:** the integration applied the migrations (Database → Migrations lists them) and changed nothing in Auth settings (Site URL unchanged). Then follow the Owner bootstrap rows of the [Config checklist](#config-checklist).
+
+### Open questions (defaults assumed by the 5a plan)
+
+| # | Question | Default |
+|---|---|---|
+| Q-A | Notes are never shared: drop `visibility`/`shareToken` from notes (DB and, in 5b, the app) or keep the field fixed to `private`? | Drop |
+| Q-B | New pages default to their topic's visibility (current code), so a new page in a shared topic is public at once. Keep, or default new pages to `private`? | Keep current |
+| Q-C | A `link` board in a shared topic linked to a `private` page: shown, with the page reference hidden? | Yes |
+| Q-D | The leak check was an ad-hoc headless run, not a committed script. Commit it as `scripts/leak-check.mjs` in 5b? That needs `playwright` as a devDependency. | Ask in 5b |
+
+### Repo vs decisions (to fix in PR 5b unless noted)
+
+| Where | Contradiction |
+|---|---|
+| `src/types/models.ts` | `Visibility` includes `friends`; `Role`, `Friend`, `SessionState.viewingAsRole`, `DataEnvelope.friends` |
+| `src/auth/permissions.ts` (+ tests) | Friend branches; page share tokens (`canViewPageByShareToken`) |
+| `src/data/seed.ts`, `envelope.ts` | Demo Friend, 8 `friends` items; schema v1 only (needs v2: `friends` → `private`, drop friends, page/note tokens) |
+| `src/data/topicMutations.ts`, `noteSnippetMutations.ts`, `store.ts` | Page tokens (`withTopicShareState`), note tokens, `getFriends`, `getUsers` |
+| `AuthContext.tsx`, `Sidebar.tsx`, `AppShell.tsx`, `SettingsPage.tsx`, `PageReaderPage.tsx` | Viewing-as switch, preview friend, friends list |
+| `routes.tsx`, `SharedPlaceholderPage.tsx` | `/shared` route |
+| `VisibilitySelect.tsx`, `VisibilityBadge.tsx`, `NewTopicModal.tsx`, `EditTopicModal.tsx` | "Friends" option |
+| `README.md` | Visibility rules and Friend role |
+| `docs/ARCHITECTURE.md` (sections above this plan) | Describe today's Friend-model code; rewritten in 5b |
+| Vercel Preview env | `VITE_SUPABASE_*` are set on Preview. If `VITE_DATA_BACKEND=supabase` is also set there (5b), previews read and write **production** data. Recommendation: the flag on Production only. |
+| `vercel.json` | No CSP yet; a future CSP must allow `connect-src https://*.supabase.co` (PR 9). |
+
+## Config checklist
+
+Every external setting the code depends on. **No secret values here.** "Done" = confirmed by the Owner on 2026-11-30.
+
+### Supabase (dashboard)
+
+| Setting | Where | Expected value / format | PR | Status |
+|---|---|---|---|---|
+| Project | Dashboard | Free plan, region Singapore | 5a | Done |
+| GitHub integration | Project Settings → Integrations → GitHub | This repo; Supabase directory `supabase`; deploy to production on push to `main`; branching off | 5a | Done (check the directory is `supabase`) |
+| Auto-enable RLS on new tables | Database settings | On | 5a | Done |
+| Automatic API grants / expose new tables | Data API settings | Off (migrations grant explicitly) | 5a | Done |
+| Exposed schemas | Project Settings → Data API | Includes `public` | 5a | Check |
+| Migrations applied | Database → Migrations | The three 5a migrations listed after merge | 5a | After merge |
+| Site URL | Authentication → URL Configuration | Production `https://<project>.vercel.app` | 5b | Done |
+| Redirect URLs | Authentication → URL Configuration | `http://localhost:3000/**` and the Vercel preview pattern `https://<project>-*-<team>.vercel.app/**` | 5b | Done |
+| Email provider | Authentication → Sign In / Providers → Email | Enabled (magic link) | 5b | Check |
+| Email sender | Authentication → Emails → SMTP | Built-in (no custom SMTP). Owner's address must be a project team member | 5b | Check |
+| First Owner sign-in | The app (after 5b deploys) | Magic link to the Owner's email | 5b | Later |
+| `app_owner` row | SQL Editor | `insert into public.app_owner(owner_id) select id from auth.users where email = '<owner email>';` — run once after the first sign-in; the email is typed there, never committed | 5b | Later |
+| Allow new users to sign up | Authentication → Sign In / Providers | **Off** right after the `app_owner` row exists | 5b | Later |
+| Project URL + anon (or publishable) key | Project Settings → API Keys | `https://<ref>.supabase.co`; public key | 5b, 7 | Done (in Vercel) |
+| Session pooler connection string | Connect → Session pooler | `postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres` (IPv4) | 7 | Later |
+| Storage bucket `media` | Storage | Created by a PR 7 migration: private, 2 MB, image types | 7 | Later |
+| Usage | Organization → Usage | Watch DB (500 MB), Storage (1 GB), egress (5 GB) | ongoing | — |
+| **Never** | — | Don't use the `service_role` key anywhere; don't run `supabase config push` against production (`config.toml` is local-only) | all | — |
+
+### Vercel (Project → Settings → Environment Variables)
+
+| Setting | Expected value | Environments | PR | Status |
+|---|---|---|---|---|
+| `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` | Production + Preview | 5b | Done |
+| `VITE_SUPABASE_ANON_KEY` | anon / publishable key (public) | Production + Preview | 5b | Done |
+| `VITE_DATA_BACKEND` | `supabase` (unset = `local`) | **Production only** (recommended) | 5b | Later |
+| Git / builds | Production branch `main`, preview per branch, build from `vercel.json` | — | — | Done |
+
+### GitHub (repo Settings)
+
+| Setting | Where | Expected value | PR | Status |
+|---|---|---|---|---|
+| CI required checks (optional) | Branches → branch protection for `main` | Require `check` and `supabase` to pass | 5a | Optional |
+| `SUPABASE_URL` | Secrets and variables → Actions | Project URL (keep-alive) | 7 | Later |
+| `SUPABASE_ANON_KEY` | same | Public key (keep-alive) | 7 | Later |
+| `SUPABASE_DB_URL` | same | Session pooler connection string (backup only) | 7 | Later |
+| `BACKUP_PASSPHRASE` | same | Long random string, also kept in a password manager (the repo is public, so backups are encrypted) | 7 | Later |
+| Scheduled workflows | Actions tab | Re-enable if GitHub turns them off after 60 days with no repo activity | 7 | — |
