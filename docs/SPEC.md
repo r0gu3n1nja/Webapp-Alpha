@@ -39,6 +39,7 @@ Work in plan mode. Do not add features until I approve the fix list.
 
 ## Zero-cost constraint
 - Allowed services: **Vercel Hobby + Supabase Free + GitHub Free** only.
+- **Hosting (decided): Vercel Hobby**, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file; security headers, including a full Content Security Policy, will go there later.
 - No paid plans, no payment methods on any account, no custom domain.
 - No dependency or service that needs billing (including "free tiers" that require a card).
 - If a feature would need a paid tier, **stop and ask me** before building it.
@@ -98,7 +99,7 @@ interface Friend { id: string; name: string; email: string; }
 - Supabase Postgres + Auth (email magic link) + Storage (local image uploads).
 - `SupabaseStore` implementing `DataStore`; row-level security policies that mirror `permissions.ts` exactly (including topic → page inheritance and share tokens).
 - Tests: a Friend session and an anonymous session cannot read private rows through the API directly.
-- Keep-alive job for the free tier, weekly backup export, deploy to Vercel or Cloudflare Pages with preview builds per branch.
+- Keep-alive job for the free tier, weekly backup export, deploy on Vercel Hobby (production from `main`, preview deploys per branch); add security headers including a full CSP (`font-src 'self' https://fonts.gstatic.com` at minimum) in `vercel.json`.
 
 ## Definition of done (every phase)
 - `npm run build` and tests pass; no TypeScript errors.

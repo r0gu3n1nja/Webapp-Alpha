@@ -8,12 +8,14 @@ Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 54 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`. |
-| `npm run build` | Passes. Main chunk 324 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy. |
+| `npm test` (Vitest) | 75 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`, `mermaidText.test.ts`, `sceneAutosave.test.ts`, `textRemeasure.test.ts`. |
+| `npm run build` | Passes. Main chunk 328 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; Excalidraw lazy on `/boards/:id` only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. |
 
 ## Folder map
 
 ```text
+scripts/
+  copy-excalidraw-assets.mjs  predev/prebuild: Excalidraw fonts → public/excalidraw-assets/ (git-ignored)
 src/
   main.tsx              createRoot + StrictMode, imports tokens.css + global.css
   App.tsx               ToastProvider > ThemeProvider > BrowserRouter > AppRoutes
@@ -25,15 +27,16 @@ src/
     queries.ts          read-side helpers: progress summaries, authorized search
     topicMutations.ts   pure topic/page/import/progress transforms
     noteSnippetMutations.ts  pure note/snippet transforms
+    whiteboardMutations.ts   pure whiteboard update/delete transforms
     seed.ts             demo data + CURRENT_SCHEMA_VERSION
   auth/
     permissions.ts      all view/edit/share-token checks
     AuthContext.tsx     mock session, "viewing as" role, effectiveViewer
   context/              ThemeContext, ToastContext
   components/           shared UI (AppShell, Sidebar, MarkdownRenderer, CodeBlock, Modal, …)
-  features/             auth, home, topics, notes, snippets, whiteboards, sharing, search, settings
+  features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
-  utils/                dates, tags, markdown import/checklist/toolbar, snippet languages, study rank
+  utils/                dates, tags, markdown import/checklist/toolbar, snippet languages, study rank, Mermaid text detection
   styles/               tokens.css (3 themes), global.css
 ```
 
@@ -53,7 +56,8 @@ src/
 | `/topics/:topicId/:pageId` | `PageReaderPage` (`?edit=1` opens split editor) |
 | `/notes`, `/notes/:id` | `NotesPage` |
 | `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
-| `/boards`, `/boards/:id` | `WhiteboardsPlaceholderPage` (Phase 4) |
+| `/boards` | `WhiteboardsListPage` |
+| `/boards/:id` | `WhiteboardPage` (top bar + lazy `WhiteboardCanvas`) |
 | `/shared` | `SharedPlaceholderPage` (Phase 5) |
 | `/settings` | `SettingsPage` |
 | `*` | "Not available" placeholder |
@@ -71,7 +75,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
-| Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard` (no update/delete yet) |
+| Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard`, `updateWhiteboard`, `deleteWhiteboard` |
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
 | Other | `getByShareToken`, `search`, `resetDemoData`, `recoverUnreadableData`, `subscribe` |
 
@@ -137,7 +141,7 @@ Matches the SPEC data model, plus:
 | Q4 | "Viewing as Friend" preview never writes data: "Mark as complete" is hidden while previewing (real Friend logins keep it) | Done — `2cac165` |
 | Q7 | Theme stays in its own key `learning_hub_prefs` as a device preference; recorded in SPEC | Done (SPEC) |
 | Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
-| Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Phase 4 |
+| Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Done — `1217508`, `712728d` |
 | Q10 | `/s/:shareToken` public renderer | Phase 5 |
 | M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Supabase phase (Phase 7) |
 | L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth | Supabase phase (Phase 7) |
@@ -228,7 +232,7 @@ Not checked in this pass: colour contrast per theme, the mobile layout below 900
 | Spec Q4 preview writes progress | Fixed | `2cac165` |
 | M6, L3, L9, spec Q7–Q10 | Decided — see [Deferred items](#deferred-items-decided-scheduled-for-later-phases) | — |
 
-## Phase 4 handover — whiteboards (not started)
+## Phase 4 handover — whiteboards (done, PR open)
 
 **Start condition:** branch `phase4-whiteboards` off `main` only **after** the Owner merges the Step 0 PR.
 
@@ -243,7 +247,7 @@ Decisions:
 5. The Excalidraw chunk loads only on `/boards` routes; report its chunk sizes in step 1.
 6. The 6-step plan below is approved; step 1 is a **hard gate** — if React 19 shows runtime problems, stop and report.
 
-Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this phase). Stay host-agnostic and within the zero-cost constraint.
+Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this phase). Stay within the zero-cost constraint. Hosting is now decided: Vercel Hobby with preview deploys per branch; `vercel.json` (SPA rewrite, `buildCommand: npm run build` so the font copy and check always run) is the only host-specific file.
 
 | Step | Work | Verify |
 |---|---|---|
@@ -253,3 +257,89 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 | 4 | `/boards` list: title, linked topic ("Unavailable item" if hidden), relative time; Owner New/Delete; empty state | Browser check as Owner and Friend |
 | 5 | `/boards/:id`: lazy canvas; top bar (title, linked topic/page, Export PNG, visibility, Owner-only Share); ~800 ms debounced autosave skipping unchanged scenes, flush on unmount/`beforeunload` with error toast; view-only for Friends; light/dark from theme; drop the hard-coded `#FFFFFF`; >1 MB scene warning | Autosave survives reload; no edit/Share controls for Friends; PNG downloads; theme switches; size warning fires |
 | 6 | README + this file; rerun the Friend/anonymous leak check including boards | Leak check clean; network shows only app origin + Google Fonts |
+
+### Phase 4 status
+
+Step 1 gate **passed**. Steps 2–6 **done**. Open item 2 done; items 1, 3 and 5 are scheduled for later phases. PR `phase4-whiteboards` → `main` is open for the Owner to review and merge.
+
+- `@excalidraw/excalidraw@0.18.1` installed (exact pin). `main` merged in (bun.lock removed); `package-lock.json` regenerated with `npm install`; `npm ci`, lint and the 54 tests pass.
+- **React 19:** checked on a throwaway route (`/boards/__spike`, since removed) in both the production build and the dev server (StrictMode). Rendering, drawing (rectangle, ellipse, freedraw, text), moving, recolouring, undo/redo, text editing, delete, main menu, context menu, theme toggle, Mermaid dialog + insert and the export dialog all worked. **No React or Radix warnings or errors.** `@radix-ui/react-tabs@1.0.2` (nested under Excalidraw) still declares React `^16.8 || ^17 || ^18`, so `npm ls` flags it "invalid". Its only use is the Mermaid / text-to-diagram dialog, which opened and inserted without errors. `@radix-ui/react-popover@1.1.6` (colour pickers) supports React 19.
+- Console errors seen, none from React: (1) the Excalifont font request to `esm.sh`, which this sandbox blocks — expected until step 3 self-hosts the fonts; (2) `Permissions policy violation: unload` — Excalidraw registers a `window` `unload` listener, which this Chromium blocks; it's harmless.
+- **Build:** passes. The Excalidraw route chunk is 1,088 kB (343 kB gzip) plus a 1,821 kB (744 kB gzip) lazy chunk (inlined font-subsetting WASM), plus lazy Mermaid chunks (`mermaid-parser.core` 677 kB, `dist` 706 kB, `cytoscape` 441 kB, `katex` 258 kB, ~25 diagram chunks) and 57 locale chunks. The main chunk stays at 327 kB. In the browser run, visiting `/`, `/notes`, `/snippets`, `/settings` and `/boards` requested **no** Excalidraw, Mermaid or KaTeX chunks; they load only on the Excalidraw route.
+- **`npm audit`:** 12 findings (9 high, 1 moderate, 2 low), all from Excalidraw's runtime tree via `@excalidraw/mermaid-to-excalidraw`: `lodash-es@4.17.21` (via chevrotain/langium/`@mermaid-js/parser`, pinned exactly by chevrotain), `katex@0.16.47` (via mermaid), and `nanoid@3.3.3`/`4.0.2` (pinned exactly by Excalidraw and mermaid-to-excalidraw). `npm audit fix` without `--force` changes nothing; `--force` would downgrade to Excalidraw 0.17.6. None is reachable with untrusted input in this app.
+
+#### Open items
+
+| # | Item | When |
+|---|---|---|
+| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as Vercel security headers in `vercel.json`; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | Phase 7 (deploy) |
+| 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Done — `2387362` |
+| 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | Phase 6 (performance) |
+| 4 | On any Excalidraw upgrade, recheck: the `WhiteboardCanvas.module.css` selectors that hide Library / Mermaid / Web Embed and the external links (main-menu socials group, Help dialog buttons); that `canvasActions.loadScene` / `clearCanvas: false` still hide **Open** and **Reset canvas** (and Ctrl+O); that the Ctrl/Cmd+Backspace/Delete reset shortcut is still blocked (`WhiteboardCanvas.tsx`); and the copied `isMaybeMermaidText` pattern | Every Excalidraw upgrade |
+| 5 | Board screen layout below 900 px (top bar wrapping, canvas height) | Phase 6 (responsive pass) |
+
+#### Step 1 decisions (Owner)
+
+| # | Decision | When |
+|---|---|---|
+| 1 | Hide the "Mermaid to Excalidraw" tool. Also verify that pasting Mermaid text onto the canvas does not trigger conversion; if it does, block it. | Step 3 |
+| 2 | Add npm `overrides`: `lodash-es` → `^4.18.1`; nested `nanoid` → `^3.3.18` (Excalidraw's `3.3.3`) and `^5.1.16` (mermaid-to-excalidraw's `4.0.2`). Then rerun tests, the browser check and `npm audit`. | Step 2 |
+| 3 | **Accepted risk:** audit findings 11–12, `katex@0.16.47` (via `mermaid@11.17.2`). Low severity, reachable only through the hidden Mermaid tool, Owner-only. **Do not override `katex`** (mermaid expects `^0.16`). | — |
+| 4 | Step 2 approved. | Done |
+
+#### Step 2 results
+
+- **Store:** `updateWhiteboard` / `deleteWhiteboard` (`whiteboardMutations.ts`) go through `assertCanEdit` (`canEdit`), so Friends, anonymous viewers and non-owning owners are rejected and nothing is written. Entering `link` issues a share token, edits keep it, leaving `link` clears it; reads strip it for non-owners via `forViewer`. Changing the topic drops the linked page unless it belongs to the new topic (same rule as notes); `null` clears either link. The scene is stored as-is and round-trips through JSON.
+- **Tests:** 5 new store tests (permissions, share tokens, save → reload of a scene with Unicode/CJK text, topic/page consistency, delete kills the share link). 59 tests pass; lint and build pass; main chunk unchanged at 327 kB.
+- **Overrides** (decision 2): `lodash-es` → `^4.18.1` (resolves 4.18.1); Excalidraw's `nanoid` → `^3.3.18` (resolves 3.3.20, deduped with postcss); mermaid-to-excalidraw's `nanoid` → `^5.1.16` (resolves 5.1.16). The stale nested `nanoid@3.3.3` lock entry had to be removed for the override to apply. `npm ls` reports no invalid packages after a clean `npm ci`.
+- **`npm audit`:** 12 findings → **4 low**. All lodash-es and nanoid advisories are gone (the chevrotain/langium/`@mermaid-js/parser` chain, `nanoid`, and their Excalidraw parents). What remains is one advisory, GHSA-238p-pmpm-9mq7 in `katex@0.16.47`, reported on `katex` and its three parents (`mermaid`, `@excalidraw/mermaid-to-excalidraw`, `@excalidraw/excalidraw`) — the accepted risk in decision 3.
+- **Browser check with the overrides** (dev server, StrictMode, throwaway page since removed): rectangle, ellipse, freedraw, text, move, recolour, text edit, undo/redo, delete, main menu, context menu, theme toggle, export dialog, and Mermaid parse + insert (a flowchart became 9 elements; element ids normal) all worked, confirmed through the Excalidraw API's scene elements. **No React or runtime errors.** Console still shows only the expected `esm.sh` font failure (fixed by step 3) and the harmless `unload` permissions-policy message.
+
+#### CI
+
+`npm audit --audit-level=moderate` runs after `npm ci`, so a lockfile regression (e.g. the old `nanoid` coming back) fails the PR. The 4 low katex findings pass; the pre-override lockfile fails it.
+
+#### Step 3 results
+
+- **Self-hosted fonts:** `scripts/copy-excalidraw-assets.mjs` runs as `predev` / `prebuild` and copies `@excalidraw/excalidraw/dist/prod/fonts` (all 9 families incl. CJK Xiaolai, 234 files, 14 MB) to the git-ignored `public/excalidraw-assets/fonts/`; Vite copies them into `dist/`. `WhiteboardCanvas.tsx` sets `window.EXCALIDRAW_ASSET_PATH = BASE_URL + 'excalidraw-assets/'` at module load, before any font is requested.
+- **Locked-down canvas (`WhiteboardCanvas`):** `UIOptions.tools.image = false`, `validateEmbeddable={false}` (every URL rejected; pasted video URLs become text), `aiEnabled={false}` (hides Text to diagram, magic frame and the command-palette Mermaid entry). Excalidraw 0.18.1 has no props for the rest, so `WhiteboardCanvas.module.css` hides by selector: the Library button, the Library tab + panel in the sidebar (still opened by Ctrl+F search), the More tools "Web Embed" and "Mermaid to Excalidraw" items (they share a test id), and the empty "Generate" heading. The command palette isn't mounted (Excalidraw only renders it if the host passes `<CommandPalette />`). Selectors must be rechecked on any Excalidraw upgrade.
+- **Mermaid paste:** pasting Mermaid text **did** convert it into a diagram (Excalidraw's paste handler calls `parseMermaidToExcalidraw` on anything matching `isMaybeMermaidDefinition`). Blocked: `onPaste` returns `false` for such text and shows a toast. `src/utils/mermaidText.ts` mirrors Excalidraw's detection (not exported), with tests; ordinary text still pastes.
+- **Browser test** (dev server and a production build of a throwaway page, since removed): text in all 8 drawing families (Virgil, Helvetica, Cascadia, Excalifont, Nunito, Lilita One, Comic Shanns, Liberation Sans; CJK falls back to Xiaolai, the UI uses Assistant) with Chinese, Japanese and Korean plus emoji, both via the API and typed; all fonts loaded from the app origin with none in error; SVG export embedded 15 fonts as `data:` URLs with no external URLs. **Requests went only to the app origin and `fonts.googleapis.com`** — zero to esm.sh or any other CDN, no failed requests, no Mermaid/KaTeX chunks loaded. No visible external links (the library's libraries.excalidraw.com link is unreachable).
+- Console: the harmless `unload` permissions-policy message, and in the production build `Failed to use workers for subsetting, falling back to the main thread` — the font-subsetting worker can't start from Vite's bundled chunk, so export subsetting runs on the main thread (export still works, just slower on big boards).
+- Excalidraw always lists esm.sh as the last `@font-face` source, so a missing local font would fall back to the CDN. The `postbuild` font check (see [CSP](#csp)) guards against that.
+
+#### CSP
+
+A `font-src 'self' https://fonts.gstatic.com` `<meta>` CSP was added (`4a6854a`) and then **removed** by Owner decision (`30f90bd`) because of the console noise below. Replacement: `scripts/check-excalidraw-assets.mjs` runs as `postbuild` (so CI's `npm run build` fails) and checks every file under Excalidraw's `dist/prod/fonts` is in `dist/excalidraw-assets/fonts` (tested: one font removed → exit 1; whole folder removed → exit 1). A full CSP comes later as Vercel security headers in `vercel.json` (open item 1). Findings from the trial, kept for then:
+
+- **`data:` not needed:** with the CSP on, `exportToSvg`, `exportToBlob` (PNG) and the Excalidraw export dialog (preview, PNG, SVG) raised **zero** violations. The exported SVG does embed fonts as `data:` URLs, but they're only parsed when the SVG is opened elsewhere; rendering that SVG inline inside this app would be blocked.
+- **Side effect:** every board load logs ~230 console errors `Loading the font 'https://esm.sh/…' violates … font-src`. Chrome CSP-checks every URL in each `@font-face` `src` list when Excalidraw registers its fonts, including the unused esm.sh fallbacks. **No request leaves the browser** (without the CSP the same load makes zero esm.sh requests), and every font still loads from the app origin. Noise only.
+- **Nothing else affected:** Google Fonts (Inter, JetBrains Mono) load; CodeMirror renders and types; Markdown images by URL render (`img-src` is not restricted); no violations outside the esm.sh list.
+
+#### Step 4 results
+
+`WhiteboardsListPage` (`/boards`): title, visibility badge, linked topic (`UNAVAILABLE_ITEM_LABEL` if the viewer can't see it), "Updated <relative time>". "New board" for the Owner (`isOwner`), Delete per row behind a confirm modal (`canEdit`). Empty states for Owner and Friend.
+
+#### Step 5 results
+
+- **`WhiteboardPage`** (`/boards/:id`, own 7 kB chunk; `WhiteboardCanvas` + Excalidraw load lazily behind a "Loading canvas…" fallback). Missing or hidden boards show the generic "Not available" with no title.
+- **Top bar.** Owner: title input (saved on blur/Enter), topic select, page select (pages of that topic), Export PNG, `VisibilitySelect`, Share (copies `/s/<token>` when `link`, as on snippets), save status. Friend: title, topic / page as links or "Unavailable item", Export PNG, `VisibilityBadge`. Export uses `exportToBlob` + a download link (Excalidraw's own dialog uses the File System Access picker).
+- **Autosave** (`sceneAutosave.ts`, unit-tested). `onChange` fires on selection, scroll and hover too, so a save is scheduled only when the sum of element versions or the background changes, compared against the **saved** scene. 800 ms debounce; deleted elements are dropped; scene = `{ elements, appState: { viewBackgroundColor } }`. Flushes on unmount (leaving the board) and `beforeunload`; a failed save shows a toast, keeps the scene pending and retries on the next change. Each save runs as the viewer who made the edit, so toggling "Viewing as Friend" mid-debounce can't fail it. One toast per visit when the scene passes 1,000,000 chars.
+- **Friend view-only:** `viewModeEnabled` (no toolbar), and the page never saves for a non-editor.
+- **Menu lockdown:** `UIOptions.canvasActions` `loadScene: false` and `clearCanvas: false` hide **Open** and **Reset canvas** (Ctrl+O also does nothing). Excalidraw still opens the reset confirm on Ctrl/Cmd+Backspace/Delete regardless of that option, so `WhiteboardCanvas` stops that key in a window capture listener outside text fields (plain Delete still deletes the selection). Excalidraw's external links were still visible (main menu: GitHub, X, Discord; Help dialog: docs, blog, GitHub issues, YouTube), against Phase 4 decision 2; they're hidden by selector (the Help dialog renders on `<body>`, so that rule is global).
+- **Theme:** Excalidraw `theme` is `light` for Cyber Blueprint and `dark` otherwise; its own theme toggle is hidden because the prop is set. New and seeded boards no longer store `#FFFFFF`; Excalidraw's default canvas is inverted in dark mode. A board saves whatever background Excalidraw reports, which is `#ffffff` unless the Owner picks another, so it still looks right after a theme switch.
+- **Text re-measure (open item 2)** (`textRemeasure.ts`, unit-tested; the trigger is created during render so it sees Excalidraw's first `onChange`): `WhiteboardCanvas` re-runs `restoreElements(…, { refreshDimensions: true, repairBindings: true })` on `document.fonts` `loadingdone` and once the first scene with text arrives (fonts loaded by an earlier board fire no event). It doesn't bump versions, so opening a board doesn't save; the corrected width is saved with the next edit. Test: a saved text with `width: 5` came back as 270 on a fresh load and after in-app navigation; a control build without the fix kept 5 in both cases.
+- **Browser check** (production build and dev/StrictMode). Owner: create, edit → "Saving…" → "Saved"; survives reload; opening or reloading without edits writes nothing; flush on leave and on reload; rename; topic + page link; `link` visibility + Share copy; PNG download (valid PNG); dark/light/dark canvas across the three themes; 1.18 MB scene → warning toast. Friend login **and** Owner "viewing as Friend": top bar has only title, links and Export PNG; Excalidraw in view mode; draw/delete attempts write nothing; PNG export works; a board on a private topic shows "Unavailable item / Unavailable item"; a private board shows "Not available"; no private titles anywhere in the page HTML. Anonymous `/s/<board token>` and an invalid token: Phase 5 placeholder, no titles. Requests: app origin, `fonts.googleapis.com`, `fonts.gstatic.com` only. No console errors apart from the known `unload` permissions-policy message (and, during the CSP trial, the noise above).
+- **Unit tests** (14 new, 75 total): autosave skips scenes equal to the saved board, saves a first change that is a real edit, treats the canvas default background as unchanged, ignores selection/scroll-only `onChange`, debounces to one save of the latest scene without deleted elements, flushes synchronously on leave and only once, saves as the editing viewer, retries a failed save, warns once over 1 MB; `readScene` tolerates junk; re-measure calls `restoreElements` with `refreshDimensions` + `repairBindings` and `CaptureUpdateAction.NEVER`, skips scenes without text, fires on every `loadingdone` while listening and once after `fonts.ready` for the first scene with text. Mutation check: a first-`onChange` baseline, no skip-unchanged, no debounce reset and no retry each make tests fail. What the unit tests can't show (real font measurement) is covered by the browser run.
+- **Tests:** 61 pass (unchanged); autosave and re-measure are covered by the browser run only.
+
+#### Step 6 results
+
+- README updated for Phase 4 (status, folder map, build scripts, limitations).
+- **Full leak check** (production build, headless Chromium). Fixtures added on top of the seed: a private board, a `friends` board linked to a private topic + page, a `link` board, and a `friends` note whose Markdown links to the private board and the private page. The script derives every title a Friend must not see from the stored data with the SPEC rules (page = stricter of topic and page): 6 titles (1 topic, 2 pages, 1 note, 1 snippet, 1 board). For each viewer it visited **28 routes** — `/`, `/notes`, `/snippets`, `/boards`, `/shared`, `/settings`, an unknown route, and the direct URL of every topic, page, note, snippet and board (plus a missing board) — and ran **12 quick searches**, checking the full page HTML (text, `title`/`aria-label`, `<option>` labels) and visible text.
+  - **Friend login:** no private titles anywhere.
+  - **Owner "viewing as Friend":** no private titles anywhere.
+  - **Anonymous:** all 5 share links in the data plus an invalid token: no titles of any item (Phase 5 placeholder).
+  - **Positive control (Owner):** all 6 titles found.
+  - Requests: app origin, `fonts.googleapis.com`, `fonts.gstatic.com` only; no console or page errors.
+

@@ -12,9 +12,13 @@ npm test         # runs the Vitest suite once
 npm run build    # builds production bundle to dist/
 ```
 
-## Current Status — Phase 3 (Notes & Snippets)
+Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file.
 
-Implemented through Phase 3:
+`npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
+
+## Current Status — Phase 4 (Whiteboards)
+
+Implemented through Phase 4:
 - **Phase 1 — Shell + Multi-Theme Cyber UI**: Three switchable themes via `data-theme` (**Cyber Lab**, **Hacker Terminal**, **Cyber Blueprint**), responsive collapsible sidebar (`260px`, drawer under `900px`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard with grounded Study Rank, Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
 - **Phase 2 — Topics & Pages**:
   - **Topic Overview (`/topics/:topicId`)**: topic header with security icon, progress bar, Owner visibility selector, edit/delete topic modals, ordered page list with completion badges, effective-visibility hints, page reordering, and delete confirmation.
@@ -26,12 +30,18 @@ Implemented through Phase 3:
   - **Snippets Library (`/snippets`, `/snippets/:id`)**: two-pane layout with search, language, and tag filters; lazy-loaded native CodeMirror 6 editor supporting `bash`, `yaml`, `json`, `ini`, `python`, `powershell`, `sql`, plus clean plain-text fallback for `spl` and `plaintext`; one-click Copy; normalized tags (trimmed, lowercased, stripped leading `#`, deduplicated); Markdown description with Write/Preview toggle; debounced autosave with `beforeunload` flush; and syntax-highlighted read-only Friend view.
   - **Link & Token Hardening**: changing visibility away from `'link'` clears `shareToken` across Topics, Pages, Notes, and Snippets; internal Markdown links (`/boards/:id`, `/topics/...`, `/notes/:id`, `/snippets/:id`) resolve titles against viewer-accessible data and display `"Unavailable item"` with no title leaked when inaccessible.
 
+- **Phase 4 — Whiteboards** (`@excalidraw/excalidraw` 0.18.1 on React 19):
+  - **Boards list (`/boards`)**: title, visibility, linked topic (or `"Unavailable item"`), relative update time, Owner **New board** and **Delete** (with confirm), empty states.
+  - **Board screen (`/boards/:id`)**: lazy-loaded full-area canvas; top bar with title, linked topic/page, **Export PNG**, visibility and Owner-only **Share**; debounced scene autosave (~800 ms, skips unchanged scenes, flushes on leave and tab close, error toast, warning over 1 MB); read-only canvas for Friends; canvas light/dark follows the app theme; text re-measured once fonts load.
+  - **Locked-down canvas**: all fonts (incl. CJK) self-hosted, zero CDN requests; image tool, embeds, library, Mermaid/AI tools, Open, Reset canvas and Excalidraw's external links are off.
+
 See `docs/SPEC.md` for the spec and project rules, and `docs/ARCHITECTURE.md` for how the code is put together and the open audit items.
 
 ## Folder Structure
 
 ```text
 docs/                      # SPEC.md, ARCHITECTURE.md
+scripts/                   # copy-excalidraw-assets.mjs (pre-dev/build), check-excalidraw-assets.mjs (post-build)
 src/
   main.tsx, App.tsx, routes.tsx
   types/
@@ -42,6 +52,7 @@ src/
     topicMutations.ts      # Pure topic, page, Markdown import, and progress mutations
     noteSnippetMutations.ts# Pure note & snippet mutations (tag normalization, shareToken revocation)
     seed.ts                # Generic sample topics, pages, notes, snippets, whiteboard, progress
+    whiteboardMutations.ts # Pure whiteboard update/delete (shareToken revocation, topic/page consistency)
     store.ts               # Async DataStore interface + LocalStorageStore implementation
   auth/
     permissions.ts         # Centralized canView / canViewPage / canEdit / canTrackProgress / share-token checks
@@ -59,7 +70,7 @@ src/
     topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageSplitEditor, EditTopicModal, MarkdownImportModal
     notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal, NoteLinkWhiteboardModal
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
-    whiteboards/           # WhiteboardsPlaceholderPage (Phase 4)
+    whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
     sharing/               # SharedPlaceholderPage, anonymous PublicSharePage (Phase 5)
     search/                # QuickSearchModal
     settings/              # SettingsPage
@@ -94,13 +105,13 @@ Collections stored in `learning_hub_data` (`schemaVersion: 1`):
 - **Share token revocation**: switching visibility away from `'link'` clears `shareToken` so previously shared URLs stop working immediately.
 - **Notes, snippets, and whiteboards** do not inherit topic visibility, and linked topic/page titles or internal Markdown links (`/boards/:id`, `/topics/...`) are omitted or rendered as `"Unavailable item"` whenever the viewer cannot access the target.
 
-## Known Limitations & Phase 4–5 Notes
+## Known Limitations & Phase 5+ Notes
 
 - **Unreadable saved data**: if `learning_hub_data` can't be parsed or has an unknown schema version, the app offers "Back up and reset"; the raw value is kept under `learning_hub_data_backup` in the same browser.
 
 - **Client-side mock auth**: Profiles and friend access are local-only until a real backend (planned: Supabase) replaces `LocalStorageStore`.
 - **Images in Notes (local image upload → Supabase Storage)**: Note images currently accept external `http://` / `https://` URLs only; local image uploads and binary attachments will be backed by Supabase Storage rather than `data:` URLs in `localStorage`.
-- **Remaining planned screens (Phases 4–5)**: Excalidraw whiteboards (`/boards`), full Share dialog, `/shared` catalog, full `/s/:shareToken` renderer, and Settings friends CRUD / JSON & Markdown export/import are scheduled for Phases 4 and 5.
-- **Phase 4 — Self-hosted Excalidraw fonts**: Bundle and self-host Excalidraw font assets locally (`EXCALIDRAW_ASSET_PATH`) so the app makes zero external CDN requests beyond Google Fonts (`Inter`, `JetBrains Mono`).
-- **Phase 4 — React 19 compatibility check**: Verify `@excalidraw/excalidraw` peer dependency and runtime compatibility with React 19 before installing (CodeMirror 6 was mounted directly via core packages in Phase 3 to avoid React 18 wrapper conflicts).
-- **Phase 4 — IndexedDB storage upgrade**: Migrate `DataStore` persistence to IndexedDB in Phase 4 because `localStorage` is capped at ~5 MB and Excalidraw scenes plus growing Markdown libraries can approach that ceiling.
+- **Remaining planned screens (Phase 5)**: full Share dialog, `/shared` catalog, full `/s/:shareToken` renderer (shared boards included), and Settings friends CRUD / JSON & Markdown export/import.
+- **Storage is still `localStorage` (~5 MB)**: IndexedDB was left out of Phase 4; boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
+- **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
+- **No Content Security Policy yet**: a full CSP comes later as Vercel security headers in `vercel.json` (Phase 7).
