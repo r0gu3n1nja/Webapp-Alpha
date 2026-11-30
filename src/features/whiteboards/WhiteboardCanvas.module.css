@@ -16,3 +16,14 @@
 .canvas :global(.App-toolbar__extra-tools-dropdown > div > div[style*='font-weight: 600']) {
   display: none !important;
 }
+
+/* External links (no external links on boards; recheck on upgrade): the main menu's "Excalidraw links" group and the separator after it. */
+.canvas :global(.dropdown-menu-group:has(a[href^='http'])),
+.canvas :global(.dropdown-menu-group:has(a[href^='http']) + div) {
+  display: none !important;
+}
+
+/* The Help dialog's Documentation / Blog / GitHub / YouTube buttons; dialogs render on <body>, outside .canvas. */
+:global(.excalidraw-modal-container .HelpDialog__header:has(a[href^='http'])) {
+  display: none !important;
+}
