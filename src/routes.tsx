@@ -21,6 +21,9 @@ const SettingsPage = lazy(() =>
 const SnippetsPage = lazy(() =>
   import('./features/snippets/SnippetsPage').then((m) => ({ default: m.SnippetsPage })),
 );
+const WhiteboardsListPage = lazy(() =>
+  import('./features/whiteboards/WhiteboardsListPage').then((m) => ({ default: m.WhiteboardsListPage })),
+);
 const TopicOverviewPage = lazy(() =>
   import('./features/topics/TopicOverviewPage').then((m) => ({ default: m.TopicOverviewPage })),
 );
@@ -55,7 +58,7 @@ export function AppRoutes() {
           <Route path="/notes/:id" element={<NotesPage />} />
           <Route path="/snippets" element={<SnippetsPage />} />
           <Route path="/snippets/:id" element={<SnippetsPage />} />
-          <Route path="/boards" element={<WhiteboardsPlaceholderPage />} />
+          <Route path="/boards" element={<WhiteboardsListPage />} />
           <Route path="/boards/:id" element={<WhiteboardsPlaceholderPage />} />
           <Route path="/shared" element={<SharedPlaceholderPage />} />
           <Route path="/settings" element={<SettingsPage />} />
