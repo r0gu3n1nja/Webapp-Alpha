@@ -15,7 +15,7 @@ declare global {
 window.EXCALIDRAW_ASSET_PATH = `${import.meta.env.BASE_URL}excalidraw-assets/`;
 
 type ExcalidrawProps = ComponentProps<typeof Excalidraw>;
-type ExcalidrawApi = Parameters<NonNullable<ExcalidrawProps['excalidrawAPI']>>[0];
+export type ExcalidrawApi = Parameters<NonNullable<ExcalidrawProps['excalidrawAPI']>>[0];
 
 /** Excalidraw with the image tool, embeds, library and Mermaid/AI tools locked off. */
 export function WhiteboardCanvas(

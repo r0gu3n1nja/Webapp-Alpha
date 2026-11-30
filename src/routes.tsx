@@ -7,7 +7,6 @@ import { AuthErrorScreen } from './features/auth/AuthErrorScreen';
 import { SignInPage } from './features/auth/SignInPage';
 import { PublicSharePage } from './features/sharing/PublicSharePage';
 import { SharedPlaceholderPage } from './features/sharing/SharedPlaceholderPage';
-import { WhiteboardsPlaceholderPage } from './features/whiteboards/WhiteboardsPlaceholderPage';
 
 // Route-level splitting keeps Markdown, Prism and the editors out of the initial bundle.
 const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
@@ -20,6 +19,9 @@ const SettingsPage = lazy(() =>
 );
 const SnippetsPage = lazy(() =>
   import('./features/snippets/SnippetsPage').then((m) => ({ default: m.SnippetsPage })),
+);
+const WhiteboardPage = lazy(() =>
+  import('./features/whiteboards/WhiteboardPage').then((m) => ({ default: m.WhiteboardPage })),
 );
 const WhiteboardsListPage = lazy(() =>
   import('./features/whiteboards/WhiteboardsListPage').then((m) => ({ default: m.WhiteboardsListPage })),
@@ -59,7 +61,7 @@ export function AppRoutes() {
           <Route path="/snippets" element={<SnippetsPage />} />
           <Route path="/snippets/:id" element={<SnippetsPage />} />
           <Route path="/boards" element={<WhiteboardsListPage />} />
-          <Route path="/boards/:id" element={<WhiteboardsPlaceholderPage />} />
+          <Route path="/boards/:id" element={<WhiteboardPage />} />
           <Route path="/shared" element={<SharedPlaceholderPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route
