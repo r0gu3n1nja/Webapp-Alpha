@@ -8,6 +8,7 @@
     "dev": "vite --port=3000",
     "prebuild": "node scripts/copy-excalidraw-assets.mjs",
     "build": "vite build",
+    "postbuild": "node scripts/check-excalidraw-assets.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
