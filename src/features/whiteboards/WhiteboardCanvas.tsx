@@ -1,8 +1,9 @@
-import { CaptureUpdateAction, Excalidraw, restoreElements } from '@excalidraw/excalidraw';
+import { Excalidraw } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type { ComponentProps } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isMaybeMermaidText } from '../../utils/mermaidText';
+import { createTextRemeasureTrigger, remeasureText } from './textRemeasure';
 import styles from './WhiteboardCanvas.module.css';
 
 declare global {
@@ -22,26 +23,11 @@ export function WhiteboardCanvas(
   props: Omit<ExcalidrawProps, 'UIOptions' | 'validateEmbeddable' | 'aiEnabled' | 'onPaste'>,
 ) {
   const apiRef = useRef<ExcalidrawApi | null>(null);
-  const sceneTextSeenRef = useRef(false);
   const { excalidrawAPI, onChange } = props;
 
-  // Text measured before its font loaded keeps the fallback font's width (clipped text); re-measure once fonts are in.
-  const remeasureText = () => {
-    const api = apiRef.current;
-    const elements = api?.getSceneElementsIncludingDeleted() ?? [];
-    if (api && elements.some((element) => element.type === 'text')) {
-      api.updateScene({
-        elements: restoreElements(elements, null, { refreshDimensions: true, repairBindings: true }),
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-    }
-  };
-
-  useEffect(() => {
-    document.fonts.addEventListener('loadingdone', remeasureText);
-    return () => document.fonts.removeEventListener('loadingdone', remeasureText);
-    // remeasureText only reads apiRef, so the first render's copy stays valid.
-  }, []);
+  // Created during render so it sees Excalidraw's first onChange, which can come before effects run.
+  const [textRemeasure] = useState(() => createTextRemeasureTrigger(() => remeasureText(apiRef.current)));
+  useEffect(() => textRemeasure.listen(), [textRemeasure]);
 
   useEffect(() => {
     // Excalidraw opens "Reset canvas" on Ctrl/Cmd+Backspace/Delete even with clearCanvas off; text fields keep the key.
@@ -65,11 +51,7 @@ export function WhiteboardCanvas(
           excalidrawAPI?.(api);
         }}
         onChange={(elements, appState, files) => {
-          // Fonts already loaded by an earlier board fire no 'loadingdone', so also re-measure once the scene has text.
-          if (!sceneTextSeenRef.current && elements.some((element) => element.type === 'text')) {
-            sceneTextSeenRef.current = true;
-            void document.fonts.ready.then(remeasureText);
-          }
+          textRemeasure.sceneChanged(elements);
           onChange?.(elements, appState, files);
         }}
         UIOptions={{ tools: { image: false }, canvasActions: { loadScene: false, clearCanvas: false } }}
