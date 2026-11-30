@@ -372,7 +372,7 @@ Branch `phase5a-supabase-schema`. Merging to `main` lets the Supabase GitHub int
 - `supabase/migrations/<ts>_owner_rls.sql` — `is_owner()` and the policies.
 - `supabase/migrations/<ts>_share_links.sql` — share-token trigger, `get_shared`, `get_shared_board`.
 - `supabase/tests/*.test.sql` — pgTAP (`supabase test db`).
-- `supabase/tests/api/fixture.sql` + `supabase/tests/api/api-check.mjs` — real HTTP checks against the local stack (Node built-in `fetch` + `node:test`, no dependency).
+- `supabase/api-check/fixture.sql` + `supabase/api-check/api-check.mjs` — real HTTP checks against the local stack (Node built-in `fetch` + `node:test`, no dependency).
 - `.github/workflows/ci.yml` — new `supabase` job.
 - README + this file.
 
@@ -415,7 +415,7 @@ A signed-in non-owner (possible only before sign-ups are turned off) sees zero r
 
 **Tests**
 
-pgTAP. Each file runs in a rolled-back transaction, creates its own auth users and switches to `anon` or to `authenticated` with `request.jwt.claims` (this is how the Data API applies RLS):
+pgTAP (`supabase/tests/`). Each file runs in a rolled-back transaction, creates its own auth users and switches to `anon` or to `authenticated` with `request.jwt.claims` (this is how the Data API applies RLS):
 
 - `00_structure` — every `public` table has RLS on; `anon` has no table privilege anywhere; `authenticated` has none on `app_owner`; only `get_shared*` are executable by `anon`; every `security definer` function has `search_path` set.
 - `10_owner_rls` — Owner CRUD on all six tables. Stranger: 0 rows from each, inserts raise 42501, updates and deletes change nothing (re-read as Owner). Anon `select` raises permission denied. Owner can't insert or change `owner_id`/`user_id` to someone else. No one can read or write `app_owner` through these roles.
@@ -437,9 +437,29 @@ API check: `api-check.mjs`, run after `psql -f fixture.sql` loads an Owner, a st
 - `supabase start` excluding the services 5a doesn't need (Studio, Storage, Realtime, imgproxy, mail, edge runtime, logs);
 - `supabase db lint`;
 - `supabase test db`;
-- the fixture and `node --test supabase/tests/api/api-check.mjs`.
+- the fixture and `node --test supabase/api-check/api-check.mjs`.
 
 **No secrets needed:** it uses the local stack's built-in keys, read with `supabase status -o env` and never stored. It never touches the hosted project. Docker isn't running in the Claude cloud container, so CI is the gate for these tests.
+
+#### 5a status (built)
+
+| Item | Result |
+|---|---|
+| Migrations | `20261130140000_core_schema.sql`, `20261130140100_owner_rls.sql`, `20261130140200_share_links.sql`. Apply cleanly on Postgres 17 (local stack, CLI 2.122.1); `supabase db lint --fail-on warning` clean. |
+| pgTAP | 5 files, **119 assertions**, all pass (`00_structure` 12, `10_owner_rls` 39, `20_share_tokens` 20, `30_get_shared` 36, `40_deletes` 12). |
+| Mutation check | Granting anon a notes policy, making `is_owner()` true for any signed-in user, honouring a client-supplied token, and dropping the page `visibility = 'link'` filter in `get_shared` each make the suite fail. |
+| API check | 6 `node:test` cases over HTTP, all pass; refuses any non-localhost URL. |
+| `npm test` | Unchanged, 75 pass (the `.mjs` check is not picked up by Vitest). |
+| CI | New `supabase` job; results in the PR. |
+
+Notes from building it:
+
+- In `config.toml`, `[auth.email] enable_signup` is the **email provider** switch: turning it off disables magic links too. Sign-ups are blocked by the global `[auth] enable_signup = false` (checked: `signup_disabled`). On the hosted project the matching settings are Email provider **on** and "Allow new users to sign up" **off**.
+- The pgTAP files assume an empty database (fixed ids). CI runs them before the API fixture is loaded; locally run `supabase db reset` first.
+- PostgREST refuses `DELETE` without a filter (safe-update guard); `SupabaseStore` must always filter deletes.
+- Rotating a link from the app (5b/5c) = `update … set share_token = null` on a `link` row.
+- `get_shared_board` takes a `uuid` board id: a malformed id is a 400 from the API, not `null`.
+- `pages.updated_at` also moves when only `sort_order` changes (reorder). Harmless: pages sort by order.
 
 **Verify after merge:** the integration applied the migrations (Database → Migrations lists them) and changed nothing in Auth settings (Site URL unchanged). Then follow the Owner bootstrap rows of the [Config checklist](#config-checklist).
 
