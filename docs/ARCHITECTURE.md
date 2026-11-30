@@ -56,7 +56,8 @@ src/
 | `/topics/:topicId/:pageId` | `PageReaderPage` (`?edit=1` opens split editor) |
 | `/notes`, `/notes/:id` | `NotesPage` |
 | `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
-| `/boards`, `/boards/:id` | `WhiteboardsPlaceholderPage` (Phase 4) |
+| `/boards` | `WhiteboardsListPage` |
+| `/boards/:id` | `WhiteboardPage` (top bar + lazy `WhiteboardCanvas`) |
 | `/shared` | `SharedPlaceholderPage` (Phase 5) |
 | `/settings` | `SettingsPage` |
 | `*` | "Not available" placeholder |
@@ -140,7 +141,7 @@ Matches the SPEC data model, plus:
 | Q4 | "Viewing as Friend" preview never writes data: "Mark as complete" is hidden while previewing (real Friend logins keep it) | Done — `2cac165` |
 | Q7 | Theme stays in its own key `learning_hub_prefs` as a device preference; recorded in SPEC | Done (SPEC) |
 | Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
-| Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Phase 4 |
+| Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Done — `1217508`, `712728d` |
 | Q10 | `/s/:shareToken` public renderer | Phase 5 |
 | M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Supabase phase (Phase 7) |
 | L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth | Supabase phase (Phase 7) |
@@ -259,7 +260,7 @@ Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this
 
 ### Phase 4 status
 
-Step 1 gate **passed**. Steps 2 and 3 **done**. Step 4 (`/boards` list) is next and waits for the Owner's go-ahead.
+Step 1 gate **passed**. Steps 2–5 **done**, plus open items 1 and 2. Step 6 (README, leak check) is next.
 
 - `@excalidraw/excalidraw@0.18.1` installed (exact pin). `main` merged in (bun.lock removed); `package-lock.json` regenerated with `npm install`; `npm ci`, lint and the 54 tests pass.
 - **React 19:** checked on a throwaway route (`/boards/__spike`, since removed) in both the production build and the dev server (StrictMode). Rendering, drawing (rectangle, ellipse, freedraw, text), moving, recolouring, undo/redo, text editing, delete, main menu, context menu, theme toggle, Mermaid dialog + insert and the export dialog all worked. **No React or Radix warnings or errors.** `@radix-ui/react-tabs@1.0.2` (nested under Excalidraw) still declares React `^16.8 || ^17 || ^18`, so `npm ls` flags it "invalid". Its only use is the Mermaid / text-to-diagram dialog, which opened and inserted without errors. `@radix-ui/react-popover@1.1.6` (colour pickers) supports React 19.
@@ -271,8 +272,8 @@ Step 1 gate **passed**. Steps 2 and 3 **done**. Step 4 (`/boards` list) is next 
 
 | # | Item | When |
 |---|---|---|
-| 1 | Add a CSP with `font-src 'self' https://fonts.gstatic.com` to block Excalidraw's esm.sh font fallback. As a `<meta>` tag in `index.html` for now (host-agnostic); move it to host headers at deploy. Check whether SVG/PNG export needs `data:` too. | Not started; Owner to schedule |
-| 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Step 5 |
+| 1 | Add a CSP with `font-src 'self' https://fonts.gstatic.com` to block Excalidraw's esm.sh font fallback. As a `<meta>` tag in `index.html` for now (host-agnostic); move it to host headers at deploy. Check whether SVG/PNG export needs `data:` too. | Done — `4a6854a` (see [CSP](#csp)) |
+| 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Done — `2387362` |
 | 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | Phase 6 (performance) |
 | 4 | Recheck the `WhiteboardCanvas.module.css` selectors that hide Library / Mermaid / Web Embed, and the copied `isMaybeMermaidText` pattern, on any Excalidraw upgrade | Every Excalidraw upgrade |
 
@@ -304,5 +305,28 @@ Step 1 gate **passed**. Steps 2 and 3 **done**. Step 4 (`/boards` list) is next 
 - **Mermaid paste:** pasting Mermaid text **did** convert it into a diagram (Excalidraw's paste handler calls `parseMermaidToExcalidraw` on anything matching `isMaybeMermaidDefinition`). Blocked: `onPaste` returns `false` for such text and shows a toast. `src/utils/mermaidText.ts` mirrors Excalidraw's detection (not exported), with tests; ordinary text still pastes.
 - **Browser test** (dev server and a production build of a throwaway page, since removed): text in all 8 drawing families (Virgil, Helvetica, Cascadia, Excalifont, Nunito, Lilita One, Comic Shanns, Liberation Sans; CJK falls back to Xiaolai, the UI uses Assistant) with Chinese, Japanese and Korean plus emoji, both via the API and typed; all fonts loaded from the app origin with none in error; SVG export embedded 15 fonts as `data:` URLs with no external URLs. **Requests went only to the app origin and `fonts.googleapis.com`** — zero to esm.sh or any other CDN, no failed requests, no Mermaid/KaTeX chunks loaded. No visible external links (the library's libraries.excalidraw.com link is unreachable).
 - Console: the harmless `unload` permissions-policy message, and in the production build `Failed to use workers for subsetting, falling back to the main thread` — the font-subsetting worker can't start from Vite's bundled chunk, so export subsetting runs on the main thread (export still works, just slower on big boards).
-- Belt-and-braces not added: Excalidraw always lists esm.sh as the last `@font-face` source, so if a local font file ever went missing the browser would fall back to the CDN. A `font-src 'self' https://fonts.gstatic.com data:` CSP would make that impossible; not added (not in the plan).
+- Excalidraw always lists esm.sh as the last `@font-face` source, so a missing local font would fall back to the CDN. Now blocked by the CSP below.
+
+#### CSP
+
+`index.html` has `<meta http-equiv="Content-Security-Policy" content="font-src 'self' https://fonts.gstatic.com">` (only `font-src`; move to host headers at deploy).
+
+- **`data:` not needed:** with the CSP on, `exportToSvg`, `exportToBlob` (PNG) and the Excalidraw export dialog (preview, PNG, SVG) raised **zero** violations. The exported SVG does embed fonts as `data:` URLs, but they're only parsed when the SVG is opened elsewhere; rendering that SVG inline inside this app would be blocked.
+- **Side effect:** every board load logs ~230 console errors `Loading the font 'https://esm.sh/…' violates … font-src`. Chrome CSP-checks every URL in each `@font-face` `src` list when Excalidraw registers its fonts, including the unused esm.sh fallbacks. **No request leaves the browser** (without the CSP the same load makes zero esm.sh requests), and every font still loads from the app origin. Noise only.
+- **Nothing else affected:** Google Fonts (Inter, JetBrains Mono) load; CodeMirror renders and types; Markdown images by URL render (`img-src` is not restricted); no violations outside the esm.sh list.
+
+#### Step 4 results
+
+`WhiteboardsListPage` (`/boards`): title, visibility badge, linked topic (`UNAVAILABLE_ITEM_LABEL` if the viewer can't see it), "Updated <relative time>". "New board" for the Owner (`isOwner`), Delete per row behind a confirm modal (`canEdit`). Empty states for Owner and Friend.
+
+#### Step 5 results
+
+- **`WhiteboardPage`** (`/boards/:id`, own 7 kB chunk; `WhiteboardCanvas` + Excalidraw load lazily behind a "Loading canvas…" fallback). Missing or hidden boards show the generic "Not available" with no title.
+- **Top bar.** Owner: title input (saved on blur/Enter), topic select, page select (pages of that topic), Export PNG, `VisibilitySelect`, Share (copies `/s/<token>` when `link`, as on snippets), save status. Friend: title, topic / page as links or "Unavailable item", Export PNG, `VisibilityBadge`. Export uses `exportToBlob` + a download link (Excalidraw's own dialog uses the File System Access picker).
+- **Autosave.** `onChange` fires on selection, scroll and hover too, so a save is scheduled only when the sum of element versions or the background changes, compared against the **saved** scene. 800 ms debounce; deleted elements are dropped; scene = `{ elements, appState: { viewBackgroundColor } }`. Flushes on unmount (leaving the board) and `beforeunload`; a failed save shows a toast, keeps the scene pending and retries on the next change. Each save runs as the viewer who made the edit, so toggling "Viewing as Friend" mid-debounce can't fail it. One toast per visit when the scene passes 1,000,000 chars.
+- **Friend view-only:** `viewModeEnabled` (no toolbar), and the page never saves for a non-editor.
+- **Theme:** Excalidraw `theme` is `light` for Cyber Blueprint and `dark` otherwise; its own theme toggle is hidden because the prop is set. New and seeded boards no longer store `#FFFFFF`; Excalidraw's default canvas is inverted in dark mode. A board saves whatever background Excalidraw reports, which is `#ffffff` unless the Owner picks another, so it still looks right after a theme switch.
+- **Text re-measure (open item 2):** `WhiteboardCanvas` re-runs `restoreElements(…, { refreshDimensions: true, repairBindings: true })` on `document.fonts` `loadingdone` and once the first scene with text arrives (fonts loaded by an earlier board fire no event). It doesn't bump versions, so opening a board doesn't save; the corrected width is saved with the next edit. Test: a saved text with `width: 5` came back as 270 on a fresh load and after in-app navigation; a control build without the fix kept 5 in both cases.
+- **Browser check** (production build and dev/StrictMode). Owner: create, edit → "Saving…" → "Saved"; survives reload; opening or reloading without edits writes nothing; flush on leave and on reload; rename; topic + page link; `link` visibility + Share copy; PNG download (valid PNG); dark/light/dark canvas across the three themes; 1.18 MB scene → warning toast. Friend login **and** Owner "viewing as Friend": top bar has only title, links and Export PNG; Excalidraw in view mode; draw/delete attempts write nothing; PNG export works; a board on a private topic shows "Unavailable item / Unavailable item"; a private board shows "Not available"; no private titles anywhere in the page HTML. Anonymous `/s/<board token>` and an invalid token: Phase 5 placeholder, no titles. Requests: app origin, `fonts.googleapis.com`, `fonts.gstatic.com` only. No console errors apart from the CSP noise above and the known `unload` permissions-policy message.
+- **Tests:** 61 pass (unchanged); autosave and re-measure are covered by the browser run only.
 
