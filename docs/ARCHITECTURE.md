@@ -443,14 +443,14 @@ API check: `api-check.mjs`, run after `psql -f fixture.sql` loads an Owner, a st
 
 **Verify after merge:** the integration applied the migrations (Database → Migrations lists them) and changed nothing in Auth settings (Site URL unchanged). Then follow the Owner bootstrap rows of the [Config checklist](#config-checklist).
 
-### Open questions (defaults assumed by the 5a plan)
+### Answered questions (Owner, 2026-11-30)
 
-| # | Question | Default |
+| # | Question | Decision |
 |---|---|---|
-| Q-A | Notes are never shared: drop `visibility`/`shareToken` from notes (DB and, in 5b, the app) or keep the field fixed to `private`? | Drop |
-| Q-B | New pages default to their topic's visibility (current code), so a new page in a shared topic is public at once. Keep, or default new pages to `private`? | Keep current |
-| Q-C | A `link` board in a shared topic linked to a `private` page: shown, with the page reference hidden? | Yes |
-| Q-D | The leak check was an ad-hoc headless run, not a committed script. Commit it as `scripts/leak-check.mjs` in 5b? That needs `playwright` as a devDependency. | Ask in 5b |
+| Q-A | Notes are never shared: keep `visibility`/`shareToken` on notes? | **Dropped** from notes, in the database (5a) and the app (5b). |
+| Q-B | Default visibility of new pages | **`private`**, also in `link` topics. The Owner publishes each page explicitly. The database column defaults to `private`; the app changes `createPage` in 5b (today it copies the topic's visibility). Markdown import also creates `private` pages. |
+| Q-C | A `link` board in a shared topic linked to a `private` page | **Shown**, with the page reference hidden (`pageId: null`). |
+| Q-D | Leak check | **Committed in 5b** as `scripts/leak-check.mjs` with `playwright` as a devDependency, run in CI against local mode. |
 
 ### Repo vs decisions (to fix in PR 5b unless noted)
 
