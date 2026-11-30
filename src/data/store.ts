@@ -541,7 +541,7 @@ export class LocalStorageStore implements DataStore {
       visibility,
       shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
       title: input.title.trim() || 'Untitled whiteboard',
-      scene: { elements: [], appState: { viewBackgroundColor: '#FFFFFF' } },
+      scene: { elements: [] }, // no background: the canvas follows the app theme
       topicId: input.topicId,
       pageId: input.pageId,
       createdAt: now,

@@ -318,10 +318,7 @@ conf:
         ownerId: SEED_OWNER_ID,
         visibility: 'friends',
         title: 'Telemetry routing topology',
-        scene: {
-          elements: [],
-          appState: { viewBackgroundColor: '#FFFFFF' },
-        },
+        scene: { elements: [] },
         topicId: criblTopicId,
         pageId: criblPage1Id,
         createdAt: daysAgo(4),
