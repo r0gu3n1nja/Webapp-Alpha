@@ -12,6 +12,8 @@ npm test         # runs the Vitest suite once
 npm run build    # builds production bundle to dist/
 ```
 
+Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file.
+
 `npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
 
 ## Current Status — Phase 4 (Whiteboards)
@@ -112,4 +114,4 @@ Collections stored in `learning_hub_data` (`schemaVersion: 1`):
 - **Remaining planned screens (Phase 5)**: full Share dialog, `/shared` catalog, full `/s/:shareToken` renderer (shared boards included), and Settings friends CRUD / JSON & Markdown export/import.
 - **Storage is still `localStorage` (~5 MB)**: IndexedDB was left out of Phase 4; boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
 - **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
-- **No Content Security Policy yet**: a full CSP comes with the deploy security headers (Phase 7).
+- **No Content Security Policy yet**: a full CSP comes later as Vercel security headers in `vercel.json` (Phase 7).

@@ -247,7 +247,7 @@ Decisions:
 5. The Excalidraw chunk loads only on `/boards` routes; report its chunk sizes in step 1.
 6. The 6-step plan below is approved; step 1 is a **hard gate** — if React 19 shows runtime problems, stop and report.
 
-Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this phase). Stay host-agnostic and within the zero-cost constraint.
+Saving goes through `DataStore` (still `LocalStorageStore`; no IndexedDB in this phase). Stay within the zero-cost constraint. Hosting is now decided: Vercel Hobby with preview deploys per branch; `vercel.json` (SPA rewrite, `buildCommand: npm run build` so the font copy and check always run) is the only host-specific file.
 
 | Step | Work | Verify |
 |---|---|---|
@@ -272,7 +272,7 @@ Step 1 gate **passed**. Steps 2–6 **done**. Open item 2 done; items 1, 3 and 5
 
 | # | Item | When |
 |---|---|---|
-| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as deploy security headers; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | Phase 7 (deploy) |
+| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as Vercel security headers in `vercel.json`; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | Phase 7 (deploy) |
 | 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Done — `2387362` |
 | 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | Phase 6 (performance) |
 | 4 | On any Excalidraw upgrade, recheck: the `WhiteboardCanvas.module.css` selectors that hide Library / Mermaid / Web Embed and the external links (main-menu socials group, Help dialog buttons); that `canvasActions.loadScene` / `clearCanvas: false` still hide **Open** and **Reset canvas** (and Ctrl+O); that the Ctrl/Cmd+Backspace/Delete reset shortcut is still blocked (`WhiteboardCanvas.tsx`); and the copied `isMaybeMermaidText` pattern | Every Excalidraw upgrade |
@@ -310,7 +310,7 @@ Step 1 gate **passed**. Steps 2–6 **done**. Open item 2 done; items 1, 3 and 5
 
 #### CSP
 
-A `font-src 'self' https://fonts.gstatic.com` `<meta>` CSP was added (`4a6854a`) and then **removed** by Owner decision (`30f90bd`) because of the console noise below. Replacement: `scripts/check-excalidraw-assets.mjs` runs as `postbuild` (so CI's `npm run build` fails) and checks every file under Excalidraw's `dist/prod/fonts` is in `dist/excalidraw-assets/fonts` (tested: one font removed → exit 1; whole folder removed → exit 1). A full CSP comes with the deploy security headers (open item 1). Findings from the trial, kept for then:
+A `font-src 'self' https://fonts.gstatic.com` `<meta>` CSP was added (`4a6854a`) and then **removed** by Owner decision (`30f90bd`) because of the console noise below. Replacement: `scripts/check-excalidraw-assets.mjs` runs as `postbuild` (so CI's `npm run build` fails) and checks every file under Excalidraw's `dist/prod/fonts` is in `dist/excalidraw-assets/fonts` (tested: one font removed → exit 1; whole folder removed → exit 1). A full CSP comes later as Vercel security headers in `vercel.json` (open item 1). Findings from the trial, kept for then:
 
 - **`data:` not needed:** with the CSP on, `exportToSvg`, `exportToBlob` (PNG) and the Excalidraw export dialog (preview, PNG, SVG) raised **zero** violations. The exported SVG does embed fonts as `data:` URLs, but they're only parsed when the SVG is opened elsewhere; rendering that SVG inline inside this app would be blocked.
 - **Side effect:** every board load logs ~230 console errors `Loading the font 'https://esm.sh/…' violates … font-src`. Chrome CSP-checks every URL in each `@font-face` `src` list when Excalidraw registers its fonts, including the unused esm.sh fallbacks. **No request leaves the browser** (without the CSP the same load makes zero esm.sh requests), and every font still loads from the app origin. Noise only.
