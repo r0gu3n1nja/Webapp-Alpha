@@ -53,6 +53,7 @@ Work in plan mode. Do not add features until I approve the fix list.
 - **Single-item links** stay possible for snippets and boards.
 - **Rotating a link** issues a new token and kills the old one. Leaving `link` kills the token; returning to `link` issues a new one.
 - The share view returns **display fields only** (no owner id, visibility, tokens or ids of hidden items). Never show the title of an item the viewer can't access — show "Unavailable item".
+- New pages are **private**, also in `link` topics; the Owner publishes each page explicitly.
 - "Save as snippet" creates a **private** snippet.
 - Progress: the Owner's own progress only. Progress for share-link viewers is deferred (see Remaining work).
 
@@ -74,12 +75,12 @@ interface Base { id: string; ownerId: string; visibility: Visibility;
 type TopicIconKey = 'network' | 'radar' | 'shield' | 'lock' | 'terminal' | 'database';
 interface Topic extends Base { name: string; description: string; color: string; icon?: TopicIconKey; order: number; }
 interface Page extends Base { topicId: string; title: string; contentMd: string; order: number; }
-interface Note extends Base { title: string; contentMd: string; tags: string[]; topicId?: string; pageId?: string; }
+interface Note extends Omit<Base, 'visibility' | 'shareToken'> { title: string; contentMd: string; tags: string[]; topicId?: string; pageId?: string; }
 interface Snippet extends Base { title: string; language: string; code: string; description: string; tags: string[]; topicId?: string; }
 interface Whiteboard extends Base { title: string; scene: unknown; topicId?: string; pageId?: string; }
 interface Progress { userId: string; pageId: string; completedAt: string; } // Owner only
 ```
-Pages carry `visibility` but never a `shareToken` (they are shared only through their topic). Notes keep `visibility`/`shareToken` out of the share model: notes are never shared (open question Q-A in `docs/ARCHITECTURE.md`: drop the fields or keep them fixed to `private`).
+Pages carry `visibility` but never a `shareToken` (they are shared only through their topic). Notes have no `visibility` or `shareToken`: notes are never shared.
 
 ---
 
