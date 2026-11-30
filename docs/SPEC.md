@@ -30,10 +30,10 @@ Work in plan mode. Do not add features until I approve the fix list.
 
 ## Project constraints (keep these — generic skills don't know them)
 - Client-side React 19 + Vite + TypeScript strict. Plain CSS + CSS Modules + design tokens. No Tailwind, no UI kits.
-- **No AI features, no API keys, no server code** until the Supabase step.
+- **No AI features and no server code.** The only backend is Supabase (Postgres + Auth + Storage) reached from the browser with the public anon key. The `service_role` key is never used in the app, the repo or CI.
 - All data access goes through the async `DataStore` interface (`src/data/store.ts`). UI never touches storage directly. This is what lets us swap to IndexedDB and then Supabase.
-- All access checks live in `src/auth/permissions.ts`, applied in the store **and** in the UI.
-- No network requests except Google Fonts (and user-provided image URLs). Excalidraw assets must be self-hosted.
+- All access checks live in `src/auth/permissions.ts`, applied in the store **and** in the UI. With Supabase, row-level security (RLS) enforces the same rules on the server; anonymous share access goes only through the `get_shared` database functions.
+- No network requests except Google Fonts, user-provided image URLs and the project's own Supabase API (`https://<ref>.supabase.co`). Excalidraw assets must be self-hosted.
 - No real company, client, IP, email or secret values in code, seed data or commits.
 - Ask before adding a dependency.
 
@@ -44,12 +44,18 @@ Work in plan mode. Do not add features until I approve the fix list.
 - No dependency or service that needs billing (including "free tiers" that require a card).
 - If a feature would need a paid tier, **stop and ask me** before building it.
 
-## Roles and visibility (current rules)
-- **Owner:** full edit. Signed in automatically as Owner (mock auth) except on `/s/:shareToken`, which always renders as an anonymous viewer.
-- **Friend:** read-only. Sees `friends` and `link` items only. "Viewing as Owner / Friend" toggle exists in the sidebar user card and Settings. Friends may mark their own pages complete; the Owner's "Viewing as Friend" preview never writes data, so "Mark as complete" is hidden there.
-- **Visibility:** `private` | `friends` | `link`. A page's effective visibility is the stricter of its topic and itself. Notes, snippets and boards don't inherit, but never show a viewer the title of a topic/page/board they can't access — show "Unavailable item".
-- "Save as snippet" creates a **private** snippet. Leaving `link` visibility clears `shareToken`.
-- Owner sees "Shared by me" (all non-private items); Friend sees "Shared with me".
+## Roles and visibility (decided 2026-11-30, replaces the Friend model)
+- **Owner (only account):** full edit. Signs in by Supabase email magic link. After the Owner's first sign-in, new sign-ups are turned off in Supabase. The Owner is identified by the `app_owner` row (their auth user id), never by an editable role column. Until `SupabaseStore` ships (PR 5b), the local demo keeps its mock Owner sign-in.
+- **No friend accounts.** Removed: Friend role, friends list, profiles, "Viewing as Owner / Friend" switch, `/shared` ("Shared by me / with me").
+- **Anonymous viewer:** anyone holding a share link (`/s/:shareToken`). Read-only, no account.
+- **Visibility:** `private` | `link`. Existing `friends` items migrate to `private` (local data and the Supabase import).
+- **Sharing unit = a whole topic.** One topic link opens a read-only view of the topic; the viewer moves through its pages. Pages set to `private` stay hidden; a page set to `link` is shown only through its topic's link (pages have no link of their own). The topic view also shows snippets and boards linked to the topic (a board may also name one of its pages), each only if it is itself set to `link`. **Notes are never shown on share links.**
+- **Single-item links** stay possible for snippets and boards.
+- **Rotating a link** issues a new token and kills the old one. Leaving `link` kills the token; returning to `link` issues a new one.
+- The share view returns **display fields only** (no owner id, visibility, tokens or ids of hidden items). Never show the title of an item the viewer can't access — show "Unavailable item".
+- New pages are **private**, also in `link` topics; the Owner publishes each page explicitly.
+- "Save as snippet" creates a **private** snippet.
+- Progress: the Owner's own progress only. Progress for share-link viewers is deferred (see Remaining work).
 
 ## What exists (Phases 1–3, verify against the code)
 - **Shell:** sidebar (collapses below 900 px), routing, mock sign-in, `/settings` with viewing-as toggle and "Reset demo data", toasts, `Ctrl/Cmd+K` quick search.
@@ -58,23 +64,23 @@ Work in plan mode. Do not add features until I approve the fix list.
 - **Notes:** list rail with text and `#tag` filter, Write / Split / Preview editor, toolbar (heading, bold, italic, checklist, code block, image by URL, link whiteboard), interactive checklists, tags, topic/page links, visibility, "Save as snippet" with toast.
 - **Snippets:** list with language + tag filters, CodeMirror 6 mounted directly (lazy-loaded, theme-synced), languages bash/yaml/json/ini/spl/python/powershell/sql/plaintext with plain-text fallback for spl, Markdown description, Copy.
 - **Data:** `LocalStorageStore`, `schemaVersion` + migration, seed (owner "Indrajit", friend "Demo Friend", topics Cribl / Splunk / CrowdStrike NG SIEM / SentinelOne). Session and viewing-as stored under a separate key. Theme is a device preference stored under its own key (`learning_hub_prefs`), not part of the session.
+- *(Historical — the Friend role, viewing-as switch and Demo Friend are removed in PR 5b; see Roles and visibility.)*
 
 ## Data model (intent)
 ```ts
-type Visibility = 'private' | 'friends' | 'link';
-type Role = 'owner' | 'friend';
-interface User { id: string; name: string; email: string; role: Role; }
+type Visibility = 'private' | 'link';          // 'friends' removed; migrates to 'private'
+interface User { id: string; name: string; email: string; } // the Owner only
 interface Base { id: string; ownerId: string; visibility: Visibility;
   shareToken?: string; createdAt: string; updatedAt: string; }
 type TopicIconKey = 'network' | 'radar' | 'shield' | 'lock' | 'terminal' | 'database';
 interface Topic extends Base { name: string; description: string; color: string; icon?: TopicIconKey; order: number; }
 interface Page extends Base { topicId: string; title: string; contentMd: string; order: number; }
-interface Note extends Base { title: string; contentMd: string; tags: string[]; topicId?: string; pageId?: string; }
+interface Note extends Omit<Base, 'visibility' | 'shareToken'> { title: string; contentMd: string; tags: string[]; topicId?: string; pageId?: string; }
 interface Snippet extends Base { title: string; language: string; code: string; description: string; tags: string[]; topicId?: string; }
 interface Whiteboard extends Base { title: string; scene: unknown; topicId?: string; pageId?: string; }
-interface Progress { userId: string; pageId: string; completedAt: string; }
-interface Friend { id: string; name: string; email: string; }
+interface Progress { userId: string; pageId: string; completedAt: string; } // Owner only
 ```
+Pages carry `visibility` but never a `shareToken` (they are shared only through their topic). Notes have no `visibility` or `shareToken`: notes are never shared.
 
 ---
 
@@ -86,24 +92,32 @@ interface Friend { id: string; name: string; email: string; }
 3. Boards list (title, linked topic, updated time) and board screen: top bar (title, linked topic/page, Export PNG, visibility, Share), lazy-loaded full-area canvas, debounced scene autosave, view-only for Friends, theme-aware.
 4. Self-host Excalidraw fonts/assets (`EXCALIDRAW_ASSET_PATH`). Zero CDN requests.
 
-**Phase 5 — Sharing, Search, Settings**
-- Share dialog (Private / Friends / Anyone with link + copy link) on pages, notes, snippets, boards.
-- `/s/:shareToken` public read-only renderer; `/shared` lists.
-- Full-text search (titles, Markdown, tags, snippet code) respecting permissions, grouped by type, keyboard navigable.
-- Settings: friends list, export all data as JSON, export notes/pages as Markdown, import JSON backup (validate before writing).
+**Phase 4 — done** except item 1 (IndexedDB): superseded by Supabase; `LocalStorageStore` stays as the demo/offline backend.
 
-**Phase 6 — Polish**
-- Responsive pass, state audit, accessibility audit in every theme, README update.
+**New order (decided 2026-11-30).** One PR per item, each branched fresh from `main` after the previous PR merges. Details and status: `docs/ARCHITECTURE.md` → "Phase 5+ plan".
 
-**Phase 7 — Supabase + deploy**
-- Supabase Postgres + Auth (email magic link) + Storage (local image uploads).
-- `SupabaseStore` implementing `DataStore`; row-level security policies that mirror `permissions.ts` exactly (including topic → page inheritance and share tokens).
-- Tests: a Friend session and an anonymous session cannot read private rows through the API directly.
-- Keep-alive job for the free tier, weekly backup export, deploy on Vercel Hobby (production from `main`, preview deploys per branch); add security headers including a full CSP (`font-src 'self' https://fonts.gstatic.com` at minimum) in `vercel.json`.
+| PR | Scope |
+|---|---|
+| **5a** | Supabase schema + RLS + triggers + `get_shared` functions, Owner-only access, pgTAP + API tests and a CI job. **App unchanged.** Merging deploys the migrations. |
+| **5b** | Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
+| **5c** | `/s/:token` share page: read-only topic view with page navigation, linked snippets/boards; single snippet/board views. |
+| **6** | Notion-like editor (library comparison first). |
+| **7** | Note images in Supabase Storage (private bucket, compressed on upload); keep-alive workflow; weekly encrypted backup. |
+| **8** | Search + Settings (full-text search, export JSON/Markdown, import JSON backup). |
+| **9** | Polish: responsive pass, state audit, accessibility in every theme, CSP in `vercel.json` (incl. `connect-src https://*.supabase.co`), README. |
+
+**PR 6 — Notion-like editor (recorded, not started)**
+- Markdown stays the stored format. One editor for pages, notes and snippet descriptions.
+- Slash menu: headings, checklist, code block with language, table, callout, image, divider, board/snippet links. Inline Markdown shortcuts. Block drag.
+- First compare **Milkdown**, **TipTap + a Markdown extension** and **BlockNote** on: Markdown round-trip fidelity (GFM tables, task lists, callouts, fenced code with language, internal links), React 19 support, bundle size (lazy chunk) and licence. **No paid add-ons** (no TipTap Pro, no TipTap Cloud / collaboration services).
+
+**Deferred**
+- Progress for share-link viewers (mild feature), e.g. kept in the viewer's own browser storage. Not scheduled.
+- Board images in Storage (Excalidraw image tool stays off until then).
 
 ## Definition of done (every phase)
 - `npm run build` and tests pass; no TypeScript errors.
-- Friend and anonymous views checked: no private items or titles visible, no edit controls.
+- Anonymous share views checked: no private items or titles visible, no edit controls. From PR 5a on, RLS tests prove a non-owner and an anonymous session can't read private rows through the API.
 - Data survives reload.
 - Network tab shows no unexpected requests.
 - README and `docs/ARCHITECTURE.md` updated; summary of files changed and anything left incomplete.

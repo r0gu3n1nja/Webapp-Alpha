@@ -21,3 +21,27 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # Database migrations, RLS and share functions against a local Supabase stack.
+  # No secrets: it uses the local stack's built-in demo keys and never touches
+  # the hosted project. pgTAP runs on an empty database, before the API fixture.
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - name: Start local Supabase (applies all migrations)
+        run: supabase start -x studio,imgproxy,mailpit,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
+      - run: supabase db lint --level warning --fail-on warning
+      - run: supabase test db
+      - name: API check (anon, stranger, owner over HTTP)
+        run: |
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|DB_URL)=')"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f supabase/api-check/fixture.sql
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" node --test supabase/api-check/api-check.mjs

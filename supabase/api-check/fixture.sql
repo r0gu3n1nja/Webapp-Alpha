@@ -1,0 +1,40 @@
+-- Fixture for api-check.mjs. LOCAL STACK ONLY (loaded with psql in CI); never a migration or seed.
+-- Two password users (sign-ups are off, so they are created here), the app_owner row,
+-- and data where every private item carries the marker "PRIVATE-".
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+  confirmation_token, recovery_token, email_change, email_change_token_new, email_change_token_current
+) values
+  ('00000000-0000-0000-0000-000000000000', '11111111-1111-1111-1111-111111111111', 'authenticated', 'authenticated',
+   'owner@test.local', extensions.crypt('local-only-owner-password', extensions.gen_salt('bf')), now(),
+   '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '', ''),
+  ('00000000-0000-0000-0000-000000000000', '22222222-2222-2222-2222-222222222222', 'authenticated', 'authenticated',
+   'stranger@test.local', extensions.crypt('local-only-stranger-password', extensions.gen_salt('bf')), now(),
+   '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '', '');
+
+insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at) values
+  ('11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111',
+   '{"sub":"11111111-1111-1111-1111-111111111111","email":"owner@test.local"}', 'email', now(), now(), now()),
+  ('22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222',
+   '{"sub":"22222222-2222-2222-2222-222222222222","email":"stranger@test.local"}', 'email', now(), now(), now());
+
+insert into public.app_owner (owner_id) values ('11111111-1111-1111-1111-111111111111');
+
+insert into public.topics (id, owner_id, name, color, visibility) values
+  ('a0000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'Shared topic', '#14B8A6', 'link'),
+  ('a0000000-0000-0000-0000-00000000000b', '11111111-1111-1111-1111-111111111111', 'PRIVATE-topic', '#DC2626', 'private');
+insert into public.pages (id, owner_id, topic_id, title, content_md, visibility) values
+  ('b0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-00000000000a', 'Shared page', 'Shared body', 'link'),
+  ('b0000000-0000-0000-0000-0000000000a2', '11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-00000000000a', 'PRIVATE-page', 'PRIVATE-body', 'private');
+insert into public.notes (owner_id, title, content_md, topic_id) values
+  ('11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a');
+insert into public.snippets (owner_id, title, code, topic_id, visibility) values
+  ('11111111-1111-1111-1111-111111111111', 'Shared snippet', 'echo hi', 'a0000000-0000-0000-0000-00000000000a', 'link'),
+  ('11111111-1111-1111-1111-111111111111', 'PRIVATE-snippet', 'PRIVATE-code', 'a0000000-0000-0000-0000-00000000000a', 'private');
+insert into public.whiteboards (owner_id, title, topic_id, page_id, visibility) values
+  ('11111111-1111-1111-1111-111111111111', 'Shared board', 'a0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-0000000000a2', 'link'),
+  ('11111111-1111-1111-1111-111111111111', 'PRIVATE-board', 'a0000000-0000-0000-0000-00000000000a', null, 'private');
+insert into public.progress (user_id, page_id) values
+  ('11111111-1111-1111-1111-111111111111', 'b0000000-0000-0000-0000-0000000000a1');

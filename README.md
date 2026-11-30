@@ -12,6 +12,16 @@ npm test         # runs the Vitest suite once
 npm run build    # builds production bundle to dist/
 ```
 
+Database (Supabase, schema only so far — the app still runs on `LocalStorageStore`): migrations live in `supabase/migrations/` and are applied to the hosted project by the Supabase GitHub integration when a PR merges to `main`. To run the database tests locally (needs Docker and the Supabase CLI):
+
+```bash
+supabase start            # local stack, applies all migrations
+supabase db reset         # empty database (the pgTAP tests use fixed ids)
+supabase test db          # pgTAP: RLS, grants, share tokens, get_shared
+```
+
+`supabase/api-check/` holds an HTTP check against the local stack (see the CI `supabase` job for the exact commands). `supabase/config.toml` is for the local stack only; never push it to the hosted project.
+
 Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file.
 
 `npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
