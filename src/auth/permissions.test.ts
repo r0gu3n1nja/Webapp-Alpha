@@ -6,7 +6,6 @@ import {
   canView,
   canViewByShareToken,
   canViewPage,
-  canViewPageByShareToken,
   getEffectivePageVisibility,
   stricterVisibility,
 } from './permissions';
@@ -30,8 +29,8 @@ function topic(visibility: Visibility): Topic {
   return { ...item(visibility), id: 'topic-1', name: 'T', description: '', color: '', order: 0 };
 }
 
-function page(visibility: Visibility, shareToken?: string): Page {
-  return { ...item(visibility, shareToken), id: 'page-1', topicId: 'topic-1', title: 'P', contentMd: '', order: 0 };
+function page(visibility: Visibility): Page {
+  return { ...item(visibility), id: 'page-1', topicId: 'topic-1', title: 'P', contentMd: '', order: 0 };
 }
 
 describe('stricterVisibility / getEffectivePageVisibility', () => {
@@ -100,12 +99,6 @@ describe('share tokens', () => {
 
   it('does not open a non-link item even with a stale token', () => {
     expect(canViewByShareToken(item('private', 'tok'), 'tok')).toBe(false);
-  });
-
-  it('does not open a link page inside a non-link topic', () => {
-    expect(canViewPageByShareToken(page('link', 'tok'), topic('private'), 'tok')).toBe(false);
-    expect(canViewPageByShareToken(page('link', 'tok'), topic('link'), 'tok')).toBe(true);
-    expect(canViewPageByShareToken(page('link', 'tok'), undefined, 'tok')).toBe(false);
   });
 });
 

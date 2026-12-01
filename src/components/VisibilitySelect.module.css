@@ -25,10 +25,6 @@
   color: var(--color-text-muted);
 }
 
-.friends .icon {
-  color: var(--color-accent);
-}
-
 .link .icon {
   color: var(--color-warning);
 }

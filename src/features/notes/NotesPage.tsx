@@ -6,7 +6,6 @@ import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { NotesSnippetsTabs } from '../../components/NotesSnippetsTabs';
-import { VisibilityBadge } from '../../components/VisibilityBadge';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useNotesWorkspace } from '../../hooks/useNotesData';
@@ -63,7 +62,6 @@ export function NotesPage() {
       const created = await dataStore.createNote(effectiveViewer, {
         title: 'Untitled note',
         contentMd: '',
-        visibility: 'private',
       });
       navigate(`/notes/${created.id}`);
     } catch (err) {
@@ -173,7 +171,6 @@ export function NotesPage() {
                   >
                     <div className={styles.itemTop}>
                       <span className={styles.itemTitle}>{note.title}</span>
-                      <VisibilityBadge visibility={note.visibility} compact />
                     </div>
 
                     <div className={styles.itemMeta}>

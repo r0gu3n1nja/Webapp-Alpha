@@ -1,4 +1,4 @@
-import { Link2, Lock, Users } from 'lucide-react';
+import { Link2, Lock } from 'lucide-react';
 import type { Visibility } from '../types/models';
 import styles from './VisibilitySelect.module.css';
 
@@ -21,7 +21,6 @@ export function VisibilitySelect({
     <div className={`${styles.wrapper} ${styles[value]}`}>
       <span className={styles.icon} aria-hidden="true">
         {value === 'private' && <Lock size={13} />}
-        {value === 'friends' && <Users size={13} />}
         {value === 'link' && <Link2 size={13} />}
       </span>
       <select
@@ -33,7 +32,6 @@ export function VisibilitySelect({
         onChange={(event) => onChange(event.target.value as Visibility)}
       >
         <option value="private">Private</option>
-        <option value="friends">Friends</option>
         <option value="link">Anyone with link</option>
       </select>
     </div>

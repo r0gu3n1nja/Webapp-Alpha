@@ -166,7 +166,6 @@ export function NewTopicModal({ open, onClose, onCreated }: NewTopicModalProps) 
             onChange={(event) => setVisibility(event.target.value as Visibility)}
           >
             <option value="private">Private (only you)</option>
-            <option value="friends">Friends (signed-in friends, read-only)</option>
             <option value="link">Anyone with link</option>
           </select>
         </div>

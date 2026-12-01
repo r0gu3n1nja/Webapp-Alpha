@@ -4,18 +4,16 @@ import {
   canView,
   canViewByShareToken,
   canViewPage,
-  canViewPageByShareToken,
   isOwner,
 } from '../auth/permissions';
 import type {
   Base,
-  Friend,
   Note,
   Page,
   Progress,
   SearchResult,
   SessionState,
-  SharedResource,
+  SharedKind,
   Snippet,
   ThemeMode,
   Topic,
@@ -95,7 +93,6 @@ export interface CreateNoteInput {
   tags?: string[];
   topicId?: string;
   pageId?: string;
-  visibility?: Visibility;
 }
 
 export interface CreateSnippetInput {
@@ -117,7 +114,6 @@ export interface CreateWhiteboardInput {
 
 export interface DataStore {
   getUsers(): Promise<User[]>;
-  getFriends(viewer: Viewer): Promise<Friend[]>;
   getSession(): Promise<SessionState | null>;
   saveSession(session: SessionState): Promise<void>;
   getTheme(): Promise<ThemeMode>;
@@ -173,7 +169,7 @@ export interface DataStore {
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
   getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]>;
 
-  getByShareToken(shareToken: string): Promise<SharedResource | null>;
+  getByShareToken(shareToken: string): Promise<SharedKind | null>;
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
   resetDemoData(viewer: Viewer): Promise<void>;
   /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
@@ -192,7 +188,7 @@ function assertOwner(viewer: Viewer): User {
  * Store-side twin of the UI's edit gating: missing items fall through to the
  * mutation's own "not found" error.
  */
-function assertCanEdit(viewer: Viewer, item: Base | undefined): User {
+function assertCanEdit(viewer: Viewer, item: Pick<Base, 'ownerId'> | undefined): User {
   const owner = assertOwner(viewer);
   if (item && !canEdit(owner, item)) {
     throw new Error('Only the workspace owner can make changes.');
@@ -209,7 +205,7 @@ function findPage(topicId: string, pageId: string): Page | undefined {
 }
 
 /** Share tokens are owner-only: anyone else gets the record without one. */
-function forViewer<T extends Base>(viewer: Viewer, item: T): T {
+function forViewer<T extends Pick<Base, 'ownerId' | 'shareToken'>>(viewer: Viewer, item: T): T {
   return item.shareToken && !canEdit(viewer, item) ? { ...item, shareToken: undefined } : item;
 }
 
@@ -233,10 +229,6 @@ export class LocalStorageStore implements DataStore {
 
   async getUsers(): Promise<User[]> {
     return [...readEnvelope().users];
-  }
-
-  async getFriends(viewer: Viewer): Promise<Friend[]> {
-    return viewer && isOwner(viewer) ? [...readEnvelope().friends] : [];
   }
 
   async getSession(): Promise<SessionState | null> {
@@ -339,14 +331,11 @@ export class LocalStorageStore implements DataStore {
     const topicPages = envelope.pages.filter((page) => page.topicId === input.topicId);
     const nextOrder = topicPages.reduce((max, item) => Math.max(max, item.order), -1) + 1;
     const now = new Date().toISOString();
-    const visibility = input.visibility ?? topic.visibility;
-
     const page: Page = {
       id: crypto.randomUUID(),
       ownerId: owner.id,
       topicId: input.topicId,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
+      visibility: input.visibility ?? 'private', // also in link topics: the Owner publishes each page
       title: input.title.trim() || 'Untitled page',
       contentMd: input.contentMd ?? '',
       order: nextOrder,
@@ -433,12 +422,9 @@ export class LocalStorageStore implements DataStore {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
     const now = new Date().toISOString();
-    const visibility = input.visibility ?? 'private';
     const note: Note = {
       id: crypto.randomUUID(),
       ownerId: owner.id,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
       title: input.title.trim() || 'Untitled note',
       contentMd: input.contentMd ?? '',
       tags: input.tags ? normalizeTags(input.tags) : [],
@@ -603,37 +589,19 @@ export class LocalStorageStore implements DataStore {
     }));
   }
 
-  async getByShareToken(shareToken: string): Promise<SharedResource | null> {
+  async getByShareToken(shareToken: string): Promise<SharedKind | null> {
     if (!shareToken.trim()) {
       return null;
     }
     const envelope = readEnvelope();
-    const topicById = new Map(envelope.topics.map((item) => [item.id, item]));
-
-    const topic = envelope.topics.find((item) => canViewByShareToken(item, shareToken));
-    if (topic) {
-      return { kind: 'topic', item: forViewer(null, topic) };
+    if (envelope.topics.some((item) => canViewByShareToken(item, shareToken))) {
+      return 'topic';
     }
-    const page = envelope.pages.find((item) =>
-      canViewPageByShareToken(item, topicById.get(item.topicId), shareToken),
-    );
-    if (page) {
-      const parentTopic = topicById.get(page.topicId);
-      if (parentTopic) {
-        return { kind: 'page', item: forViewer(null, page), topic: forViewer(null, parentTopic) };
-      }
+    if (envelope.snippets.some((item) => canViewByShareToken(item, shareToken))) {
+      return 'snippet';
     }
-    const note = envelope.notes.find((item) => canViewByShareToken(item, shareToken));
-    if (note) {
-      return { kind: 'note', item: forViewer(null, note) };
-    }
-    const snippet = envelope.snippets.find((item) => canViewByShareToken(item, shareToken));
-    if (snippet) {
-      return { kind: 'snippet', item: forViewer(null, snippet) };
-    }
-    const whiteboard = envelope.whiteboards.find((item) => canViewByShareToken(item, shareToken));
-    if (whiteboard) {
-      return { kind: 'whiteboard', item: forViewer(null, whiteboard) };
+    if (envelope.whiteboards.some((item) => canViewByShareToken(item, shareToken))) {
+      return 'whiteboard';
     }
     return null;
   }

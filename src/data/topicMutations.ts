@@ -61,28 +61,8 @@ export function applyUpdateTopic(
     nextEnvelope: {
       ...envelope,
       topics: envelope.topics.map((item) => (item.id === topicId ? updated : item)),
-      pages: envelope.pages.map((page) =>
-        page.topicId === topicId
-          ? withTopicShareState(page, existing.visibility, nextVisibility)
-          : page,
-      ),
     },
   };
-}
-
-/**
- * Page links only work while the topic is 'link'. Revoking them when the topic leaves 'link',
- * and re-issuing on entry (which also covers tokens left over from before this rule existed),
- * means an old page URL never comes back to life.
- */
-function withTopicShareState(page: Page, before: Visibility, after: Visibility): Page {
-  if (after !== 'link') {
-    return page.shareToken ? { ...page, shareToken: undefined } : page;
-  }
-  if (before !== 'link' && page.visibility === 'link') {
-    return { ...page, shareToken: crypto.randomUUID() };
-  }
-  return page;
 }
 
 export function applyDeleteTopic(envelope: DataEnvelope, topicId: string): DataEnvelope {
@@ -129,18 +109,11 @@ export function applyUpdatePage(
     throw new Error('Page not found.');
   }
 
-  const nextVisibility = patch.visibility ?? existing.visibility;
-  const shareToken =
-    nextVisibility === 'link'
-      ? existing.shareToken ?? crypto.randomUUID()
-      : undefined;
-
   const updated: Page = {
     ...existing,
     title: patch.title !== undefined ? patch.title.trim() || 'Untitled page' : existing.title,
     contentMd: patch.contentMd !== undefined ? patch.contentMd : existing.contentMd,
-    visibility: nextVisibility,
-    shareToken,
+    visibility: patch.visibility ?? existing.visibility,
     updatedAt: new Date().toISOString(),
   };
 
@@ -222,8 +195,7 @@ export function applyImportMarkdown(
     id: crypto.randomUUID(),
     ownerId: owner.id,
     topicId,
-    visibility: topic.visibility,
-    shareToken: topic.visibility === 'link' ? crypto.randomUUID() : undefined,
+    visibility: 'private', // the Owner publishes each page explicitly
     title: entry.title.trim() || `Imported page ${index + 1}`,
     contentMd: entry.contentMd,
     order: startOrder + index,

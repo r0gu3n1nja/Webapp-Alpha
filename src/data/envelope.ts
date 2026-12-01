@@ -1,4 +1,4 @@
-import type { DataEnvelope, SessionState, ThemeMode } from '../types/models';
+import type { DataEnvelope, SessionState, ThemeMode, Visibility } from '../types/models';
 import { CURRENT_SCHEMA_VERSION, createSeedData } from './seed';
 
 export const DATA_STORAGE_KEY = 'learning_hub_data';
@@ -15,8 +15,22 @@ const VALID_THEMES: ReadonlySet<string> = new Set<ThemeMode>([
   'blueprint',
 ]);
 
+type Stored = Record<string, unknown>;
+
+function list(value: unknown): Stored[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** v1 → v2 (link-only): 'friends' becomes 'private', and a token survives only on a 'link' item. */
+function linkOnly<T>(item: Stored): T {
+  const visibility: Visibility = item.visibility === 'link' ? 'link' : 'private';
+  const { shareToken, ...rest } = item;
+  return { ...rest, visibility, ...(visibility === 'link' && shareToken ? { shareToken } : {}) } as T;
+}
+
 /**
  * Migrates older persisted envelopes forward to CURRENT_SCHEMA_VERSION.
+ * v2 drops friend accounts, page share tokens and note visibility/tokens.
  */
 export function migrateEnvelope(raw: unknown): DataEnvelope {
   if (typeof raw !== 'object' || raw === null) {
@@ -30,16 +44,25 @@ export function migrateEnvelope(raw: unknown): DataEnvelope {
     throw new Error(`Unsupported Learning Hub schema version (${version}).`);
   }
 
+  const stored = raw as Stored;
+  const users = list(stored.users).filter((user) => user.role === 'owner');
+  const ownerIds = new Set(users.map((user) => user.id));
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    users: Array.isArray(record.users) ? record.users : [],
-    friends: Array.isArray(record.friends) ? record.friends : [],
-    topics: Array.isArray(record.topics) ? record.topics : [],
-    pages: Array.isArray(record.pages) ? record.pages : [],
-    notes: Array.isArray(record.notes) ? record.notes : [],
-    snippets: Array.isArray(record.snippets) ? record.snippets : [],
-    whiteboards: Array.isArray(record.whiteboards) ? record.whiteboards : [],
-    progress: Array.isArray(record.progress) ? record.progress : [],
+    users: users as unknown as DataEnvelope['users'],
+    topics: list(stored.topics).map((item) => linkOnly(item)),
+    pages: list(stored.pages).map((item) => {
+      const { shareToken: _token, ...page } = linkOnly<Stored>(item);
+      return page as unknown as DataEnvelope['pages'][number];
+    }),
+    notes: list(stored.notes).map((item) => {
+      const { visibility: _visibility, shareToken: _token, ...note } = item;
+      return note as unknown as DataEnvelope['notes'][number];
+    }),
+    snippets: list(stored.snippets).map((item) => linkOnly(item)),
+    whiteboards: list(stored.whiteboards).map((item) => linkOnly(item)),
+    // Friends' own progress goes with their accounts.
+    progress: list(stored.progress).filter((entry) => ownerIds.has(entry.userId)) as unknown as DataEnvelope['progress'],
   };
 }
 

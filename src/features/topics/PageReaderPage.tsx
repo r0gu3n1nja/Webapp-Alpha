@@ -143,13 +143,14 @@ export function PageReaderPage() {
   };
 
   const handleShareClick = async () => {
-    if (effectiveVis === 'link' && page.shareToken) {
-      const shareUrl = `${window.location.origin}/s/${page.shareToken}`;
+    // Pages are shared only through their topic's link.
+    if (effectiveVis === 'link' && topic.shareToken) {
+      const shareUrl = `${window.location.origin}/s/${topic.shareToken}`;
       try {
         await navigator.clipboard.writeText(shareUrl);
-        showToast('Share link copied to clipboard.', 'success');
+        showToast('Topic share link copied to clipboard.', 'success');
       } catch {
-        showToast(`Share path: /s/${page.shareToken}`, 'info');
+        showToast(`Share path: /s/${topic.shareToken}`, 'info');
       }
       return;
     }

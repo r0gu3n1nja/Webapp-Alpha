@@ -8,7 +8,6 @@ import { Modal } from '../../components/Modal';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
-import { useFriends } from '../../hooks/useFriends';
 import { THEME_OPTIONS } from '../../types/models';
 import type { Role, ThemeMode } from '../../types/models';
 import styles from './SettingsPage.module.css';
@@ -17,7 +16,6 @@ export function SettingsPage() {
   const { currentUser, effectiveViewer, viewingAsRole, setViewingAsRole, refreshUsers } = useAuth();
   const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
-  const { data: friends, loading: friendsLoading, error: friendsError } = useFriends();
 
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -156,41 +154,6 @@ export function SettingsPage() {
           </p>
         )}
       </section>
-
-      {viewerIsOwner ? (
-        <section className={styles.card} aria-labelledby="friends-heading">
-          <div className={styles.cardHeader}>
-            <h2 id="friends-heading" className={styles.cardTitle}>
-              Friends
-            </h2>
-            <p className={styles.cardDescription}>
-              Friends can sign in and read items marked as Friends or Anyone with link. Adding and removing friends arrives in Phase 5.
-            </p>
-          </div>
-  
-          {friendsLoading ? (
-            <p className={styles.note}>Loading friends…</p>
-          ) : friendsError ? (
-            <p className={styles.error} role="alert">
-              {friendsError}
-            </p>
-          ) : friends.length === 0 ? (
-            <p className={styles.note}>No friends configured.</p>
-          ) : (
-            <ul className={styles.list}>
-              {friends.map((friend) => (
-                <li key={friend.id} className={styles.listRow}>
-                  <div className={styles.friendInfo}>
-                    <span className={styles.friendName}>{friend.name}</span>
-                    <span className={styles.friendEmail}>{friend.email}</span>
-                  </div>
-                  <span className={styles.roleTag}>Read-only</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
 
       <section className={styles.card} aria-labelledby="data-heading">
         <div className={styles.cardHeader}>

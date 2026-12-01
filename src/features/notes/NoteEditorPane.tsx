@@ -9,7 +9,6 @@ import {
   Italic,
   PenLine,
   PenTool,
-  Share2,
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,12 +18,10 @@ import { Button } from '../../components/Button';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { Modal } from '../../components/Modal';
 import { TagEditor } from '../../components/TagEditor';
-import { VisibilityBadge } from '../../components/VisibilityBadge';
-import { VisibilitySelect } from '../../components/VisibilitySelect';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
-import type { Note, Page, Topic, Visibility, Whiteboard } from '../../types/models';
+import type { Note, Page, Topic, Whiteboard } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { toggleTaskAtLine } from '../../utils/markdownChecklist';
@@ -270,37 +267,6 @@ export function NoteEditorPane({
     [editable, effectiveViewer, navigate, note.tags, note.topicId, showToast, title],
   );
 
-  const handleVisibilityChange = async (nextVisibility: Visibility) => {
-    try {
-      await dataStore.updateNote(effectiveViewer, note.id, { visibility: nextVisibility });
-      showToast(
-        nextVisibility === 'link'
-          ? 'Visibility set to Anyone with link.'
-          : 'Visibility updated.',
-        'success',
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update visibility.', 'error');
-    }
-  };
-
-  const handleShareClick = async () => {
-    if (note.visibility === 'link' && note.shareToken) {
-      const shareUrl = `${window.location.origin}/s/${note.shareToken}`;
-      try {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('Share link copied to clipboard.', 'success');
-      } catch {
-        showToast(`Share URL: /s/${note.shareToken}`, 'info');
-      }
-      return;
-    }
-    showToast(
-      'Set visibility to "Anyone with link" to copy a share link. Full Share dialog arrives in Phase 5.',
-      'info',
-    );
-  };
-
   const handleTagsChange = async (nextTags: string[]) => {
     try {
       await dataStore.updateNote(effectiveViewer, note.id, { tags: nextTags });
@@ -358,7 +324,6 @@ export function NoteEditorPane({
         <header className={styles.readHeader}>
           <div className={styles.readTitleRow}>
             <h1 className={styles.readTitle}>{note.title}</h1>
-            <VisibilityBadge visibility={note.visibility} />
           </div>
 
           <div className={styles.readMetaRow}>
@@ -441,17 +406,6 @@ export function NoteEditorPane({
               {status === 'error' && 'Save failed'}
             </span>
 
-            <VisibilitySelect
-              id={`note-visibility-${note.id}`}
-              value={note.visibility}
-              onChange={(next) => void handleVisibilityChange(next)}
-              ariaLabel="Note visibility"
-            />
-
-            <Button size="sm" variant="secondary" onClick={() => void handleShareClick()}>
-              <Share2 size={14} aria-hidden="true" />
-              <span>Share</span>
-            </Button>
 
             <Button
               size="sm"

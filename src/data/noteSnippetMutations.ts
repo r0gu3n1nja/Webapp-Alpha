@@ -8,7 +8,6 @@ export interface UpdateNotePatch {
   tags?: string[];
   topicId?: string | null;
   pageId?: string | null;
-  visibility?: Visibility;
 }
 
 export interface UpdateSnippetPatch {
@@ -30,12 +29,6 @@ export function applyUpdateNote(
   if (!existing) {
     throw new Error('Note not found.');
   }
-
-  const nextVisibility = patch.visibility ?? existing.visibility;
-  const shareToken =
-    nextVisibility === 'link'
-      ? existing.shareToken ?? crypto.randomUUID()
-      : undefined;
 
   const nextTopicId =
     patch.topicId === null
@@ -72,8 +65,6 @@ export function applyUpdateNote(
     tags: patch.tags !== undefined ? normalizeTags(patch.tags) : existing.tags,
     topicId: nextTopicId,
     pageId: nextPageId,
-    visibility: nextVisibility,
-    shareToken,
     updatedAt: new Date().toISOString(),
   };
 

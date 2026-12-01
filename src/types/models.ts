@@ -1,4 +1,4 @@
-export type Visibility = 'private' | 'friends' | 'link';
+export type Visibility = 'private' | 'link';
 export type Role = 'owner' | 'friend';
 export type ThemeMode = 'cyber-lab' | 'terminal' | 'blueprint';
 
@@ -34,14 +34,16 @@ export interface Topic extends Base {
   order: number;
 }
 
-export interface Page extends Base {
+/** Pages are shared only through their topic's link, so they have no token of their own. */
+export interface Page extends Omit<Base, 'shareToken'> {
   topicId: string;
   title: string;
   contentMd: string;
   order: number;
 }
 
-export interface Note extends Base {
+/** Notes are never shared: no visibility, no share token. */
+export interface Note extends Omit<Base, 'visibility' | 'shareToken'> {
   title: string;
   contentMd: string;
   tags: string[];
@@ -71,12 +73,6 @@ export interface Progress {
   completedAt: string;
 }
 
-export interface Friend {
-  id: string;
-  name: string;
-  email: string;
-}
-
 /**
  * Effective viewer passed to permissions and DataStore queries.
  * null represents an anonymous viewer (e.g. /s/:shareToken).
@@ -91,7 +87,6 @@ export interface SessionState {
 export interface DataEnvelope {
   schemaVersion: number;
   users: User[];
-  friends: Friend[];
   topics: Topic[];
   pages: Page[];
   notes: Note[];
@@ -108,12 +103,8 @@ export interface TopicProgressSummary {
   currentPageNumber: number;
 }
 
-export type SharedResource =
-  | { kind: 'topic'; item: Topic }
-  | { kind: 'page'; item: Page; topic: Topic }
-  | { kind: 'note'; item: Note }
-  | { kind: 'snippet'; item: Snippet }
-  | { kind: 'whiteboard'; item: Whiteboard };
+/** What a share token opens. shortcut: kind only while /s/ is a placeholder; 5c returns the get_shared bundle. */
+export type SharedKind = 'topic' | 'snippet' | 'whiteboard';
 
 export type SearchResultType = 'topic' | 'page' | 'note' | 'snippet' | 'whiteboard';
 
@@ -123,7 +114,7 @@ export interface SearchResult {
   title: string;
   subtitle?: string;
   href: string;
-  visibility: Visibility;
+  visibility?: Visibility; // notes have none
   updatedAt: string;
 }
 

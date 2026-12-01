@@ -190,7 +190,7 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
                               <span className={styles.resultSubtitle}>{item.subtitle}</span>
                             ) : null}
                           </div>
-                          <VisibilityBadge visibility={item.visibility} />
+                          {item.visibility ? <VisibilityBadge visibility={item.visibility} /> : null}
                         </button>
                       </li>
                     );
