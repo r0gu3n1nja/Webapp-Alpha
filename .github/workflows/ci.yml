@@ -21,6 +21,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # Leak check in local mode (no VITE_DATA_BACKEND): anonymous, signed-out and Owner views.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run leak-check
 
   # Database migrations, RLS and share functions against a local Supabase stack.
   # No secrets: it uses the local stack's built-in demo keys and never touches
