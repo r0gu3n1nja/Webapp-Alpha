@@ -7,6 +7,40 @@ import type {
   Visibility,
 } from '../types/models';
 
+import type { CreatePageInput, CreateTopicInput } from './store';
+
+export function newTopic(owner: User, input: CreateTopicInput, order: number): Topic {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    ownerId: owner.id,
+    visibility: input.visibility,
+    shareToken: input.visibility === 'link' ? crypto.randomUUID() : undefined,
+    name: input.name.trim(),
+    description: input.description.trim(),
+    color: input.color,
+    icon: input.icon ?? 'shield',
+    order,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function newPage(owner: User, input: CreatePageInput, order: number): Page {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    ownerId: owner.id,
+    topicId: input.topicId,
+    visibility: input.visibility ?? 'private', // also in link topics: the Owner publishes each page
+    title: input.title.trim() || 'Untitled page',
+    contentMd: input.contentMd ?? '',
+    order,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export interface UpdateTopicPatch {
   name?: string;
   description?: string;

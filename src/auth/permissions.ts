@@ -23,6 +23,9 @@ export function getEffectivePageVisibility(page: Page, topic: Topic | undefined)
   return stricterVisibility(topic.visibility, page.visibility);
 }
 
+/** Signed in, but not the account in app_owner (possible on Supabase before sign-ups are off). */
+export class NotOwnerError extends Error {}
+
 export function isOwner(viewer: Viewer): boolean {
   return viewer !== null; // the Owner is the only account; a non-owner never becomes a viewer
 }

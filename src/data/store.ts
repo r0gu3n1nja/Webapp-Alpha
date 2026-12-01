@@ -38,6 +38,8 @@ import { createSeedData } from './seed';
 import {
   applyDeleteNote,
   applyDeleteSnippet,
+  newNote,
+  newSnippet,
   applyUpdateNote,
   applyUpdateSnippet,
 } from './noteSnippetMutations';
@@ -50,21 +52,20 @@ import {
   applyTogglePageProgress,
   applyUpdatePage,
   applyUpdateTopic,
+  newPage,
+  newTopic,
 } from './topicMutations';
 import type {
   ImportMarkdownInput,
   UpdatePagePatch,
   UpdateTopicPatch,
 } from './topicMutations';
-import { applyDeleteWhiteboard, applyUpdateWhiteboard } from './whiteboardMutations';
+import { SupabaseStore } from './supabaseStore';
+import { applyDeleteWhiteboard, applyUpdateWhiteboard, newWhiteboard } from './whiteboardMutations';
 import type { UpdateWhiteboardPatch } from './whiteboardMutations';
-import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
-import { normalizeTags } from '../utils/tags';
 
+export { NotOwnerError } from '../auth/permissions';
 export { StoredDataError };
-
-/** Signed in, but not the account in app_owner (possible on Supabase before sign-ups are off). */
-export class NotOwnerError extends Error {}
 export type {
   ImportMarkdownInput,
   UpdateNotePatch,
@@ -281,23 +282,8 @@ export class LocalStorageStore implements DataStore {
   async createTopic(viewer: Viewer, input: CreateTopicInput): Promise<Topic> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
     const nextOrder = envelope.topics.reduce((max, item) => Math.max(max, item.order), -1) + 1;
-
-    const topic: Topic = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility: input.visibility,
-      shareToken: input.visibility === 'link' ? crypto.randomUUID() : undefined,
-      name: input.name.trim(),
-      description: input.description.trim(),
-      color: input.color,
-      icon: input.icon ?? 'shield',
-      order: nextOrder,
-      createdAt: now,
-      updatedAt: now,
-    };
-
+    const topic = newTopic(owner, input, nextOrder);
     writeEnvelope({ ...envelope, topics: [...envelope.topics, topic] });
     this.notify();
     return topic;
@@ -349,18 +335,7 @@ export class LocalStorageStore implements DataStore {
     }
     const topicPages = envelope.pages.filter((page) => page.topicId === input.topicId);
     const nextOrder = topicPages.reduce((max, item) => Math.max(max, item.order), -1) + 1;
-    const now = new Date().toISOString();
-    const page: Page = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      topicId: input.topicId,
-      visibility: input.visibility ?? 'private', // also in link topics: the Owner publishes each page
-      title: input.title.trim() || 'Untitled page',
-      contentMd: input.contentMd ?? '',
-      order: nextOrder,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const page = newPage(owner, input, nextOrder);
 
     writeEnvelope({ ...envelope, pages: [...envelope.pages, page] });
     this.notify();
@@ -440,18 +415,7 @@ export class LocalStorageStore implements DataStore {
   async createNote(viewer: Viewer, input: CreateNoteInput): Promise<Note> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
-    const note: Note = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      title: input.title.trim() || 'Untitled note',
-      contentMd: input.contentMd ?? '',
-      tags: input.tags ? normalizeTags(input.tags) : [],
-      topicId: input.topicId,
-      pageId: input.pageId,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const note = newNote(owner, input);
     writeEnvelope({ ...envelope, notes: [...envelope.notes, note] });
     this.notify();
     return note;
@@ -485,22 +449,7 @@ export class LocalStorageStore implements DataStore {
   async createSnippet(viewer: Viewer, input: CreateSnippetInput): Promise<Snippet> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
-    const visibility = input.visibility ?? 'private';
-    const snippet: Snippet = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
-      title: input.title.trim() || 'Untitled snippet',
-      language: normalizeSnippetLanguage(input.language ?? 'plaintext'),
-      code: input.code ?? '',
-      description: input.description ?? '',
-      tags: input.tags ? normalizeTags(input.tags) : [],
-      topicId: input.topicId,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const snippet = newSnippet(owner, input);
     writeEnvelope({ ...envelope, snippets: [...envelope.snippets, snippet] });
     this.notify();
     return snippet;
@@ -538,20 +487,7 @@ export class LocalStorageStore implements DataStore {
   async createWhiteboard(viewer: Viewer, input: CreateWhiteboardInput): Promise<Whiteboard> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
-    const visibility = input.visibility ?? 'private';
-    const board: Whiteboard = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
-      title: input.title.trim() || 'Untitled whiteboard',
-      scene: { elements: [] }, // no background: the canvas follows the app theme
-      topicId: input.topicId,
-      pageId: input.pageId,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const board = newWhiteboard(owner, input);
     writeEnvelope({ ...envelope, whiteboards: [...envelope.whiteboards, board] });
     this.notify();
     return board;
@@ -650,4 +586,8 @@ export class LocalStorageStore implements DataStore {
   }
 }
 
-export const dataStore: DataStore = new LocalStorageStore();
+const backendFlag = import.meta.env.VITE_DATA_BACKEND;
+
+/** Unset or 'local' = this browser. Anything else goes to SupabaseStore, which fails closed on a bad value or missing keys. */
+export const dataStore: DataStore =
+  backendFlag === undefined || backendFlag === 'local' ? new LocalStorageStore() : new SupabaseStore(backendFlag);

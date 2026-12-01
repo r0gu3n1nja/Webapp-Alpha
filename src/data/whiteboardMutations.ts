@@ -1,4 +1,22 @@
-import type { DataEnvelope, Visibility, Whiteboard } from '../types/models';
+import type { DataEnvelope, User, Visibility, Whiteboard } from '../types/models';
+import type { CreateWhiteboardInput } from './store';
+
+export function newWhiteboard(owner: User, input: CreateWhiteboardInput): Whiteboard {
+  const now = new Date().toISOString();
+  const visibility = input.visibility ?? 'private';
+  return {
+    id: crypto.randomUUID(),
+    ownerId: owner.id,
+    visibility,
+    shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
+    title: input.title.trim() || 'Untitled whiteboard',
+    scene: { elements: [] }, // no background: the canvas follows the app theme
+    topicId: input.topicId,
+    pageId: input.pageId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
 
 export interface UpdateWhiteboardPatch {
   title?: string;
