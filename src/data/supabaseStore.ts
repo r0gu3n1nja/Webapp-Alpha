@@ -260,6 +260,10 @@ function envelopeWith(parts: Partial<DataEnvelope>): DataEnvelope {
 
 const NOT_AVAILABLE = 'Not available with the Supabase backend.';
 
+// A malformed id (e.g. typed into a URL) is "not found", not a database error.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: string | undefined): value is string => !!value && UUID.test(value);
+
 /**
  * DataStore on the Supabase project. RLS is the real gate (Owner only); the same
  * permissions.ts checks run here too. supabase-js loads only when this store is used.
@@ -357,12 +361,18 @@ export class SupabaseStore implements DataStore {
   // --- Row helpers
 
   private async topicRow(id: string): Promise<Topic | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
     const db = await this.db();
     const row = check<TopicRow | null>(await db.from('topics').select('*').eq('id', id).maybeSingle());
     return row ? fromRow.topic(row) : undefined;
   }
 
   private async pageRow(topicId: string, pageId: string): Promise<Page | undefined> {
+    if (!isUuid(topicId) || !isUuid(pageId)) {
+      return undefined;
+    }
     const db = await this.db();
     const row = check<PageRow | null>(
       await db.from('pages').select('*').eq('id', pageId).eq('topic_id', topicId).maybeSingle(),
@@ -372,7 +382,7 @@ export class SupabaseStore implements DataStore {
 
   /** The page a note/board links to, so the shared mutation can drop it when the topic changes. */
   private async linkedPages(pageId: string | undefined): Promise<Page[]> {
-    if (!pageId) {
+    if (!isUuid(pageId)) {
       return [];
     }
     const db = await this.db();
@@ -454,7 +464,7 @@ export class SupabaseStore implements DataStore {
   // --- Pages
 
   async getPagesByTopic(viewer: Viewer, topicId: string): Promise<Page[]> {
-    if (!viewer) {
+    if (!viewer || !isUuid(topicId)) {
       return [];
     }
     const db = await this.db();
@@ -561,7 +571,7 @@ export class SupabaseStore implements DataStore {
   }
 
   async getNotesByPage(viewer: Viewer, pageId: string): Promise<Note[]> {
-    if (!viewer) {
+    if (!viewer || !isUuid(pageId)) {
       return [];
     }
     const db = await this.db();
@@ -572,6 +582,9 @@ export class SupabaseStore implements DataStore {
   }
 
   private async noteRow(id: string): Promise<Note | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
     const db = await this.db();
     const row = check<NoteRow | null>(await db.from('notes').select('*').eq('id', id).maybeSingle());
     return row ? fromRow.note(row) : undefined;
@@ -625,6 +638,9 @@ export class SupabaseStore implements DataStore {
   }
 
   private async snippetRow(id: string): Promise<Snippet | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
     const db = await this.db();
     const row = check<SnippetRow | null>(await db.from('snippets').select('*').eq('id', id).maybeSingle());
     return row ? fromRow.snippet(row) : undefined;
@@ -678,6 +694,9 @@ export class SupabaseStore implements DataStore {
   }
 
   private async boardRow(id: string): Promise<Whiteboard | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
     const db = await this.db();
     const row = check<BoardRow | null>(await db.from('whiteboards').select('*').eq('id', id).maybeSingle());
     return row ? fromRow.board(row) : undefined;

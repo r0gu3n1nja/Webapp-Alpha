@@ -33,6 +33,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
       - uses: supabase/setup-cli@v1
         with:
           version: 2.122.1
@@ -45,3 +47,7 @@ jobs:
           eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|DB_URL)=')"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f supabase/api-check/fixture.sql
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" node --test supabase/api-check/api-check.mjs
+      - name: SupabaseStore contract tests (Owner, stranger, anon through supabase-js)
+        run: |
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY)=')"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" npx vitest run src/data/supabaseStore.test.ts
