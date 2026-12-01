@@ -45,7 +45,7 @@ Work in plan mode. Do not add features until I approve the fix list.
 - If a feature would need a paid tier, **stop and ask me** before building it.
 
 ## Roles and visibility (decided 2026-11-30, replaces the Friend model)
-- **Owner (only account):** full edit. Signs in by Supabase email magic link. After the Owner's first sign-in, new sign-ups are turned off in Supabase. The Owner is identified by the `app_owner` row (their auth user id), never by an editable role column. Until `SupabaseStore` ships (PR 5b), the local demo keeps its mock Owner sign-in.
+- **Owner (only account):** full edit. Signs in by Supabase email magic link. **Sign-ups are never open** (order decided 2026-12-01, replaces "sign in, then turn sign-ups off"): turn "Allow new users to sign up" off, create the Owner user in the dashboard (Authentication → Users → Add user), insert the `app_owner` row, then set `VITE_DATA_BACKEND=supabase` on Production and sign in. The app requests links with `shouldCreateUser: false`. The Owner is identified by the `app_owner` row (their auth user id), never by an editable role column; any other signed-in account sees "No access". The local demo (`VITE_DATA_BACKEND` unset) keeps its mock Owner sign-in.
 - **No friend accounts.** Removed: Friend role, friends list, profiles, "Viewing as Owner / Friend" switch, `/shared` ("Shared by me / with me").
 - **Anonymous viewer:** anyone holding a share link (`/s/:shareToken`). Read-only, no account.
 - **Visibility:** `private` | `link`. Existing `friends` items migrate to `private` (local data and the Supabase import).
@@ -99,7 +99,7 @@ Pages carry `visibility` but never a `shareToken` (they are shared only through 
 | PR | Scope |
 |---|---|
 | **5a** | Supabase schema + RLS + triggers + `get_shared` functions, Owner-only access, pgTAP + API tests and a CI job. **App unchanged.** Merging deploys the migrations. |
-| **5b** | Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
+| **5b** | *(built, PR open)* Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
 | **5c** | `/s/:token` share page: read-only topic view with page navigation, linked snippets/boards; single snippet/board views. |
 | **6** | Notion-like editor (library comparison first). |
 | **7** | Note images in Supabase Storage (private bucket, compressed on upload); keep-alive workflow; weekly encrypted backup. |

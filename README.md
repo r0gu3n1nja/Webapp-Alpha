@@ -1,6 +1,6 @@
 # Learning Hub
 
-A personal, client-side study workspace for organizing technical learning into **Topics → Pages**, taking **Notes**, storing **Code/Config Snippets**, and sketching **Whiteboards**, with read-only sharing for signed-in friends and anonymous link viewers.
+A personal, client-side study workspace for organizing technical learning into **Topics → Pages**, taking **Notes**, storing **Code/Config Snippets**, and sketching **Whiteboards**. Only the Owner signs in; anyone with a share link gets a read-only view (link-only sharing, no friend accounts).
 
 ## Setup
 
@@ -10,9 +10,19 @@ npm run dev      # starts local Vite dev server on port 3000
 npm run lint     # runs strict TypeScript type-checking (tsc --noEmit)
 npm test         # runs the Vitest suite once
 npm run build    # builds production bundle to dist/
+npm run leak-check  # after build: Playwright check of share/sign-in/Owner views and network (local mode)
 ```
 
-Database (Supabase, schema only so far — the app still runs on `LocalStorageStore`): migrations live in `supabase/migrations/` and are applied to the hosted project by the Supabase GitHub integration when a PR merges to `main`. To run the database tests locally (needs Docker and the Supabase CLI):
+**Data backend** (`VITE_DATA_BACKEND`, read at build time):
+
+| Value | Store | Used by |
+|---|---|---|
+| unset or `local` | `LocalStorageStore`: demo data in this browser, "Continue as demo Owner" sign-in | dev, tests, CI, Vercel previews |
+| `supabase` | `SupabaseStore`: the Supabase project, Owner magic-link sign-in. Also needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` | Vercel Production only |
+
+Any other value, or `supabase` without the two keys, shows an error screen instead of falling back to local storage. `@supabase/supabase-js` is loaded with `import()` only in Supabase mode; the local build contains none of it.
+
+Database (Supabase): migrations live in `supabase/migrations/` and are applied to the hosted project by the Supabase GitHub integration when a PR merges to `main`. To run the database tests locally (needs Docker and the Supabase CLI):
 
 ```bash
 supabase start            # local stack, applies all migrations
@@ -20,13 +30,21 @@ supabase db reset         # empty database (the pgTAP tests use fixed ids)
 supabase test db          # pgTAP: RLS, grants, share tokens, get_shared
 ```
 
-`supabase/api-check/` holds an HTTP check against the local stack (see the CI `supabase` job for the exact commands). `supabase/config.toml` is for the local stack only; never push it to the hosted project.
+`supabase/api-check/` holds an HTTP check against the local stack, and `src/data/supabaseStore.test.ts` runs `SupabaseStore` against it (skipped unless `SUPABASE_URL` points at a local stack; see the CI `supabase` job for the exact commands). `supabase/config.toml` is for the local stack only; never push it to the hosted project.
 
 Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file.
 
 `npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
 
-## Current Status — Phase 4 (Whiteboards)
+## Current Status — PR 5b (Supabase store, link-only model)
+
+- **Link-only model**: visibility is `private` | `link`. The Friend role, friends list, "Viewing as" switch and `/shared` are gone; local data migrates to schema v2 (`friends` → `private`). Notes are never shared; pages are shared only through their topic's link; new pages are private.
+- **SupabaseStore** behind `VITE_DATA_BACKEND` (see Setup), Owner magic-link sign-in (no sign-up), "No access" for any other account, Sign out.
+- **One-time import** (Settings, Supabase mode): choose a JSON file holding the old `learning_hub_data` value; it is validated before anything is written and can be re-run safely.
+- **Saving on tab close (M6)**: editors save when the page is hidden or closed, behind a synchronous draft backup that is restored on the next visit if the save never finished.
+- The `/s/:token` page is still a placeholder (PR 5c).
+
+The phase notes below describe how features were first built; mentions of Friends there are historical.
 
 Implemented through Phase 4:
 - **Phase 1 — Shell + Multi-Theme Cyber UI**: Three switchable themes via `data-theme` (**Cyber Lab**, **Hacker Terminal**, **Cyber Blueprint**), responsive collapsible sidebar (`260px`, drawer under `900px`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard with grounded Study Rank, Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
@@ -51,22 +69,25 @@ See `docs/SPEC.md` for the spec and project rules, and `docs/ARCHITECTURE.md` fo
 
 ```text
 docs/                      # SPEC.md, ARCHITECTURE.md
-scripts/                   # copy-excalidraw-assets.mjs (pre-dev/build), check-excalidraw-assets.mjs (post-build)
+scripts/                   # copy-excalidraw-assets.mjs (pre-dev/build), check-excalidraw-assets.mjs (post-build), leak-check.mjs
 src/
   main.tsx, App.tsx, routes.tsx
   types/
     models.ts              # Shared domain interfaces, theme metadata, and DTO types
   data/
-    envelope.ts            # Versioned localStorage envelope + separate session & prefs storage
+    envelope.ts            # Versioned localStorage envelope (v2 migration), session, prefs and draft backups
+    drafts.ts              # saveWithDraft / takeDraft (M6)
+    ownerImport.ts         # Backup file parsing + validation for the one-time Owner import
+    supabaseStore.ts       # SupabaseStore (DataStore on Supabase; supabase-js loaded lazily)
     queries.ts             # Authorized topic progress summaries and search queries
     topicMutations.ts      # Pure topic, page, Markdown import, and progress mutations
     noteSnippetMutations.ts# Pure note & snippet mutations (tag normalization, shareToken revocation)
     seed.ts                # Generic sample topics, pages, notes, snippets, whiteboard, progress
     whiteboardMutations.ts # Pure whiteboard update/delete (shareToken revocation, topic/page consistency)
-    store.ts               # Async DataStore interface + LocalStorageStore implementation
+    store.ts               # Async DataStore interface, LocalStorageStore, backend selection (VITE_DATA_BACKEND)
   auth/
     permissions.ts         # Centralized canView / canViewPage / canEdit / canTrackProgress / share-token checks
-    AuthContext.tsx        # Mock user session + Owner "Viewing as" role override
+    AuthContext.tsx        # Current Owner (via DataStore), sign-in / sign-out, No access state
   context/
     ThemeContext.tsx       # Multi-theme data-theme attribute provider (cyber-lab, terminal, blueprint)
     ToastContext.tsx       # Accessible toast notifications with optional action button
@@ -75,20 +96,20 @@ src/
     Button.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
     MarkdownRenderer.tsx, CodeBlock.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
   features/
-    auth/                  # SignInPage, AuthErrorScreen (unreadable-data recovery)
+    auth/                  # SignInPage (demo button or magic link), AuthErrorScreen (recovery, No access)
     home/                  # HomePage, TopicProgressCard
     topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageSplitEditor, EditTopicModal, MarkdownImportModal
     notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal, NoteLinkWhiteboardModal
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
     whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
-    sharing/               # SharedPlaceholderPage, anonymous PublicSharePage (Phase 5)
+    sharing/               # anonymous PublicSharePage (placeholder until PR 5c)
     search/                # QuickSearchModal
     settings/              # SettingsPage
   hooks/
-    useAsyncResource.ts, useTopics.ts, useHomeData.ts, useTopicData.ts, useFriends.ts
+    useAsyncResource.ts, useTopics.ts, useHomeData.ts, useTopicData.ts
     useNotesData.ts, useSnippetsData.ts, useInternalLinkResolver.ts
   utils/
-    dates.ts, studyRank.ts, markdownImport.ts, markdownChecklist.ts, markdownToolbar.ts, snippetLanguages.ts, tags.ts
+    dates.ts, pageHide.ts, studyRank.ts, markdownImport.ts, markdownChecklist.ts, markdownToolbar.ts, snippetLanguages.ts, tags.ts
   styles/
     tokens.css, global.css
 ```
@@ -96,32 +117,31 @@ src/
 ## Data Model
 
 Every content record extends `Base`:
-- `id` (`crypto.randomUUID()`), `ownerId`, `visibility` (`'private' | 'friends' | 'link'`), optional `shareToken`, `createdAt`, `updatedAt` (ISO strings).
+- `id` (`crypto.randomUUID()`), `ownerId`, `visibility` (`'private' | 'link'`), optional `shareToken`, `createdAt`, `updatedAt` (ISO strings).
 
-Collections stored in `learning_hub_data` (`schemaVersion: 1`):
-- `users`: `{ id, name, email, role: 'owner' | 'friend' }`
-- `friends`: `{ id, name, email }`
-- `topics`: `Base & { name, description, color, order }`
-- `pages`: `Base & { topicId, title, contentMd, order }`
-- `notes`: `Base & { title, contentMd, tags, topicId?, pageId? }`
+Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates on read). Supabase holds the same records in tables (see `supabase/migrations/`):
+- `users`: `{ id, name, email }` (the Owner only)
+- `topics`: `Base & { name, description, color, icon?, order }`
+- `pages`: `Base & { topicId, title, contentMd, order }` without `shareToken`
+- `notes`: `{ id, ownerId, title, contentMd, tags, topicId?, pageId?, createdAt, updatedAt }` (no visibility, never shared)
 - `snippets`: `Base & { title, language, code, description, tags, topicId? }`
 - `whiteboards`: `Base & { title, scene, topicId?, pageId? }`
 - `progress`: `{ userId, pageId, completedAt }`
 
 ### Visibility Rules
-- **Owner** can view and edit all owned items.
-- **Friend** (or Owner using "Viewing as: Friend") is strictly read-only on content and sees only `friends` or `link` items (Friends may still track their own per-user page completion progress).
-- **Page inheritance**: a page's effective visibility is the stricter of its parent topic and the page itself (`private` < `friends` < `link`). A link share on a page inside a `private` (or `friends`) topic does not open.
-- **Share token revocation**: switching visibility away from `'link'` clears `shareToken` so previously shared URLs stop working immediately.
-- **Notes, snippets, and whiteboards** do not inherit topic visibility, and linked topic/page titles or internal Markdown links (`/boards/:id`, `/topics/...`) are omitted or rendered as `"Unavailable item"` whenever the viewer cannot access the target.
+- **Owner** (the only account) can view and edit all owned items; nobody else signs in.
+- **Share links**: a topic link opens the topic's `link` pages and its `link` snippets and boards (PR 5c renders them); snippets and boards also have links of their own. Notes are never shared.
+- **Pages** have no link of their own and are private by default, also in `link` topics. A page's effective visibility is the stricter of its topic and itself.
+- **Share token revocation**: leaving `'link'` clears `shareToken`; coming back issues a new one, so old URLs stay dead. With Supabase the database issues and clears tokens.
+- Linked topic/page titles and internal Markdown links (`/boards/:id`, `/topics/...`) render as `"Unavailable item"` whenever the viewer cannot access the target.
 
 ## Known Limitations & Phase 5+ Notes
 
 - **Unreadable saved data**: if `learning_hub_data` can't be parsed or has an unknown schema version, the app offers "Back up and reset"; the raw value is kept under `learning_hub_data_backup` in the same browser.
 
-- **Client-side mock auth**: Profiles and friend access are local-only until a real backend (planned: Supabase) replaces `LocalStorageStore`.
+- **Local mode is a demo**: data stays in the browser and "Continue as demo Owner" is a mock sign-in. Production runs on Supabase with magic-link sign-in.
 - **Images in Notes (local image upload → Supabase Storage)**: Note images currently accept external `http://` / `https://` URLs only; local image uploads and binary attachments will be backed by Supabase Storage rather than `data:` URLs in `localStorage`.
-- **Remaining planned screens (Phase 5)**: full Share dialog, `/shared` catalog, full `/s/:shareToken` renderer (shared boards included), and Settings friends CRUD / JSON & Markdown export/import.
-- **Storage is still `localStorage` (~5 MB)**: IndexedDB was left out of Phase 4; boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
+- **Remaining planned screens**: the `/s/:shareToken` renderer (PR 5c); JSON/Markdown export and backup import (PR 8).
+- **Local mode storage is `localStorage` (~5 MB)**: boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
 - **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
 - **No Content Security Policy yet**: a full CSP comes later as Vercel security headers in `vercel.json` (Phase 7).
