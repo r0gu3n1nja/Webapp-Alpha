@@ -5,6 +5,7 @@ export const DATA_STORAGE_KEY = 'learning_hub_data';
 export const SESSION_STORAGE_KEY = 'learning_hub_session';
 export const PREFS_STORAGE_KEY = 'learning_hub_prefs';
 export const DATA_BACKUP_STORAGE_KEY = 'learning_hub_data_backup';
+export const DRAFTS_STORAGE_KEY = 'learning_hub_drafts';
 
 /** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
 export class StoredDataError extends Error {}
@@ -156,4 +157,41 @@ export function readThemePreference(): ThemeMode {
 
 export function writeThemePreference(theme: ThemeMode): void {
   window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ theme }));
+}
+
+/** Unsaved edits kept synchronously so a tab closed mid-save loses nothing (M6). */
+export interface DraftBackup {
+  value: unknown;
+  /** updatedAt of the stored record the draft was made from. */
+  baseUpdatedAt: string;
+}
+
+function readDrafts(): Record<string, DraftBackup> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(DRAFTS_STORAGE_KEY) ?? '{}');
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, DraftBackup>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readDraft(key: string): DraftBackup | null {
+  return readDrafts()[key] ?? null;
+}
+
+/** null clears. A draft that does not fit in storage is skipped: the save itself still runs. */
+export function writeDraft(key: string, draft: DraftBackup | null): void {
+  const drafts = readDrafts();
+  if (draft) {
+    drafts[key] = draft;
+  } else if (key in drafts) {
+    delete drafts[key];
+  } else {
+    return;
+  }
+  try {
+    window.localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
+  } catch {
+    // shortcut: over quota (very large boards) means no backup for this save; upgrade to IndexedDB if that matters.
+  }
 }

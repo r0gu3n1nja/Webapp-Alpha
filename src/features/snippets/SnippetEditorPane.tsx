@@ -10,11 +10,13 @@ import { TagEditor } from '../../components/TagEditor';
 import { VisibilityBadge } from '../../components/VisibilityBadge';
 import { VisibilitySelect } from '../../components/VisibilitySelect';
 import { useToast } from '../../context/ToastContext';
+import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Snippet, Topic, Visibility } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
+import { onPageHide } from '../../utils/pageHide';
 import {
   SNIPPET_LANGUAGES,
   getSnippetLanguageLabel,
@@ -71,6 +73,11 @@ export function SnippetEditorPane({
   });
   const viewerRef = useRef(effectiveViewer);
   const editableRef = useRef(editable);
+  // updatedAt of the stored snippet our edits build on; drafts made from an older one are stale.
+  const baseRef = useRef(snippet.updatedAt);
+  if (snippet.id === lastSavedRef.current.id && Date.parse(snippet.updatedAt) > Date.parse(baseRef.current)) {
+    baseRef.current = snippet.updatedAt; // e.g. a language or tag change saved elsewhere on this screen
+  }
 
   viewerRef.current = effectiveViewer;
   editableRef.current = editable;
@@ -92,11 +99,11 @@ export function SnippetEditorPane({
 
       try {
         setStatus('saving');
-        await dataStore.updateSnippet(viewerRef.current, snippetId, {
-          title: nextTitle,
-          code: nextCode,
-          description: nextDesc,
-        });
+        const values = { title: nextTitle, code: nextCode, description: nextDesc };
+        const saved = await saveWithDraft(`snippet:${snippetId}`, values, baseRef.current, () =>
+          dataStore.updateSnippet(viewerRef.current, snippetId, values),
+        );
+        baseRef.current = saved.updatedAt;
         lastSavedRef.current = {
           id: snippetId,
           title: nextTitle,
@@ -127,11 +134,10 @@ export function SnippetEditorPane({
           prev.code !== lastSavedRef.current.code ||
           prev.description !== lastSavedRef.current.description)
       ) {
-        dataStore.updateSnippet(viewerRef.current, prev.id, {
-          title: prev.title,
-          code: prev.code,
-          description: prev.description,
-        }).catch((err: unknown) => {
+        const values = { title: prev.title, code: prev.code, description: prev.description };
+        saveWithDraft(`snippet:${prev.id}`, values, baseRef.current, () =>
+          dataStore.updateSnippet(viewerRef.current, prev.id, values),
+        ).catch((err: unknown) => {
           showToast(
             err instanceof Error ? err.message : 'Your last changes could not be saved.',
             'error',
@@ -153,9 +159,23 @@ export function SnippetEditorPane({
         code: snippet.code,
         description: snippet.description,
       };
+      baseRef.current = snippet.updatedAt;
       setStatus('saved');
     }
-  }, [snippet.code, snippet.description, snippet.id, snippet.title, showToast]);
+  }, [snippet.code, snippet.description, snippet.id, snippet.title, snippet.updatedAt, showToast]);
+
+  // Bring back edits whose save never finished (tab closed mid-save, or the save failed).
+  useEffect(() => {
+    const draft = editableRef.current
+      ? takeDraft<{ title: string; code: string; description: string }>(`snippet:${snippet.id}`, baseRef.current)
+      : null;
+    if (draft) {
+      setTitle(draft.title);
+      setCode(draft.code);
+      setDescription(draft.description);
+      showToast('Restored unsaved changes from your last visit.', 'info');
+    }
+  }, [snippet.id, showToast]);
 
   // Debounced autosave
   useEffect(() => {
@@ -185,7 +205,7 @@ export function SnippetEditorPane({
     };
   }, [code, description, editable, persistDraft, snippet.id, title]);
 
-  // Flush pending autosave on beforeunload and unmount
+  // Flush pending autosave when the page is hidden or closed, and on unmount
   useEffect(() => {
     const flushSynchronously = () => {
       if (!editableRef.current) {
@@ -203,22 +223,28 @@ export function SnippetEditorPane({
           current.description !== lastSavedRef.current.description)
       ) {
         lastSavedRef.current = { ...current };
-        dataStore.updateSnippet(viewerRef.current, current.id, {
-          title: current.title,
-          code: current.code,
-          description: current.description,
-        }).catch((err: unknown) => {
-          showToast(
-            err instanceof Error ? err.message : 'Your last changes could not be saved.',
-            'error',
-          );
-        });
+        const values = { title: current.title, code: current.code, description: current.description };
+        saveWithDraft(`snippet:${current.id}`, values, baseRef.current, () =>
+          dataStore.updateSnippet(viewerRef.current, current.id, values),
+        )
+          .then((saved) => {
+            if (saved.id === lastSavedRef.current.id) {
+              baseRef.current = saved.updatedAt;
+            }
+          })
+          .catch((err: unknown) => {
+            setStatus('error'); // the draft backup keeps the text for the next visit
+            showToast(
+              err instanceof Error ? err.message : 'Your last changes could not be saved.',
+              'error',
+            );
+          });
       }
     };
 
-    window.addEventListener('beforeunload', flushSynchronously);
+    const stopListening = onPageHide(flushSynchronously);
     return () => {
-      window.removeEventListener('beforeunload', flushSynchronously);
+      stopListening();
       flushSynchronously();
     };
   }, [showToast]);
