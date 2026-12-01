@@ -2,12 +2,12 @@ import type { Base, Page, Topic, Viewer, Visibility } from '../types/models';
 
 const VISIBILITY_RANK: Record<Visibility, number> = {
   private: 0,
-  friends: 1,
+  friends: 0, // removed in the link-only model; treated as private until the data migrates
   link: 2,
 };
 
 /**
- * Returns the stricter of two visibility settings (private < friends < link).
+ * Returns the stricter of two visibility settings (private < link).
  */
 export function stricterVisibility(a: Visibility, b: Visibility): Visibility {
   return VISIBILITY_RANK[a] <= VISIBILITY_RANK[b] ? a : b;
@@ -29,7 +29,7 @@ export function isOwner(viewer: Viewer): boolean {
 }
 
 /**
- * Checks whether a viewer can edit an item. Friends and anonymous viewers are always read-only.
+ * Checks whether a viewer can edit an item. Anonymous viewers are always read-only.
  */
 export function canEdit(viewer: Viewer, item: Base): boolean {
   if (!viewer || viewer.role !== 'owner') {
@@ -40,36 +40,18 @@ export function canEdit(viewer: Viewer, item: Base): boolean {
 
 /**
  * Checks whether a viewer can view a standalone item (Topic, Note, Snippet, Whiteboard)
- * when browsing the application (not via a public share token).
+ * when browsing the application (not via a public share token). Only the owning Owner can;
+ * everyone else reaches shared items through share links.
  */
 export function canView(viewer: Viewer, item: Base): boolean {
-  if (!viewer) {
-    return false;
-  }
-  if (viewer.role === 'owner' && item.ownerId === viewer.id) {
-    return true;
-  }
-  if (viewer.role === 'friend') {
-    return item.visibility === 'friends' || item.visibility === 'link';
-  }
-  return false;
+  return canEdit(viewer, item);
 }
 
 /**
  * Checks whether a viewer can view a Page, enforcing strict parent topic inheritance.
  */
 export function canViewPage(viewer: Viewer, page: Page, topic: Topic | undefined): boolean {
-  if (!viewer || !topic) {
-    return false;
-  }
-  if (viewer.role === 'owner' && page.ownerId === viewer.id && topic.ownerId === viewer.id) {
-    return true;
-  }
-  if (viewer.role === 'friend') {
-    const effective = getEffectivePageVisibility(page, topic);
-    return effective === 'friends' || effective === 'link';
-  }
-  return false;
+  return topic !== undefined && canEdit(viewer, page) && canEdit(viewer, topic);
 }
 
 /**
@@ -85,7 +67,7 @@ export function canViewByShareToken(item: Base, shareToken: string): boolean {
 
 /**
  * Checks whether an anonymous visitor holding a shareToken can open a Page.
- * A link share on a page inside a private or friends-only topic does not open.
+ * A link share on a page inside a non-link topic does not open.
  */
 export function canViewPageByShareToken(
   page: Page,
@@ -99,8 +81,7 @@ export function canViewPageByShareToken(
 }
 
 /**
- * Both Owner and signed-in Friends may track their own per-user completion progress
- * on pages they are permitted to view. Anonymous viewers cannot persist progress.
+ * Only the Owner tracks progress, on pages they can view. Anonymous viewers cannot persist progress.
  */
 export function canTrackProgress(
   viewer: Viewer,

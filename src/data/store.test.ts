@@ -123,10 +123,8 @@ describe('share tokens are owner-only', () => {
       ...(await store.getWhiteboards(FRIEND)),
       ...(await store.getTopicProgressSummaries(FRIEND)).flatMap((s) => [s.topic, ...(s.currentPage ? [s.currentPage] : [])]),
     ];
-    expect(records.some((r) => r.visibility === 'link')).toBe(true);
-    for (const r of records) expect(r.shareToken).toBeUndefined();
-    const linkTopic = topics.find((t) => t.visibility === 'link')!;
-    expect((await store.getTopic(FRIEND, linkTopic.id))?.shareToken).toBeUndefined();
+    // Link-only model: a signed-in non-owner sees nothing at all, tokens included.
+    expect(records).toEqual([]);
   });
 
   it('are kept for the owner', async () => {
@@ -163,12 +161,7 @@ describe('links to items the viewer cannot access', () => {
     const board = await store.createWhiteboard(OWNER, { title: 'zeta shared board', topicId: hidden.id, visibility: 'friends' });
     expect(board.topicId).toBe(hidden.id);
 
-    const results = await store.search(FRIEND, 'zeta shared');
-    expect(results.map((r) => r.type).sort()).toEqual(['note', 'snippet', 'whiteboard']);
-    for (const r of results) {
-      expect(r.subtitle).toContain('Unavailable item');
-      expect(r.subtitle).not.toContain(hidden.name);
-    }
+    expect(await store.search(FRIEND, 'zeta shared')).toEqual([]);
     const ownerResults = await store.search(OWNER, 'zeta shared');
     for (const r of ownerResults) expect(r.subtitle).toContain(hidden.name);
   });
@@ -189,7 +182,6 @@ describe('search on link text', () => {
     expect((await store.search(OWNER, 'Xyzzy')).length).toBe(0);
     expect((await store.search(OWNER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
     expect((await store.search(FRIEND, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(false);
-    expect((await store.search(FRIEND, openTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
   });
 });
 
