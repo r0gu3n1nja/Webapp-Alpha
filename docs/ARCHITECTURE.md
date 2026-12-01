@@ -497,7 +497,7 @@ Every external setting the code depends on. **No secret values here.** "Done" = 
 | Setting | Where | Expected value / format | PR | Status |
 |---|---|---|---|---|
 | Project | Dashboard | Free plan, region Singapore | 5a | Done |
-| GitHub integration | Project Settings → Integrations → GitHub | This repo; Supabase directory `supabase`; deploy to production on push to `main`; branching off | 5a | Done (check the directory is `supabase`) |
+| GitHub integration | Project Settings → Integrations → GitHub | This repo; working directory `.` (the repo root, which contains `supabase/`); deploy to production on push to `main`; branching off | 5a | Done |
 | Supabase 'Deploy to production' enabled (production branch main, working directory '.') | Project Settings → Integrations → GitHub | Enabled | 5a | Done |
 | Auto-enable RLS on new tables | Database settings | On | 5a | Done |
 | Automatic API grants / expose new tables | Data API settings | Off (migrations grant explicitly) | 5a | Done |
