@@ -8,6 +8,7 @@ import {
 } from '../auth/permissions';
 import type {
   Base,
+  DataEnvelope,
   Note,
   Page,
   Progress,
@@ -33,6 +34,7 @@ import {
   StoredDataError,
   writeThemePreference,
 } from './envelope';
+import type { ImportCounts } from './ownerImport';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
 import { createSeedData } from './seed';
 import {
@@ -177,6 +179,8 @@ export interface DataStore {
 
   getByShareToken(shareToken: string): Promise<SharedKind | null>;
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
+  /** One-time Owner import of a local backup (Supabase only). Safe to re-run: existing ids are skipped. */
+  importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts>;
   resetDemoData(viewer: Viewer): Promise<void>;
   /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
   recoverUnreadableData(): Promise<void>;
@@ -563,6 +567,10 @@ export class LocalStorageStore implements DataStore {
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
     return runAuthorizedSearch(readEnvelope(), viewer, query);
+  }
+
+  async importBackup(): Promise<ImportCounts> {
+    throw new Error('Importing a backup is available with the Supabase backend only.');
   }
 
   async resetDemoData(viewer: Viewer): Promise<void> {

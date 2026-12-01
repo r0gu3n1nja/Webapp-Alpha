@@ -1,15 +1,20 @@
-import { Check, RotateCcw } from 'lucide-react';
+import { Check, RotateCcw, Upload } from 'lucide-react';
 import { useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
+import { parseBackup } from '../../data/ownerImport';
+import type { ImportCounts, ImportTable } from '../../data/ownerImport';
 import { dataStore } from '../../data/store';
 import { THEME_OPTIONS } from '../../types/models';
-import type { ThemeMode } from '../../types/models';
+import type { DataEnvelope, ThemeMode } from '../../types/models';
 import styles from './SettingsPage.module.css';
+
+const TABLES: ImportTable[] = ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress'];
 
 export function SettingsPage() {
   const { effectiveViewer, refreshUsers } = useAuth();
@@ -19,7 +24,44 @@ export function SettingsPage() {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
+  const [backup, setBackup] = useState<DataEnvelope | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<ImportCounts | null>(null);
+
   const viewerIsOwner = isOwner(effectiveViewer);
+  const isLocal = dataStore.backend === 'local';
+
+  const handleBackupFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setBackup(null);
+    setImportError(null);
+    setImportResult(null);
+    if (!file) {
+      return;
+    }
+    try {
+      setBackup(parseBackup(await file.text()));
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Could not read the file.');
+    }
+  };
+
+  const handleImport = async () => {
+    if (!backup) {
+      return;
+    }
+    try {
+      setImporting(true);
+      setImportError(null);
+      setImportResult(await dataStore.importBackup(effectiveViewer, backup));
+      showToast('Import finished.', 'success');
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Import failed.');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const handleThemeSelect = (nextTheme: ThemeMode, label: string) => {
     setTheme(nextTheme);
@@ -45,7 +87,7 @@ export function SettingsPage() {
       <header className={styles.header}>
         <h1 className={styles.heading}>Settings</h1>
         <p className={styles.subheading}>
-          Switch themes and manage local demo data.
+          {isLocal ? 'Switch themes and manage local demo data.' : 'Switch themes and import your local data.'}
         </p>
       </header>
 
@@ -107,11 +149,55 @@ export function SettingsPage() {
             Data management
           </h2>
           <p className={styles.cardDescription}>
-            JSON backup import/export and Markdown downloads are planned for Phase 5. Demo data is only seeded when local storage is empty.
+            {isLocal
+              ? 'Demo data lives in this browser and is only seeded when local storage is empty.'
+              : 'One-time import of the data you kept in the browser. Save the value of learning_hub_data as a .json file and choose it here. Items already imported are skipped, so re-running is safe; the file is never changed.'}
           </p>
         </div>
 
-        {viewerIsOwner ? (
+        {!isLocal ? (
+          <div className={styles.importBox}>
+            <label htmlFor="import-backup-file" className={styles.label}>
+              Backup file
+            </label>
+            <input
+              id="import-backup-file"
+              type="file"
+              accept=".json,application/json"
+              disabled={importing}
+              onChange={(event) => void handleBackupFile(event)}
+            />
+            {backup ? (
+              <div className={styles.actionRow}>
+                <span className={styles.note}>
+                  {TABLES.map((table) => `${backup[table].length} ${table}`).join(', ')}
+                </span>
+                <Button variant="primary" disabled={importing} onClick={() => void handleImport()}>
+                  <Upload size={15} aria-hidden="true" />
+                  <span>{importing ? 'Importing…' : 'Import'}</span>
+                </Button>
+              </div>
+            ) : null}
+            {importError ? (
+              <p className={styles.error} role="alert">
+                {importError}
+              </p>
+            ) : null}
+            {importResult ? (
+              <p className={styles.note} role="status">
+                Imported{' '}
+                {TABLES.map(
+                  (table) =>
+                    `${table}: ${importResult[table].added} of ${importResult[table].sent}` +
+                    (importResult[table].added < importResult[table].sent
+                      ? ` (${importResult[table].sent - importResult[table].added} already there)`
+                      : ''),
+                ).join('; ')}
+                .
+              </p>
+            ) : null}
+          </div>
+        ) : viewerIsOwner ? (
           <div className={styles.actionRow}>
             <Button variant="danger" onClick={() => setConfirmResetOpen(true)}>
               <RotateCcw size={15} aria-hidden="true" />

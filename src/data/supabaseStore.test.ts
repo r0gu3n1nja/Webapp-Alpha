@@ -5,6 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NotOwnerError } from '../auth/permissions';
 import type { User } from '../types/models';
+import { parseBackup } from './ownerImport';
+import { createSeedData } from './seed';
 import { SupabaseStore } from './supabaseStore';
 
 const url = process.env.SUPABASE_URL;
@@ -142,6 +144,32 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect(summary).toMatchObject({ totalPages: 1, completedPages: 1 });
     expect(await store.togglePageProgress(owner, topic.id, page.id)).toBe(false);
     await store.deleteTopic(owner, topic.id);
+  });
+
+  it('imports a local backup once, keeping ids and history; a re-run adds nothing', async () => {
+    const data = parseBackup(JSON.stringify(createSeedData()));
+    const first = await store.importBackup(owner, data);
+    expect(first.topics).toEqual({ sent: data.topics.length, added: data.topics.length });
+    expect(first.whiteboards.added).toBe(data.whiteboards.length);
+    expect(first.progress.added).toBe(data.progress.length);
+
+    const page = data.pages[0];
+    const stored = await store.getPage(owner, page.topicId, page.id);
+    expect(stored).toMatchObject({ id: page.id, title: page.title, createdAt: expect.any(String), ownerId: OWNER_ID });
+    expect(Date.parse(stored!.createdAt)).toBe(Date.parse(page.createdAt));
+    const linkTopic = data.topics.find((t) => t.visibility === 'link')!;
+    const imported = await store.getTopic(owner, linkTopic.id);
+    expect(imported?.shareToken).toBeTruthy();
+    expect(imported?.shareToken).not.toBe(linkTopic.shareToken); // the server issues its own
+
+    const again = await store.importBackup(owner, data);
+    for (const table of ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress'] as const) {
+      expect(again[table].added).toBe(0);
+    }
+    for (const topic of data.topics) await store.deleteTopic(owner, topic.id);
+    for (const note of data.notes) await store.deleteNote(owner, note.id);
+    for (const snippet of data.snippets) await store.deleteSnippet(owner, snippet.id);
+    for (const board of data.whiteboards) await store.deleteWhiteboard(owner, board.id);
   });
 
   it('gives a signed-in stranger No access and nothing else', async () => {

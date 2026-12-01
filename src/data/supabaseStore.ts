@@ -24,6 +24,8 @@ import type {
   Whiteboard,
 } from '../types/models';
 import { readThemePreference, writeThemePreference } from './envelope';
+import { validateBackup } from './ownerImport';
+import type { ImportCounts, ImportTable } from './ownerImport';
 import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
 import type { UpdateNotePatch, UpdateSnippetPatch } from './noteSnippetMutations';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
@@ -783,6 +785,38 @@ export class SupabaseStore implements DataStore {
     const db = await this.db();
     const shared = check<{ kind?: SharedKind } | null>(await db.rpc('get_shared', { p_token: shareToken }));
     return shared?.kind ?? null;
+  }
+
+  async importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts> {
+    requireViewer(viewer);
+    const problems = validateBackup(data);
+    if (problems.length > 0) {
+      throw new Error(`Nothing was imported. Fix these first: ${problems.join('; ')}`);
+    }
+    const db = await this.db();
+    // Parents first. Ids and timestamps are kept, so internal links survive; owner_id and
+    // share tokens come from the database. Existing ids are skipped, so a failed run can be re-run.
+    // shortcut: one request per table chunk, not one transaction; re-running is the recovery.
+    const plan: Array<[ImportTable, object[], number, string]> = [
+      ['topics', data.topics.map(toRow.topic), 100, 'id'],
+      ['pages', data.pages.map(toRow.page), 100, 'id'],
+      ['notes', data.notes.map(toRow.note), 100, 'id'],
+      ['snippets', data.snippets.map(toRow.snippet), 100, 'id'],
+      ['whiteboards', data.whiteboards.map(toRow.board), 1, 'id'], // scenes can be large
+      ['progress', data.progress.map(toRow.progress), 100, 'user_id,page_id'],
+    ];
+    const counts = {} as ImportCounts;
+    for (const [table, rows, size, onConflict] of plan) {
+      counts[table] = { sent: rows.length, added: 0 };
+      for (let i = 0; i < rows.length; i += size) {
+        const added = check<unknown[]>(
+          await db.from(table).upsert(rows.slice(i, i + size), { onConflict, ignoreDuplicates: true }).select(),
+        );
+        counts[table].added += added.length;
+      }
+    }
+    this.notify();
+    return counts;
   }
 
   async resetDemoData(): Promise<void> {
