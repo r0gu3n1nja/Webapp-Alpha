@@ -31,7 +31,6 @@ export function createSeedData(): DataEnvelope {
         id: SEED_OWNER_ID,
         name: 'Indrajit',
         email: 'indrajit@learninghub.local',
-        role: 'owner',
       },
     ],
     topics: [

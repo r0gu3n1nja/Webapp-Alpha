@@ -12,7 +12,6 @@ import type {
   Page,
   Progress,
   SearchResult,
-  SessionState,
   SharedKind,
   Snippet,
   ThemeMode,
@@ -63,6 +62,9 @@ import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
 import { normalizeTags } from '../utils/tags';
 
 export { StoredDataError };
+
+/** Signed in, but not the account in app_owner (possible on Supabase before sign-ups are off). */
+export class NotOwnerError extends Error {}
 export type {
   ImportMarkdownInput,
   UpdateNotePatch,
@@ -113,9 +115,12 @@ export interface CreateWhiteboardInput {
 }
 
 export interface DataStore {
-  getUsers(): Promise<User[]>;
-  getSession(): Promise<SessionState | null>;
-  saveSession(session: SessionState): Promise<void>;
+  readonly backend: 'local' | 'supabase';
+  /** The signed-in Owner, or null when signed out. Throws NotOwnerError for any other account. */
+  getCurrentUser(): Promise<User | null>;
+  /** Local: signs in the demo Owner. Supabase: emails a magic link; the session starts when it is opened. */
+  signIn(email?: string): Promise<void>;
+  signOut(): Promise<void>;
   getTheme(): Promise<ThemeMode>;
   saveTheme(theme: ThemeMode): Promise<void>;
 
@@ -214,6 +219,7 @@ function sortByUpdatedDesc<T extends { updatedAt: string }>(items: T[]): T[] {
 }
 
 export class LocalStorageStore implements DataStore {
+  readonly backend = 'local';
   private listeners = new Set<() => void>();
 
   private notify(): void {
@@ -227,16 +233,29 @@ export class LocalStorageStore implements DataStore {
     };
   }
 
-  async getUsers(): Promise<User[]> {
-    return [...readEnvelope().users];
+  async getCurrentUser(): Promise<User | null> {
+    const owner = readEnvelope().users[0] ?? null; // reads first so unreadable data surfaces here
+    const session = readSessionStorage();
+    if (session === null) {
+      // First visit: the demo signs the Owner in automatically.
+      if (owner) {
+        writeSessionStorage({ userId: owner.id });
+      }
+      return owner;
+    }
+    return owner && owner.id === session.userId ? owner : null;
   }
 
-  async getSession(): Promise<SessionState | null> {
-    return readSessionStorage();
+  async signIn(): Promise<void> {
+    const owner = readEnvelope().users[0];
+    if (!owner) {
+      throw new Error('The demo workspace has no Owner profile. Reset demo data to restore it.');
+    }
+    writeSessionStorage({ userId: owner.id });
   }
 
-  async saveSession(session: SessionState): Promise<void> {
-    writeSessionStorage(session);
+  async signOut(): Promise<void> {
+    writeSessionStorage({ userId: null });
   }
 
   async getTheme(): Promise<ThemeMode> {

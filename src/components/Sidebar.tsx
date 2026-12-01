@@ -33,7 +33,7 @@ export function Sidebar({
   mobileCloseButton = false,
   onCloseMobile,
 }: SidebarProps) {
-  const { currentUser, effectiveViewer } = useAuth();
+  const { currentUser, effectiveViewer, signOut } = useAuth();
   const { theme } = useTheme();
   const { data: topics, loading: topicsLoading, error: topicsError } = useTopics();
 
@@ -192,9 +192,16 @@ export function Sidebar({
           </div>
         </div>
 
-        <Link to="/signin" className={styles.switchAccountLink} onClick={onNavigate}>
-          Switch account
-        </Link>
+        <button
+          type="button"
+          className={styles.switchAccountLink}
+          onClick={() => {
+            onNavigate?.();
+            void signOut();
+          }}
+        >
+          Sign out
+        </button>
       </div>
     </aside>
   );

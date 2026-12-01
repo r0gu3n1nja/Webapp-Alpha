@@ -1,5 +1,4 @@
 export type Visibility = 'private' | 'link';
-export type Role = 'owner' | 'friend';
 export type ThemeMode = 'cyber-lab' | 'terminal' | 'blueprint';
 
 export type TopicIconKey =
@@ -10,11 +9,11 @@ export type TopicIconKey =
   | 'terminal'
   | 'database';
 
+/** The Owner, the only account. */
 export interface User {
   id: string;
   name: string;
   email: string;
-  role: Role;
 }
 
 export interface Base {

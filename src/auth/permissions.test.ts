@@ -10,8 +10,8 @@ import {
   stricterVisibility,
 } from './permissions';
 
-const OWNER: User = { id: 'owner-1', name: 'Owner', email: 'owner@example.test', role: 'owner' };
-const OTHER_OWNER: User = { id: 'owner-2', name: 'Other', email: 'other@example.test', role: 'owner' };
+const OWNER: User = { id: 'owner-1', name: 'Owner', email: 'owner@example.test' };
+const OTHER_OWNER: User = { id: 'owner-2', name: 'Other', email: 'other@example.test' };
 const VISIBILITIES: Visibility[] = ['private', 'link'];
 
 function item(visibility: Visibility, shareToken?: string): Base {

@@ -4,9 +4,9 @@ import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, migrateEnvelope, readEnvelop
 import { SEED_OWNER_ID } from './seed';
 import { LocalStorageStore, StoredDataError } from './store';
 
-const OWNER: User = { id: SEED_OWNER_ID, name: 'Owner', email: 'owner@example.test', role: 'owner' };
+const OWNER: User = { id: SEED_OWNER_ID, name: 'Owner', email: 'owner@example.test' };
 // A signed-in account that is not the Owner (possible on Supabase before sign-ups are off).
-const STRANGER: User = { id: 'user-stranger', name: 'Stranger', email: 'stranger@example.test', role: 'owner' };
+const STRANGER: User = { id: 'user-stranger', name: 'Stranger', email: 'stranger@example.test' };
 
 let storage: Map<string, string>;
 let store: LocalStorageStore;
@@ -51,6 +51,17 @@ describe('seed bootstrapping', () => {
   });
 });
 
+describe('local demo sign-in', () => {
+  it('signs the demo Owner in on the first visit, and stays signed out after sign-out', async () => {
+    expect((await store.getCurrentUser())?.id).toBe(SEED_OWNER_ID);
+    await store.signOut();
+    expect(await store.getCurrentUser()).toBeNull();
+    expect(await new LocalStorageStore().getCurrentUser()).toBeNull();
+    await store.signIn();
+    expect((await store.getCurrentUser())?.id).toBe(SEED_OWNER_ID);
+  });
+});
+
 describe('unreadable stored data', () => {
   for (const [label, raw] of [
     ['invalid JSON', '{not json'],
@@ -58,7 +69,7 @@ describe('unreadable stored data', () => {
   ]) {
     it(`reports ${label} as StoredDataError and recovers with a backup`, async () => {
       storage.set(DATA_STORAGE_KEY, raw);
-      await expect(store.getUsers()).rejects.toBeInstanceOf(StoredDataError);
+      await expect(store.getCurrentUser()).rejects.toBeInstanceOf(StoredDataError);
 
       await store.recoverUnreadableData();
       expect(storage.get(DATA_BACKUP_STORAGE_KEY)).toBe(raw);
@@ -324,7 +335,7 @@ describe('schema v1 → v2 (link-only)', () => {
   const v1 = {
     schemaVersion: 1,
     users: [
-      { id: 'o', name: 'O', email: 'o@example.test', role: 'owner' },
+      { id: 'o', name: 'O', email: 'o@example.test' },
       { id: 'f', name: 'F', email: 'f@example.test', role: 'friend' },
     ],
     friends: [{ id: 'f', name: 'F', email: 'f@example.test' }],

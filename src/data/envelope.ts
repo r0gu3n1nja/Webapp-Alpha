@@ -45,7 +45,9 @@ export function migrateEnvelope(raw: unknown): DataEnvelope {
   }
 
   const stored = raw as Stored;
-  const users = list(stored.users).filter((user) => user.role === 'owner');
+  const users = list(stored.users)
+    .filter((user) => user.role !== 'friend')
+    .map(({ role: _role, ...user }) => user);
   const ownerIds = new Set(users.map((user) => user.id));
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,

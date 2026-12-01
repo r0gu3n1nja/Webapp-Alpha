@@ -47,6 +47,6 @@ export function useNotesWorkspace(viewer: Viewer) {
         whiteboards,
       };
     },
-    [viewer?.id, viewer?.role],
+    [viewer?.id],
   );
 }

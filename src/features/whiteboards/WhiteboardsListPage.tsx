@@ -30,7 +30,7 @@ export function WhiteboardsListPage() {
       dataStore.getTopics(effectiveViewer),
     ]);
     return { boards, topicNames: new Map(topics.map((topic) => [topic.id, topic.name])) };
-  }, [effectiveViewer?.id, effectiveViewer?.role]);
+  }, [effectiveViewer?.id]);
 
   const handleCreate = async () => {
     try {

@@ -24,17 +24,14 @@ export function getEffectivePageVisibility(page: Page, topic: Topic | undefined)
 }
 
 export function isOwner(viewer: Viewer): boolean {
-  return viewer !== null && viewer.role === 'owner';
+  return viewer !== null; // the Owner is the only account; a non-owner never becomes a viewer
 }
 
 /**
  * Checks whether a viewer can edit an item. Anonymous viewers are always read-only.
  */
 export function canEdit(viewer: Viewer, item: Pick<Base, 'ownerId'>): boolean {
-  if (!viewer || viewer.role !== 'owner') {
-    return false;
-  }
-  return item.ownerId === viewer.id;
+  return viewer !== null && item.ownerId === viewer.id;
 }
 
 /**

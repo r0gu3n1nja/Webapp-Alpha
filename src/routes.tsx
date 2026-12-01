@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { PhasePlaceholder } from './components/PhasePlaceholder';
@@ -30,8 +30,15 @@ const TopicOverviewPage = lazy(() =>
 );
 
 function AuthGate() {
-  const { error } = useAuth();
-  return error ? <AuthErrorScreen /> : <Outlet />;
+  const { error, noAccess, loading, currentUser } = useAuth();
+  const { pathname } = useLocation();
+  if (error || noAccess) {
+    return <AuthErrorScreen />;
+  }
+  if (!loading && !currentUser && pathname !== '/signin') {
+    return <Navigate to="/signin" replace />;
+  }
+  return <Outlet />;
 }
 
 function AuthenticatedRoutesLayout() {

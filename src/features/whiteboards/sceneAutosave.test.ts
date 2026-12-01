@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../types/models';
 import { AUTOSAVE_DEBOUNCE_MS, createSceneAutosave, readScene } from './sceneAutosave';
 
-const OWNER: User = { id: 'owner', name: 'Owner', email: 'owner@example.test', role: 'owner' };
+const OWNER: User = { id: 'owner', name: 'Owner', email: 'owner@example.test' };
 const el = (id: string, version: number, isDeleted = false) => ({ id, version, isDeleted });
 type El = ReturnType<typeof el>;
 

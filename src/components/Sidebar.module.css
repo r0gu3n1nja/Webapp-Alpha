@@ -286,6 +286,10 @@
 }
 
 .switchAccountLink {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--color-accent);

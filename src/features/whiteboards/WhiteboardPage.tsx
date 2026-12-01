@@ -39,7 +39,7 @@ export function WhiteboardPage() {
       board.topicId ? dataStore.getPagesByTopic(effectiveViewer, board.topicId) : Promise.resolve([]),
     ]);
     return { board, topics, pages };
-  }, [effectiveViewer?.id, effectiveViewer?.role, id]);
+  }, [effectiveViewer?.id, id]);
 
   if (authLoading || (resource.loading && !resource.data) || resource.error || !resource.data) {
     return (
