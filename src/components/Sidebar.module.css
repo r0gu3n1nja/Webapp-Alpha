@@ -285,38 +285,6 @@
   white-space: nowrap;
 }
 
-.roleSwitch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-1);
-  padding: 3px;
-  border-radius: var(--radius-control);
-  background-color: var(--color-subtle);
-}
-
-.roleOption {
-  min-height: 34px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  border: 1px solid transparent;
-  transition:
-    background-color var(--transition-fast),
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.roleOption:hover {
-  color: var(--color-text);
-}
-
-.roleOptionActive {
-  background-color: var(--color-surface);
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-}
-
 .switchAccountLink {
   font-size: var(--text-xs);
   font-weight: 500;

@@ -12,7 +12,7 @@ interface PageOutlineRailProps {
   completedPageIds: ReadonlySet<string>;
   isCurrentCompleted: boolean;
   togglingProgress: boolean;
-  /** Omitted to hide the button, e.g. while the Owner previews as a Friend. */
+  /** Omitted to hide the button. */
   onToggleComplete?: () => void;
 }
 

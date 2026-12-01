@@ -121,9 +121,7 @@ export function readSessionStorage(): SessionState | null {
       return null;
     }
     const candidate = parsed as Partial<SessionState>;
-    const userId = typeof candidate.userId === 'string' ? candidate.userId : null;
-    const viewingAsRole = candidate.viewingAsRole === 'friend' ? 'friend' : 'owner';
-    return { userId, viewingAsRole };
+    return { userId: typeof candidate.userId === 'string' ? candidate.userId : null };
   } catch {
     return null;
   }

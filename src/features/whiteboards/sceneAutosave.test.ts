@@ -85,7 +85,7 @@ describe('scene autosave', () => {
   it('saves as the viewer who made the edit, even if the flush happens later', async () => {
     const { autosave, save } = setup();
     autosave.change([el('a', 4)], '#ffffff', OWNER);
-    // e.g. the Owner toggles "Viewing as Friend" now; the page stops calling change() and the timer fires
+    // e.g. the viewer changes now; the page stops calling change() and the timer fires
     await vi.runAllTimersAsync();
     expect(save.mock.calls[0][1]).toBe(OWNER);
   });

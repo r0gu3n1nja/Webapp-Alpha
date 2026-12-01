@@ -81,7 +81,6 @@ export type Viewer = User | null;
 
 export interface SessionState {
   userId: string | null;
-  viewingAsRole: Role;
 }
 
 export interface DataEnvelope {

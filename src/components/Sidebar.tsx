@@ -6,7 +6,6 @@ import {
   Plus,
   Search,
   Settings,
-  Share2,
   ShieldCheck,
   Terminal,
   X,
@@ -16,7 +15,6 @@ import { useAuth } from '../auth/AuthContext';
 import { isOwner } from '../auth/permissions';
 import { useTheme } from '../context/ThemeContext';
 import { useTopics } from '../hooks/useTopics';
-import type { Role } from '../types/models';
 import styles from './Sidebar.module.css';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
@@ -35,17 +33,11 @@ export function Sidebar({
   mobileCloseButton = false,
   onCloseMobile,
 }: SidebarProps) {
-  const { currentUser, effectiveViewer, viewingAsRole, setViewingAsRole } = useAuth();
+  const { currentUser, effectiveViewer } = useAuth();
   const { theme } = useTheme();
   const { data: topics, loading: topicsLoading, error: topicsError } = useTopics();
 
   const viewerIsOwner = isOwner(effectiveViewer);
-  const canToggleViewingAs = currentUser?.role === 'owner';
-  const sharedLabel = viewerIsOwner ? 'Shared by me' : 'Shared with me';
-
-  const handleRoleToggle = (role: Role) => {
-    void setViewingAsRole(role);
-  };
 
   return (
     <aside className={styles.sidebar} aria-label="Primary navigation">
@@ -130,16 +122,6 @@ export function Sidebar({
           <span>Whiteboards</span>
         </NavLink>
         <NavLink
-          to="/shared"
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
-          }
-        >
-          <Share2 size={16} aria-hidden="true" />
-          <span>{sharedLabel}</span>
-        </NavLink>
-        <NavLink
           to="/settings"
           onClick={onNavigate}
           className={({ isActive }) =>
@@ -206,40 +188,9 @@ export function Sidebar({
           </div>
           <div className={styles.userMeta}>
             <span className={styles.userName}>{currentUser?.name ?? 'Signed out'}</span>
-            <span className={styles.userRole}>
-              {currentUser?.role === 'owner'
-                ? viewingAsRole === 'friend'
-                  ? 'Owner · Viewing as Friend'
-                  : 'Owner'
-                : 'Friend (read-only)'}
-            </span>
+            <span className={styles.userRole}>Owner</span>
           </div>
         </div>
-
-        {canToggleViewingAs ? (
-          <div className={styles.roleSwitch} role="group" aria-label="Viewing as role">
-            <button
-              type="button"
-              className={`${styles.roleOption} ${
-                viewingAsRole === 'owner' ? styles.roleOptionActive : ''
-              }`}
-              aria-pressed={viewingAsRole === 'owner'}
-              onClick={() => handleRoleToggle('owner')}
-            >
-              Owner
-            </button>
-            <button
-              type="button"
-              className={`${styles.roleOption} ${
-                viewingAsRole === 'friend' ? styles.roleOptionActive : ''
-              }`}
-              aria-pressed={viewingAsRole === 'friend'}
-              onClick={() => handleRoleToggle('friend')}
-            >
-              Friend
-            </button>
-          </div>
-        ) : null}
 
         <Link to="/signin" className={styles.switchAccountLink} onClick={onNavigate}>
           Switch account

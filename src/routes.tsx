@@ -6,7 +6,6 @@ import { PhasePlaceholder } from './components/PhasePlaceholder';
 import { AuthErrorScreen } from './features/auth/AuthErrorScreen';
 import { SignInPage } from './features/auth/SignInPage';
 import { PublicSharePage } from './features/sharing/PublicSharePage';
-import { SharedPlaceholderPage } from './features/sharing/SharedPlaceholderPage';
 
 // Route-level splitting keeps Markdown, Prism and the editors out of the initial bundle.
 const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
@@ -62,7 +61,6 @@ export function AppRoutes() {
           <Route path="/snippets/:id" element={<SnippetsPage />} />
           <Route path="/boards" element={<WhiteboardsListPage />} />
           <Route path="/boards/:id" element={<WhiteboardPage />} />
-          <Route path="/shared" element={<SharedPlaceholderPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route
             path="*"
