@@ -1,0 +1,55 @@
+name: Backup
+
+# Weekly encrypted dump of the hosted database. Never runs on pull requests:
+# the repo is public, so only the encrypted file is uploaded.
+on:
+  schedule:
+    - cron: "41 2 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Checked out so the CLI uses supabase/config.toml (Postgres major_version for pg_dump).
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - name: Dump roles, schema and data
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Set the SUPABASE_DB_URL and BACKUP_PASSPHRASE repository secrets"; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/dump"
+          cd "$RUNNER_TEMP/dump"
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f data.sql --use-copy --data-only
+      - name: Encrypt
+        shell: bash  # -eo pipefail, so a failed tar fails the step
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          name="learning-hub-$(date -u +%Y-%m-%d).tar.gz.gpg"
+          tar -czf - -C "$RUNNER_TEMP/dump" roles.sql schema.sql data.sql \
+            | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 3<<<"$BACKUP_PASSPHRASE" \
+                  --symmetric --cipher-algo AES256 -o "$RUNNER_TEMP/$name"
+          rm -rf "$RUNNER_TEMP/dump"
+          echo "BACKUP_FILE=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: db-backup
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          if-no-files-found: error

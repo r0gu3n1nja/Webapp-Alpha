@@ -1,0 +1,28 @@
+name: Keep-alive
+
+# Supabase Free pauses a project after a week without API activity.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call get_shared with a dummy token (returns null, reads no data)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Set the SUPABASE_URL and SUPABASE_ANON_KEY repository secrets"; exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 30 --retry 3 \
+            -X POST "${SUPABASE_URL%/}/rest/v1/rpc/get_shared" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"p_token":"keepalive"}'
