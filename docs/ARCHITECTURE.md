@@ -365,7 +365,8 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D3 | Sharing unit = a whole topic: one link opens a read-only topic view with page navigation; private pages stay hidden. The view also lists the topic's snippets and boards that are themselves `link`. Notes are never shown. Single-item links remain for snippets and boards. Rotating a link kills the old one. `get_shared` returns display fields only. |
 | D4 | Progress for share-link viewers: deferred (e.g. in the viewer's own browser). Owner progress unchanged. |
 | D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. |
-| D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. |
+| D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. Scope updated 2026-12-02 (D7). |
+| D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
 
 ### PR 5a — schema, RLS, share functions, tests (app unchanged)
 
@@ -522,6 +523,26 @@ Branch `phase5b-supabase-store`, 10 commits, build and tests passing after each.
 - Bundle: local `dist` contains no supabase-js code; Supabase builds load a separate 216 kB (55 kB gzip) chunk on first store call.
 
 **Not verified here**: a real magic-link round trip (needs the hosted project and email; part of the Owner's after-merge steps); M6 on boards in a browser (same `saveWithDraft` helper; the board path goes through the scene autosave); the local Supabase stack in this container (registry blob hosts are blocked), so CI is the gate for the contract tests.
+
+### PR 6 scope (decided 2026-12-02)
+
+Rules are in `docs/SPEC.md` → "PR 6 — Notion-like editor". How it meets today's code:
+
+| Area | Today | PR 6 |
+|---|---|---|
+| Page editing | `PageReaderPage` reads; `?edit=1` opens `PageSplitEditor` (textarea + preview, 650 ms autosave, M6 draft backup) | The Owner edits in place in the reader; the split view is removed. Autosave and `saveWithDraft` / `onPageHide` (M6) carry over unchanged |
+| Raw Markdown | Only editing mode | A toggle on the page between the block editor and a raw-Markdown textarea |
+| Import | `MarkdownImportModal` on the **topic** splits a file at `## ` into new pages | New **page-level** "Import .md": replace or append that page's content (the topic-level importer stays) |
+| New pages | `createPage` (private by default since 5b) | `/page` calls `createPage` in the same topic and inserts a link; no parent/child pages |
+| Links to items | Internal Markdown links resolved by `resolveInternalHref` ("Unavailable item" when hidden) | `/snippet` and `/whiteboard` blocks store `{ id, mode: embed \| link }` in a Markdown tag; the resolver also gates embeds |
+| Board preview | Full `WhiteboardCanvas` on `/boards/:id` only | Minimized read-only preview inside a page; must stay lazy (Excalidraw is ~1 MB) and must not load on pages without a board embed |
+
+**Interactions to design in PR 6 (not decided):**
+
+- **Share pages (5c):** `get_shared` returns snippets and boards **of the shared topic** that are `link`. An embed of a `link` item from **another** topic is not in that bundle; showing it needs either a bundle change (a 5a-style migration + pgTAP) or rendering it as "Unavailable item". Board previews on a share page need the scene, which today comes only from `get_shared_board` for boards of that topic.
+- **Search** (`runAuthorizedSearch`) should match the embed's resolved title, not the raw tag, the same way it handles internal links (L2).
+- **Leak check / tests:** add a page embedding a private snippet and a private board; anonymous and share views must show neither title.
+- **Notes and snippet descriptions:** whether they get the same editor is open (SPEC "Open").
 
 ## Config checklist
 
