@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useMemo } from 'react';
 import { Link, NavLink, useParams } from 'react-router-dom';
 import { CodeBlock } from '../../components/CodeBlock';
+import type { EmbedSource } from '../../components/ItemEmbed';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { PhasePlaceholder } from '../../components/PhasePlaceholder';
 import { TopicIcon } from '../../components/TopicIcon';
@@ -33,6 +34,18 @@ export function NotAvailable() {
 
 function useSharedResolver(view: SharedView, token: string): InternalLinkResolver {
   return useMemo(() => (href: string) => resolveSharedHref(href, view, token), [view, token]);
+}
+
+/** Embeds come only from the bundle: its snippets, and scenes of its boards via getSharedBoard. */
+function useSharedEmbeds(view: SharedView, token: string): EmbedSource {
+  return useMemo(
+    () => ({
+      live: false,
+      snippet: async (id) => (view.kind === 'topic' ? view.snippets.find((snippet) => snippet.id === id) ?? null : null),
+      board: async (id) => (view.kind === 'topic' && view.boards.some((board) => board.id === id) ? dataStore.getSharedBoard(token, id) : null),
+    }),
+    [view, token],
+  );
 }
 
 const base = (token: string) => `/s/${encodeURIComponent(token)}`;
@@ -123,6 +136,7 @@ function TopicOverview({ view, token }: { view: SharedTopicView; token: string }
 export function SharedPageRoute({ view, token }: ViewProps) {
   const { id } = useParams<{ id: string }>();
   const resolve = useSharedResolver(view, token);
+  const embeds = useSharedEmbeds(view, token);
   const index = view.kind === 'topic' ? view.pages.findIndex((page) => page.id === id) : -1;
   if (view.kind !== 'topic' || index < 0) {
     return <NotAvailable />;
@@ -150,7 +164,7 @@ export function SharedPageRoute({ view, token }: ViewProps) {
 
       <article className={styles.stack}>
         <h1 className={styles.title}>{page.title}</h1>
-        <MarkdownRenderer content={page.contentMd} resolveInternalLink={resolve} />
+        <MarkdownRenderer content={page.contentMd} resolveInternalLink={resolve} embedSource={embeds} />
         <nav className={styles.prevNext} aria-label="Previous and next page">
           {prev ? (
             <Link to={`${base(token)}/pages/${prev.id}`} className={styles.itemLink}>
@@ -179,12 +193,13 @@ export function SharedSnippetRoute({ view, token }: ViewProps) {
 
 function SnippetBody({ snippet, view, token }: ViewProps & { snippet: SharedSnippet }) {
   const resolve = useSharedResolver(view, token);
+  const embeds = useSharedEmbeds(view, token);
   return (
     <article className={styles.stack}>
       <h1 className={styles.title}>{snippet.title}</h1>
       {snippet.tags.length > 0 && <p className={styles.meta}>{snippet.tags.map((tag) => `#${tag}`).join(' ')}</p>}
       <CodeBlock code={snippet.code} language={snippet.language} />
-      {snippet.description.trim() && <MarkdownRenderer content={snippet.description} resolveInternalLink={resolve} />}
+      {snippet.description.trim() && <MarkdownRenderer content={snippet.description} resolveInternalLink={resolve} embedSource={embeds} />}
     </article>
   );
 }

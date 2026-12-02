@@ -34,6 +34,12 @@ describe('resolveInternalHref', () => {
 });
 
 describe('resolveLinkTextForSearch', () => {
+  it('searches snippet/board blocks by the resolved title, never a hidden one', () => {
+    expect(search('[snippet](/snippets/s1 "embed")\n\n[whiteboard](/boards/hidden "link")')).toBe(
+      'Open Snippet\n\nUnavailable item',
+    );
+  });
+
   it('replaces inline link text with the resolved label', () => {
     expect(search('See [Secret plan](/boards/hidden) and [x](/topics/t1).')).toBe(
       'See Unavailable item and Open Topic.',
