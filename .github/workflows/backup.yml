@@ -47,6 +47,20 @@ jobs:
                   --symmetric --cipher-algo AES256 -o "$RUNNER_TEMP/$name"
           rm -rf "$RUNNER_TEMP/dump"
           echo "BACKUP_FILE=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+      - name: Verify (decrypt and check the three dumps; nothing here is uploaded)
+        shell: bash
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          check="$RUNNER_TEMP/verify"
+          mkdir -p "$check"
+          trap 'rm -rf "$check"' EXIT
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 3<<<"$BACKUP_PASSPHRASE" \
+              -d "$BACKUP_FILE" | tar -xzvf - -C "$check"
+          for f in roles.sql schema.sql data.sql; do
+            [ -s "$check/$f" ] || { echo "::error::$f is missing or empty"; exit 1; }
+          done
+          ls -l "$check"
       - uses: actions/upload-artifact@v4
         with:
           name: db-backup
