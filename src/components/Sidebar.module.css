@@ -159,8 +159,7 @@
   gap: var(--space-2);
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);
-  flex: 1;
-  min-height: 0;
+  flex: 1; /* grows to push the user card down; never shrinks below its topics (the sidebar scrolls instead) */
 }
 
 .topicsHeader {
