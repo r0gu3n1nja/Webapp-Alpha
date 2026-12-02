@@ -1,0 +1,323 @@
+import { Editor, defaultValueCtx, editorViewOptionsCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx } from '@milkdown/kit/core';
+import type { Ctx } from '@milkdown/kit/ctx';
+import { block, BlockProvider } from '@milkdown/kit/plugin/block';
+import { history } from '@milkdown/kit/plugin/history';
+import { codeBlockSchema, commonmark } from '@milkdown/kit/preset/commonmark';
+import { gfm } from '@milkdown/kit/preset/gfm';
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
+import type { EditorState } from '@milkdown/kit/prose/state';
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
+import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
+import { $nodeSchema, $prose, $remark, $view, getMarkdown } from '@milkdown/kit/utils';
+import type { Link, Nodes, Paragraph, Parent } from 'mdast';
+import { itemBlockHref, readItemBlock } from '../../utils/itemBlock';
+import type { ItemBlock } from '../../utils/itemBlock';
+import { markdownStyle } from './markdownStyle';
+import styles from './MarkdownEditor.module.css';
+
+/** A node view's React content, rendered by MarkdownEditor through a portal into `dom`. */
+export interface PortalHost {
+  show(key: number, dom: HTMLElement, node: ProseNode, getPos: () => number | undefined): void;
+  hide(key: number): void;
+}
+
+export interface SlashState {
+  query: string;
+  /** Document range of the typed "/query". */
+  from: number;
+  to: number;
+  left: number;
+  top: number;
+  bottom: number;
+}
+
+export interface EditorSetup {
+  root: HTMLElement;
+  value: string;
+  ariaLabel: string;
+  placeholder: string;
+  portals: PortalHost;
+  onChange: (markdown: string) => void;
+  onSlash: (state: SlashState | null) => void;
+  /** Keys typed while the slash menu is open; return true to keep them from the editor. */
+  onSlashKey: (event: KeyboardEvent) => boolean;
+}
+
+// ---------- Snippet/board blocks ----------
+
+function paragraphItemBlock(node: Paragraph): ItemBlock | null {
+  const [link] = node.children;
+  if (node.children.length !== 1 || link.type !== 'link' || link.children.length !== 1) {
+    return null;
+  }
+  const [text] = link.children;
+  return text.type === 'text' ? readItemBlock(link.url, link.title, text.value) : null;
+}
+
+function liftItemBlocks(parent: Parent) {
+  parent.children.forEach((child: Nodes, index) => {
+    if (child.type === 'paragraph') {
+      const item = paragraphItemBlock(child);
+      if (item) {
+        parent.children[index] = { type: 'itemBlock', ...item } as unknown as Parent['children'][number];
+      }
+    } else if ('children' in child) {
+      liftItemBlocks(child);
+    }
+  });
+}
+
+const remarkItemBlock = $remark('remarkItemBlock', () => () => (tree) => liftItemBlocks(tree as Parent));
+
+const itemBlockSchema = $nodeSchema('itemBlock', () => ({
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  attrs: { kind: { default: 'snippet' }, id: { default: '' }, mode: { default: 'embed' } },
+  parseDOM: [
+    {
+      tag: 'div[data-item-block]',
+      getAttrs: (dom) => {
+        const data = (dom as HTMLElement).dataset;
+        return { kind: data.kind, id: data.id, mode: data.mode };
+      },
+    },
+  ],
+  toDOM: (node) => ['div', { 'data-item-block': '', 'data-kind': node.attrs.kind, 'data-id': node.attrs.id, 'data-mode': node.attrs.mode }],
+  parseMarkdown: {
+    match: (node) => node.type === 'itemBlock',
+    runner: (state, node, type) => {
+      const { kind, id, mode } = node as unknown as ItemBlock;
+      state.addNode(type, { kind, id, mode });
+    },
+  },
+  toMarkdown: {
+    match: (node) => node.type.name === 'itemBlock',
+    runner: (state, node) => {
+      const item = node.attrs as ItemBlock;
+      const link: Link = { type: 'link', url: itemBlockHref(item), title: item.mode, children: [{ type: 'text', value: item.kind }] };
+      state.addNode('paragraph', [link as never]);
+    },
+  },
+}));
+
+export const itemBlockType = (ctx: Ctx) => itemBlockSchema.type(ctx);
+
+// ---------- Node views rendered by React portals ----------
+
+let portalKeys = 0;
+
+function portalView(portals: PortalHost, build: (dom: HTMLElement) => { contentDOM?: HTMLElement; host: HTMLElement }) {
+  return (node: ProseNode, _view: EditorView, getPos: () => number | undefined): NodeView => {
+    const key = ++portalKeys;
+    const dom = document.createElement('div');
+    const { contentDOM, host } = build(dom);
+    portals.show(key, host, node, getPos);
+    return {
+      dom,
+      contentDOM,
+      update: (next) => {
+        if (next.type !== node.type) {
+          return false;
+        }
+        node = next;
+        portals.show(key, host, next, getPos);
+        return true;
+      },
+      destroy: () => portals.hide(key),
+      // The React part handles its own events; text edits only happen in contentDOM.
+      stopEvent: (event) => !contentDOM || !contentDOM.contains(event.target as globalThis.Node),
+      ignoreMutation: (mutation) => !contentDOM || !contentDOM.contains(mutation.target),
+    };
+  };
+}
+
+const itemBlockView = (portals: PortalHost) =>
+  $view(itemBlockSchema.node, () =>
+    portalView(portals, (dom) => {
+      dom.dataset.itemBlock = '';
+      dom.contentEditable = 'false';
+      return { host: dom };
+    }),
+  );
+
+const codeBlockView = (portals: PortalHost) =>
+  $view(codeBlockSchema.node, () =>
+    portalView(portals, (dom) => {
+      dom.className = styles.codeBlock;
+      const header = document.createElement('div');
+      header.contentEditable = 'false';
+      header.className = styles.codeHeader;
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      pre.append(code);
+      dom.append(header, pre);
+      return { host: header, contentDOM: code };
+    }),
+  );
+
+// ---------- Slash menu, placeholder, callouts, task toggles ----------
+
+const SLASH = /(?:^|\s)\/([a-z0-9]*)$/i;
+
+function slashState(view: EditorView): SlashState | null {
+  const { selection } = view.state;
+  const { $from } = selection;
+  if (!selection.empty || !view.hasFocus() || $from.parent.type.name !== 'paragraph') {
+    return null;
+  }
+  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼');
+  const match = SLASH.exec(before);
+  if (!match) {
+    return null;
+  }
+  const from = $from.pos - match[1].length - 1;
+  const coords = view.coordsAtPos(from);
+  return { query: match[1].toLowerCase(), from, to: $from.pos, left: coords.left, top: coords.top, bottom: coords.bottom };
+}
+
+const CALLOUTS: Record<string, string> = { 'tip:': styles.calloutTip, 'warning:': styles.calloutWarning, 'splunk analogy:': styles.calloutAnalogy };
+
+/** Same rule as MarkdownRenderer: a blockquote whose first paragraph starts with **Tip:** etc. */
+function calloutClass(quote: ProseNode): string | undefined {
+  const lead = quote.firstChild?.firstChild;
+  if (!lead?.isText || !lead.marks.some((mark) => mark.type.name === 'strong')) {
+    return undefined;
+  }
+  return CALLOUTS[(lead.text ?? '').trim().toLowerCase()];
+}
+
+function decorations(state: EditorState, placeholder: string): DecorationSet {
+  const decos: Decoration[] = [];
+  const { doc } = state;
+  const first = doc.firstChild;
+  if (doc.childCount === 1 && first?.isTextblock && first.content.size === 0) {
+    decos.push(Decoration.node(0, first.nodeSize, { class: styles.empty, 'data-placeholder': placeholder }));
+  }
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'blockquote') {
+      const className = calloutClass(node);
+      if (className) {
+        decos.push(Decoration.node(pos, pos + node.nodeSize, { class: className }));
+      }
+    }
+    return !node.isTextblock;
+  });
+  return DecorationSet.create(doc, decos);
+}
+
+function toggleTask(view: EditorView, pos: number, node: ProseNode) {
+  view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: !node.attrs.checked }));
+  return true;
+}
+
+function taskAtSelection(state: EditorState): { pos: number; node: ProseNode } | null {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name === 'list_item' && node.attrs.checked != null) {
+      return { pos: $from.before(depth), node };
+    }
+  }
+  return null;
+}
+
+function editingPlugin(setup: EditorSetup) {
+  return $prose(
+    (ctx) =>
+      new Plugin({
+        key: new PluginKey('learningHubEditing'),
+        view: () => ({
+          update: (view, prev) => {
+            setup.onSlash(slashState(view));
+            if (!prev.doc.eq(view.state.doc)) {
+              setup.onChange(getMarkdown()(ctx));
+            }
+          },
+        }),
+        props: {
+          decorations: (state) => decorations(state, setup.placeholder),
+          handleKeyDown: (view, event) => {
+            if (setup.onSlashKey(event)) {
+              return true;
+            }
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              const task = taskAtSelection(view.state);
+              return task ? toggleTask(view, task.pos, task.node) : false;
+            }
+            return false;
+          },
+          handleDOMEvents: {
+            blur: () => {
+              setup.onSlash(null);
+              return false;
+            },
+          },
+          // The checkbox is the list item's ::before box, so a click on it lands on the <li> itself.
+          handleClickOn: (view, _pos, node, nodePos, event, direct) =>
+            direct && node.type.name === 'list_item' && node.attrs.checked != null && event.target === view.nodeDOM(nodePos)
+              ? toggleTask(view, nodePos, node)
+              : false,
+        },
+      }),
+  );
+}
+
+// ---------- Markdown out, fidelity check ----------
+
+function stripPositions(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripPositions);
+  }
+  if (value && typeof value === 'object') {
+    const { position: _position, ...rest } = value as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(rest).map(([key, inner]) => [key, stripPositions(inner)]));
+  }
+  return value;
+}
+
+/** True when the editor writes back Markdown with the same structure (mdast) as `original`. */
+export function keepsStructure(editor: Editor, original: string): boolean {
+  return editor.action((ctx) => {
+    const remark = ctx.get(remarkCtx);
+    const same = (a: string, b: string) => JSON.stringify(stripPositions(remark.parse(a))) === JSON.stringify(stripPositions(remark.parse(b)));
+    return same(original, getMarkdown()(ctx));
+  });
+}
+
+export function createEditor(setup: EditorSetup): Promise<Editor> {
+  return Editor.make()
+    .config((ctx) => {
+      ctx.set(rootCtx, setup.root);
+      ctx.set(defaultValueCtx, setup.value);
+      ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, ...markdownStyle, handlers: { ...options.handlers, ...markdownStyle.handlers } }));
+      ctx.update(editorViewOptionsCtx, (options) => ({
+        ...options,
+        attributes: { class: styles.prose, role: 'textbox', 'aria-multiline': 'true', 'aria-label': setup.ariaLabel, spellcheck: 'true' },
+      }));
+      ctx.set(block.key, {
+        view: () => {
+          // Plain DOM: BlockProvider moves this element around, so React must not own it.
+          const handle = document.createElement('div');
+          handle.className = styles.dragHandle;
+          handle.textContent = '⠿';
+          handle.title = 'Drag to move';
+          handle.setAttribute('aria-hidden', 'true');
+          const provider = new BlockProvider({ ctx, content: handle });
+          return { update: () => provider.update(), destroy: () => provider.destroy() };
+        },
+      });
+    })
+    .use(commonmark)
+    .use(gfm)
+    .use(history)
+    .use(block)
+    .use(remarkItemBlock)
+    .use(itemBlockSchema)
+    .use(itemBlockView(setup.portals))
+    .use(codeBlockView(setup.portals))
+    .use(editingPlugin(setup))
+    .create();
+}
