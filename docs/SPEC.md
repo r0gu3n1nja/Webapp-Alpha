@@ -99,17 +99,24 @@ Pages carry `visibility` but never a `shareToken` (they are shared only through 
 | PR | Scope |
 |---|---|
 | **5a** | Supabase schema + RLS + triggers + `get_shared` functions, Owner-only access, pgTAP + API tests and a CI job. **App unchanged.** Merging deploys the migrations. |
-| **5b** | *(built, PR open)* Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
+| **5b** | *(done, merged)* Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
 | **5c** | `/s/:token` share page: read-only topic view with page navigation, linked snippets/boards; single snippet/board views. |
-| **6** | Notion-like editor (library comparison first). |
+| **6** | Notion-like editor: inline page editing, "/" menu with page/snippet/whiteboard blocks, Markdown toggle, Import .md (library comparison first). Scope below. |
 | **7** | Note images in Supabase Storage (private bucket, compressed on upload); keep-alive workflow; weekly encrypted backup. |
 | **8** | Search + Settings (full-text search, export JSON/Markdown, import JSON backup). |
 | **9** | Polish: responsive pass, state audit, accessibility in every theme, CSP in `vercel.json` (incl. `connect-src https://*.supabase.co`), README. |
 
-**PR 6 — Notion-like editor (recorded, not started)**
-- Markdown stays the stored format. One editor for pages, notes and snippet descriptions.
-- Slash menu: headings, checklist, code block with language, table, callout, image, divider, board/snippet links. Inline Markdown shortcuts. Block drag.
-- First compare **Milkdown**, **TipTap + a Markdown extension** and **BlockNote** on: Markdown round-trip fidelity (GFM tables, task lists, callouts, fenced code with language, internal links), React 19 support, bundle size (lazy chunk) and licence. **No paid add-ons** (no TipTap Pro, no TipTap Cloud / collaboration services).
+**PR 6 — Notion-like editor (scope decided 2026-12-02, not started)**
+- **Inline editing in the page** (the reader becomes the editor for the Owner; the split view goes). The stored format stays **Markdown**.
+- **"/" menu**: headings, lists, checklist, code block, table, callout, divider, image, plus:
+  - **/page** — creates a new **private** page in the same topic and inserts a link to it. Pages stay **flat** (no sub-pages).
+  - **/snippet** — an embedded snippet or a link to it.
+  - **/whiteboard** — an embedded, minimized, **read-only preview** of the board **or** a link; toggleable per block.
+- **Markdown toggle**: switch a page to raw Markdown editing and back.
+- **Import .md** on a page: **replace** or **append** the page's content.
+- **Embeds** are saved in the Markdown as a tag carrying the item id and the mode (embed or link); the exact syntax is chosen in the comparison step, must round-trip, and must stay readable as plain Markdown. Share pages show an embed **only if that item is itself shared** (`link`); otherwise "Unavailable item", as for internal links today.
+- **Library comparison first**: **Milkdown**, **TipTap + a Markdown extension** and **BlockNote** on Markdown round-trip fidelity (GFM tables, task lists, callouts, fenced code with language, internal links, the embed tag), React 19 support, bundle size (lazy chunk) and licence. **No paid add-ons** (no TipTap Pro, no TipTap Cloud / collaboration services).
+- **Open (from the earlier record, not in the 2026-12-02 scope; confirm before PR 6):** the same editor for notes and snippet descriptions; inline Markdown shortcuts (e.g. `## ` → heading); block drag.
 
 **Deferred**
 - Progress for share-link viewers (mild feature), e.g. kept in the viewer's own browser storage. Not scheduled.
