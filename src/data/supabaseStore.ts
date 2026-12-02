@@ -12,7 +12,8 @@ import type {
   Page,
   Progress,
   SearchResult,
-  SharedKind,
+  SharedBoard,
+  SharedView,
   Snippet,
   ThemeMode,
   Topic,
@@ -778,13 +779,27 @@ export class SupabaseStore implements DataStore {
     return viewer && query.trim() ? runAuthorizedSearch(await this.loadEnvelope(), viewer, query) : [];
   }
 
-  async getByShareToken(shareToken: string): Promise<SharedKind | null> {
-    if (!shareToken.trim()) {
+  async getShared(token: string): Promise<SharedView | null> {
+    if (!token.trim()) {
       return null;
     }
     const db = await this.db();
-    const shared = check<{ kind?: SharedKind } | null>(await db.rpc('get_shared', { p_token: shareToken }));
-    return shared?.kind ?? null;
+    const shared = check<SharedView | null>(await db.rpc('get_shared', { p_token: token }));
+    // The anonymous page renders whatever comes back, so accept only the three known shapes.
+    const ok =
+      (shared?.kind === 'topic' && Array.isArray(shared.pages)) ||
+      (shared?.kind === 'snippet' && !!shared.snippet) ||
+      (shared?.kind === 'whiteboard' && !!shared.board);
+    return ok ? shared : null;
+  }
+
+  async getSharedBoard(token: string, boardId: string): Promise<SharedBoard | null> {
+    // A malformed uuid is a 400 from the API, not null.
+    if (!token.trim() || !isUuid(boardId)) {
+      return null;
+    }
+    const db = await this.db();
+    return check<SharedBoard | null>(await db.rpc('get_shared_board', { p_token: token, p_board_id: boardId }));
   }
 
   async importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts> {

@@ -36,13 +36,16 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 
 `npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
 
-## Current Status — PR 5b (Supabase store, link-only model)
+## Current Status — PR 5c (share page)
+
+- **Share links** (`/s/:token`, no sign-in): a topic link opens a read-only topic overview (name, description, page list, `link` snippets and boards), pages (`/s/:token/pages/:id`, Markdown with disabled checkboxes, page list, prev/next), snippets (`/s/:token/snippets/:id`, Copy) and view-only boards (`/s/:token/boards/:id`). Snippet and board links open that single item. Private items and notes never show; links inside shared Markdown open only items in the share, everything else reads "Unavailable item". No edit controls, app navigation, progress or board export. `X-Robots-Tag: noindex` on `/s/*` (`vercel.json`).
+
+## PR 5b (Supabase store, link-only model)
 
 - **Link-only model**: visibility is `private` | `link`. The Friend role, friends list, "Viewing as" switch and `/shared` are gone; local data migrates to schema v2 (`friends` → `private`). Notes are never shared; pages are shared only through their topic's link; new pages are private.
 - **SupabaseStore** behind `VITE_DATA_BACKEND` (see Setup), Owner magic-link sign-in (no sign-up), "No access" for any other account, Sign out.
 - **One-time import** (Settings, Supabase mode): choose a JSON file holding the old `learning_hub_data` value; it is validated before anything is written and can be re-run safely.
 - **Saving on tab close (M6)**: editors save when the page is hidden or closed, behind a synchronous draft backup that is restored on the next visit if the save never finished.
-- The `/s/:token` page is still a placeholder (PR 5c).
 
 The phase notes below describe how features were first built; mentions of Friends there are historical.
 
@@ -102,7 +105,7 @@ src/
     notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal, NoteLinkWhiteboardModal
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
     whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
-    sharing/               # anonymous PublicSharePage (placeholder until PR 5c)
+    sharing/               # anonymous share views: PublicSharePage (layout, one fetch per token) + SharedViews
     search/                # QuickSearchModal
     settings/              # SettingsPage
   hooks/
@@ -130,7 +133,7 @@ Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates 
 
 ### Visibility Rules
 - **Owner** (the only account) can view and edit all owned items; nobody else signs in.
-- **Share links**: a topic link opens the topic's `link` pages and its `link` snippets and boards (PR 5c renders them); snippets and boards also have links of their own. Notes are never shared.
+- **Share links**: a topic link opens the topic's `link` pages and its `link` snippets and boards ; snippets and boards also have links of their own. Notes are never shared.
 - **Pages** have no link of their own and are private by default, also in `link` topics. A page's effective visibility is the stricter of its topic and itself.
 - **Share token revocation**: leaving `'link'` clears `shareToken`; coming back issues a new one, so old URLs stay dead. With Supabase the database issues and clears tokens.
 - Linked topic/page titles and internal Markdown links (`/boards/:id`, `/topics/...`) render as `"Unavailable item"` whenever the viewer cannot access the target.
@@ -141,7 +144,7 @@ Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates 
 
 - **Local mode is a demo**: data stays in the browser and "Continue as demo Owner" is a mock sign-in. Production runs on Supabase with magic-link sign-in.
 - **Images in Notes (local image upload → Supabase Storage)**: Note images currently accept external `http://` / `https://` URLs only; local image uploads and binary attachments will be backed by Supabase Storage rather than `data:` URLs in `localStorage`.
-- **Remaining planned screens**: the `/s/:shareToken` renderer (PR 5c); JSON/Markdown export and backup import (PR 8).
+- **Remaining planned screens**: JSON/Markdown export and backup import (PR 8). Share-link viewers have no progress (deferred).
 - **Local mode storage is `localStorage` (~5 MB)**: boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
 - **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
 - **No Content Security Policy yet**: a full CSP comes later as Vercel security headers in `vercel.json` (Phase 7).

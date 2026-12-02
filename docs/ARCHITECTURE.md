@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase5b-supabase-store` (PR 5b). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase5c-share-page` (PR 5c). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,9 +8,9 @@ Snapshot of the code on branch `phase5b-supabase-store` (PR 5b). The sections fr
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 82 tests pass, 10 skipped: `permissions`, `store`, `drafts`, `ownerImport`, `markdownChecklist`, `internalLinks`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (10 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
-| `npm run build` | Passes. Main chunk 327 kB (local mode); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; Excalidraw lazy on `/boards/:id` only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
-| `npm run leak-check` | Passes (see [PR 5b status](#pr-5b-status-built)). |
+| `npm test` (Vitest) | 91 tests pass, 11 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `markdownChecklist`, `internalLinks`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (11 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; Excalidraw lazy on `/boards/:id` only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
+| `npm run leak-check` | Passes (see [PR 5c status](#pr-5c-status-built)). |
 
 ## Folder map
 
@@ -49,12 +49,12 @@ src/
 
 - `ThemeProvider` sets `data-theme` on the document; theme stored via `dataStore.saveTheme`.
 - `ToastProvider` exposes `showToast(message, tone, action?)`.
-- `AuthProvider` wraps every route **except** `/s/:shareToken`, so the public route never auto-signs-in. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load (with "Back up and reset" when local data is unreadable) or when a signed-in account is not the Owner ("No access" + Sign out), and sends signed-out visitors to `/signin`.
+- `AuthProvider` wraps every route **except** `/s/:token/*`, so share views never sign in or read the Owner's data. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load (with "Back up and reset" when local data is unreadable) or when a signed-in account is not the Owner ("No access" + Sign out), and sends signed-out visitors to `/signin`.
 - `AppShell` wraps its `<Outlet />` in `Suspense` for the lazy screens.
 
 | Route | Screen |
 |---|---|
-| `/s/:shareToken` | `PublicSharePage` — resolves the token's kind, renders a placeholder (no content) until PR 5c |
+| `/s/:token/*` | `PublicSharePage` (lazy) — one `getShared` per token, then nested routes: index (topic overview, or the single snippet/board), `pages/:id`, `snippets/:id`, `boards/:id` (`getSharedBoard`); anything else "Not available" |
 | `/signin` | `SignInPage` — local: "Continue as demo Owner"; Supabase: email form for a magic link |
 | `/` | `HomePage` |
 | `/topics/:topicId` | `TopicOverviewPage` |
@@ -81,7 +81,8 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
 | Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard`, `updateWhiteboard`, `deleteWhiteboard` |
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
-| Other | `getByShareToken` (kind only: `topic` \| `snippet` \| `whiteboard`), `search`, `importBackup` (Supabase only), `resetDemoData` and `recoverUnreadableData` (local only), `subscribe` |
+| Share (anonymous) | `getShared(token)` → `SharedView \| null`; `getSharedBoard(token, boardId)` → `SharedBoard \| null` |
+| Other | `search`, `importBackup` (Supabase only), `resetDemoData` and `recoverUnreadableData` (local only), `subscribe` |
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
@@ -125,7 +126,7 @@ Matches the SPEC data model (link-only: `Visibility = 'private' | 'link'`; `Page
 - `Viewer = User | null` (`null` = anonymous or signed out).
 - `DataEnvelope { schemaVersion, users, topics, pages, notes, snippets, whiteboards, progress }`.
 - `SessionState { userId: string | null }` (local mode only).
-- `SharedKind` (returned by `getByShareToken`; replaced by the `get_shared` bundle in 5c), `SearchResult` (`visibility` optional: notes have none), `TopicProgressSummary`.
+- `SharedView` (the `get_shared` JSON: `topic` bundle, single `snippet` or `whiteboard`) and `SharedBoard { title, scene, updatedAt }`; display fields only, `SearchResult` (`visibility` optional: notes have none), `TopicProgressSummary`.
 
 ## Decisions (confirmed by the Owner)
 
@@ -150,7 +151,7 @@ Matches the SPEC data model (link-only: `Visibility = 'private' | 'link'`; `Page
 | Q7 | Theme stays in its own key `learning_hub_prefs` as a device preference; recorded in SPEC | Done (SPEC) |
 | Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
 | Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Done — `1217508`, `712728d` |
-| Q10 | `/s/:shareToken` public renderer | Phase 5 |
+| Q10 | `/s/:token` public renderer | Done in PR 5c |
 | M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Done in PR 5b (both) |
 | L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth (Owner magic link only) | Done in PR 5b (`getUsers` removed; local mode keeps the demo sign-in) |
 | L9 | Split `NoteEditorPane` (712 lines), `store.ts` (639), `SnippetEditorPane` (561), `TopicOverviewPage` (466) | When a phase next changes each file |
@@ -524,6 +525,23 @@ Branch `phase5b-supabase-store`, 10 commits, build and tests passing after each.
 
 **Not verified here**: a real magic-link round trip (needs the hosted project and email; part of the Owner's after-merge steps); M6 on boards in a browser (same `saveWithDraft` helper; the board path goes through the scene autosave); the local Supabase stack in this container (registry blob hosts are blocked), so CI is the gate for the contract tests.
 
+### PR 5c status (built)
+
+Branch `phase5c-share-page`, one commit per concern, build and tests passing after each.
+
+| Area | What |
+|---|---|
+| Data | `getShared` / `getSharedBoard` replace `getByShareToken`. Supabase: `rpc('get_shared')` with a shape check on `kind`, `rpc('get_shared_board')` only for a UUID `boardId` (a malformed one would be a 400). Local: pure `buildSharedView` / `buildSharedBoard` in `src/data/sharedView.ts`, mirroring the SQL (same items, keys and order; a board's `pageId` only if that page is listed; never notes). |
+| Links | `resolveSharedHref` (`utils/internalLinks.ts`) resolves links in shared Markdown only from the bundle: pages, snippets, boards → `/s/:token/...`; notes, the topic and hidden items → "Unavailable item", no title. `InternalLinkResolution.to` (optional); `MarkdownRenderer` links to `to ?? href`. Single snippet/board links resolve nothing. |
+| UI | `features/sharing/PublicSharePage.tsx` (layout + routes) and `SharedViews.tsx`. Read-only Markdown (no `onToggleTaskLine`, so checkboxes are disabled), `CodeBlock` Copy, lazy `WhiteboardCanvas` in view mode. In view mode the canvas also turns off Excalidraw's own **Export image** and **Save to** menu items. No edit controls, no app links, no progress. |
+| Host | `vercel.json`: `X-Robots-Tag: noindex` on `/s/(.*)`. |
+
+**Verified**
+
+- Unit: `sharedView.test.ts` (exact keys, no `PRIVATE-` marker, `pageId` null for a private page, `null` for private, rotated, junk and empty tokens, `buildSharedBoard` refusals); `internalLinks.test.ts` (`resolveSharedHref`).
+- Contract (CI `supabase` job): as anon, `get_shared` returns exact keys, only link items, no `PRIVATE-` marker, board `pageId` null; `get_shared_board` returns the scene, refuses private boards, junk tokens, a board token and a malformed id; leaving `link` kills both. Not run in this container (no Docker); CI is the gate.
+- Leak check (production build, local mode): 20 anonymous share routes, each with expected `LINK-` titles or "Not available"; never `PRIVATE-` text, editable fields, live checkboxes, buttons other than Copy, links into the app, or an export item in the board menu; shared links point at `/s/:token/...`. Mutation check: putting back the export menu, linking to `href`, letting private pages into the bundle, and resolving notes each fail it.
+
 ### PR 6 scope (decided 2026-12-02)
 
 Rules are in `docs/SPEC.md` → "PR 6 — Notion-like editor". How it meets today's code:
@@ -542,7 +560,7 @@ Rules are in `docs/SPEC.md` → "PR 6 — Notion-like editor". How it meets toda
 - **Share pages (5c):** `get_shared` returns snippets and boards **of the shared topic** that are `link`. An embed of a `link` item from **another** topic is not in that bundle; showing it needs either a bundle change (a 5a-style migration + pgTAP) or rendering it as "Unavailable item". Board previews on a share page need the scene, which today comes only from `get_shared_board` for boards of that topic.
 - **Search** (`runAuthorizedSearch`) should match the embed's resolved title, not the raw tag, the same way it handles internal links (L2).
 - **Leak check / tests:** add a page embedding a private snippet and a private board; anonymous and share views must show neither title.
-- **Notes and snippet descriptions:** whether they get the same editor is open (SPEC "Open").
+- **Notes and snippet descriptions:** same editor (SPEC, confirmed 2026-12-02), with inline Markdown shortcuts; block drag only if the chosen library supports it cheaply.
 
 ## Config checklist
 

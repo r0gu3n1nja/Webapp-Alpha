@@ -1,8 +1,9 @@
 // Leak check (local mode, production build). Run after `npm run build`:  npm run leak-check
-// Loads fixture data into the browser, then visits the app as an anonymous share-link visitor,
-// as a signed-out visitor and as the Owner (positive control). Fails if a private title
-// shows up where it must not, if the link-only model shows a "Friends" leftover, if a
-// v1 'friends' item survives migration, or if the page talks to any unexpected host
+// Loads fixture data into the browser, then walks every share route anonymously, visits the app
+// signed out and as the Owner (positive control). Fails if PRIVATE- text (private items, notes)
+// or an edit control or app link shows on a share view, if a LINK- title the share view should
+// show is missing, if the link-only model shows a "Friends" leftover, if a v1 'friends' item
+// survives migration, or if the page talks to any host but the app origin and Google Fonts
 // (Supabase included: local mode must make no Supabase requests).
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
@@ -24,28 +25,38 @@ const base = (n, visibility, shareToken) => ({
 });
 
 const TOK = { topic: id(901), snippet: id(902), board: id(903) };
-const linkTopic = { ...base(1, 'link', TOK.topic), name: 'LINK-topic', description: 'shared', color: '#14B8A6', icon: 'shield', order: 0 };
+const linkTopic = { ...base(1, 'link', TOK.topic), name: 'LINK-topic', description: 'LINK-topic-description', color: '#14B8A6', icon: 'shield', order: 0 };
 const privTopic = { ...base(2, 'private'), name: 'PRIVATE-topic', description: 'PRIVATE-topic-description', color: '#DC2626', icon: 'lock', order: 1 };
-const linkPage = { ...base(11, 'link'), topicId: linkTopic.id, title: 'LINK-page', contentMd: 'shared body', order: 0 };
 const privPageInLink = { ...base(12, 'private'), topicId: linkTopic.id, title: 'PRIVATE-page-in-link-topic', contentMd: 'PRIVATE-body', order: 1 };
 const privPage = { ...base(13, 'link'), topicId: privTopic.id, title: 'PRIVATE-page-in-private-topic', contentMd: 'PRIVATE-body-2', order: 0 };
+const note = { ...base(21), title: 'PRIVATE-note', contentMd: `PRIVATE-note-body [x](/topics/${privTopic.id})`, tags: ['PRIVATE-tag'], topicId: linkTopic.id, pageId: id(11) };
+const linkSnippet = { ...base(31, 'link', TOK.snippet), title: 'LINK-snippet', language: 'bash', code: 'echo LINK-code', description: `See [PRIVATE-in-desc](/notes/${note.id})`, tags: ['LINK-tag'], topicId: linkTopic.id };
+const privSnippet = { ...base(32, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: 'echo PRIVATE-code', description: '', tags: [], topicId: linkTopic.id };
+const boardOnPrivPage = { ...base(41, 'link', TOK.board), title: 'LINK-board-on-private-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: privPageInLink.id };
+const boardOnLinkPage = { ...base(43, 'link'), title: 'LINK-board-on-link-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: id(11) };
+const privBoard = { ...base(42, 'private'), title: 'PRIVATE-board', scene: { elements: [] }, topicId: linkTopic.id };
+// Link text that names private items must never show: the renderer replaces it with the resolved label.
+const linkPage = {
+  ...base(11, 'link'), topicId: linkTopic.id, title: 'LINK-page', order: 0,
+  contentMd: [
+    'LINK-page-body',
+    '',
+    `- [x] done`,
+    `- [PRIVATE-a](/topics/${linkTopic.id}/${privPageInLink.id}) [PRIVATE-b](/notes/${note.id}) [PRIVATE-c](/topics/${linkTopic.id})`,
+    `- [PRIVATE-d](/snippets/${privSnippet.id}) [PRIVATE-e](/boards/${privBoard.id}) [PRIVATE-f](/topics/${privTopic.id}/${privPage.id})`,
+    `- [s](/snippets/${linkSnippet.id}) [b](/boards/${boardOnLinkPage.id}) [p](/topics/${linkTopic.id}/${id(14)})`,
+  ].join('\n'),
+};
+const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second', order: 2 };
 
 const V2 = {
   schemaVersion: 2,
   users: [OWNER],
   topics: [linkTopic, privTopic],
-  pages: [linkPage, privPageInLink, privPage],
-  notes: [
-    { ...base(21), title: 'PRIVATE-note', contentMd: `Links: [x](/topics/${privTopic.id}) [y](/topics/${linkTopic.id}/${privPageInLink.id})`, tags: ['PRIVATE-tag'], topicId: linkTopic.id, pageId: linkPage.id },
-  ],
-  snippets: [
-    { ...base(31, 'link', TOK.snippet), title: 'LINK-snippet', language: 'bash', code: 'echo shared', description: '', tags: [], topicId: linkTopic.id },
-    { ...base(32, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: 'echo PRIVATE-code', description: '', tags: [], topicId: linkTopic.id },
-  ],
-  whiteboards: [
-    { ...base(41, 'link', TOK.board), title: 'LINK-board-on-private-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: privPageInLink.id },
-    { ...base(42, 'private'), title: 'PRIVATE-board', scene: { elements: [] }, topicId: privTopic.id },
-  ],
+  pages: [linkPage, privPageInLink, privPage, linkPage2],
+  notes: [note],
+  snippets: [linkSnippet, privSnippet],
+  whiteboards: [boardOnPrivPage, privBoard, boardOnLinkPage],
   progress: [{ userId: OWNER.id, pageId: linkPage.id, completedAt: T0 }],
 };
 
@@ -62,8 +73,9 @@ const V1 = {
   progress: [],
 };
 
-const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, 'PRIVATE-note', 'PRIVATE-snippet', 'PRIVATE-board', 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
-const ALL_TITLES = [...PRIVATE_TITLES, linkTopic.name, linkPage.title, 'LINK-snippet', 'LINK-board-on-private-page'];
+const LINK_TITLES = [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title];
+const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, note.title, privSnippet.title, privBoard.title, 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
+const ALL_TITLES = [...PRIVATE_TITLES, ...LINK_TITLES];
 
 const APP_ROUTES = [
   '/', '/notes', '/snippets', '/boards', '/settings', '/shared', '/no-such-route',
@@ -73,7 +85,29 @@ const APP_ROUTES = [
   ...V2.snippets.map((s) => `/snippets/${s.id}`),
   ...V2.whiteboards.map((b) => `/boards/${b.id}`),
 ];
-const SHARE_ROUTES = [...Object.values(TOK), 'old-page-token', 'not-a-token', privTopic.id].map((t) => `/s/${t}`);
+
+// Every share route, with what it must show: titles (positive control) or "Not available".
+const T = `/s/${TOK.topic}`;
+const SHARE_ROUTES = [
+  [T, [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title]],
+  [`${T}/pages/${linkPage.id}`, [linkPage.title, linkPage2.title, 'LINK-page-body', 'Unavailable item']],
+  [`${T}/pages/${linkPage2.id}`, [linkPage2.title]],
+  [`${T}/pages/${privPageInLink.id}`, null],
+  [`${T}/pages/${privPage.id}`, null],
+  [`${T}/snippets/${linkSnippet.id}`, [linkSnippet.title, 'LINK-code', 'Unavailable item']],
+  [`${T}/snippets/${privSnippet.id}`, null],
+  [`${T}/boards/${boardOnPrivPage.id}`, [boardOnPrivPage.title]],
+  [`${T}/boards/${boardOnLinkPage.id}`, [boardOnLinkPage.title]],
+  [`${T}/boards/${privBoard.id}`, null],
+  [`${T}/notes/${note.id}`, null],
+  [`/s/${TOK.snippet}`, [linkSnippet.title, 'LINK-code']],
+  [`/s/${TOK.snippet}/pages/${linkPage.id}`, null],
+  [`/s/${TOK.board}`, [boardOnPrivPage.title]],
+  [`/s/${TOK.board}/boards/${boardOnPrivPage.id}`, null],
+  ...['old-page-token', 'not-a-token', privTopic.id, linkTopic.id, note.id].map((t) => [`/s/${t}`, null]),
+];
+// The page's internal links point into the share view, never into the app.
+const SHARED_LINKS = [`${T}/snippets/${linkSnippet.id}`, `${T}/boards/${boardOnLinkPage.id}`, `${T}/pages/${linkPage2.id}`];
 
 const failures = [];
 const fail = (message) => failures.push(message);
@@ -121,15 +155,47 @@ async function newPage(browser, { envelope, session }) {
 async function run() {
   const browser = await chromium.launch();
   try {
-    // 1. Anonymous share-link visitor: no private title anywhere. 5b's /s/ page is a placeholder,
-    //    so no title at all may show; 5c relaxes this to PRIVATE-only.
+    // 1. Anonymous share views: never PRIVATE- text, edit controls or app links; LINK- titles where expected.
     {
       const { context, page } = await newPage(browser, { envelope: V2 });
-      for (const route of SHARE_ROUTES) {
+      const seenAll = new Set();
+      for (const [route, expected] of SHARE_ROUTES) {
         await page.goto(ORIGIN + route);
+        if (route.includes('/boards/') || route === `/s/${TOK.board}`) {
+          if (expected) await page.waitForSelector('canvas', { timeout: 15000 }).catch(() => fail(`${route}: board canvas never loaded`));
+        }
         const seen = await snapshot(page);
-        for (const title of ALL_TITLES) if (seen.includes(title)) fail(`anonymous ${route} shows "${title}"`);
+        const menu = page.locator('.excalidraw [data-testid="main-menu-trigger"]');
+        if (expected && (await menu.count())) {
+          await menu.click();
+          const items = await page.locator('.excalidraw .dropdown-menu').innerText();
+          if (/Export|Save to/i.test(items)) fail(`anonymous ${route} board menu offers export: ${items.replace(/\s+/g, ' ')}`);
+          await page.keyboard.press('Escape');
+        }
+        if (seen.includes('PRIVATE-')) fail(`anonymous ${route} shows PRIVATE- text: ${seen.match(/PRIVATE-[\w-]*/)[0]}`);
+        for (const title of expected ?? []) if (!seen.includes(title)) fail(`anonymous ${route} is missing "${title}"`);
+        if (!expected && !seen.includes('Not available')) fail(`anonymous ${route} does not say "Not available"`);
+        if (!expected) for (const title of LINK_TITLES) if (seen.includes(title)) fail(`anonymous ${route} shows "${title}"`);
+        for (const title of LINK_TITLES) if (seen.includes(title)) seenAll.add(title);
+
+        const controls = await page.evaluate(() => ({
+          editable: [...document.querySelectorAll('textarea, select, [contenteditable="true"], input:not([type="checkbox"])')]
+            .filter((el) => !el.closest('.excalidraw')).length,
+          liveCheckboxes: document.querySelectorAll('input[type="checkbox"]:not([disabled])').length,
+          buttons: [...document.querySelectorAll('button')].filter((b) => !b.closest('.excalidraw')).map((b) => b.innerText.trim()),
+          appLinks: [...document.querySelectorAll('a[href]')]
+            .map((a) => a.getAttribute('href'))
+            .filter((href) => href.startsWith('/') && !href.startsWith('/s/')),
+        }));
+        if (controls.editable || controls.liveCheckboxes) fail(`anonymous ${route} has edit controls: ${JSON.stringify(controls)}`);
+        const extra = controls.buttons.filter((text) => !/^(Copy|Copied)$/.test(text));
+        if (extra.length) fail(`anonymous ${route} has buttons besides Copy: ${extra.join(', ')}`);
+        if (controls.appLinks.length) fail(`anonymous ${route} links into the app: ${controls.appLinks.join(', ')}`);
+        if (route === `${T}/pages/${linkPage.id}`) {
+          for (const href of SHARED_LINKS) if (!seen.includes(`href="${href}"`)) fail(`shared page link to ${href} missing`);
+        }
       }
+      for (const title of LINK_TITLES) if (!seenAll.has(title)) fail(`positive control: share views never showed "${title}"`);
       await context.close();
     }
 

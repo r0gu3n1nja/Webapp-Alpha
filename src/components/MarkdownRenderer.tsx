@@ -280,7 +280,7 @@ export function MarkdownRenderer({
               );
             }
             return (
-              <Link to={href} className={styles.link}>
+              <Link to={resolved.to ?? href} className={styles.link}>
                 {resolved.label}
               </Link>
             );

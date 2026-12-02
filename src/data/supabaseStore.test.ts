@@ -56,11 +56,11 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect(topic.name).toBe(`${run} topic`);
     expect(topic.ownerId).toBe(OWNER_ID);
     expect(topic.shareToken).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await store.getByShareToken(topic.shareToken!)).toBe('topic');
+    expect((await store.getShared(topic.shareToken!))?.kind ?? null).toBe('topic');
 
     const hidden = await store.updateTopic(owner, topic.id, { visibility: 'private' });
     expect(hidden.shareToken).toBeUndefined();
-    expect(await store.getByShareToken(topic.shareToken!)).toBeNull();
+    expect((await store.getShared(topic.shareToken!))?.kind ?? null).toBeNull();
 
     const relinked = await store.updateTopic(owner, topic.id, { visibility: 'link', name: 'renamed' });
     expect(relinked.shareToken).toBeTruthy();
@@ -120,14 +120,14 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     const snippet = await store.createSnippet(owner, { title: `${run} snippet`, language: 'Bash' });
     expect(snippet.visibility).toBe('private');
     const linked = await store.updateSnippet(owner, snippet.id, { visibility: 'link' });
-    expect(await store.getByShareToken(linked.shareToken!)).toBe('snippet');
+    expect((await store.getShared(linked.shareToken!))?.kind ?? null).toBe('snippet');
 
     const scene = { elements: [{ id: 'r1', type: 'rectangle', text: 'Ünïcode 学习' }], appState: { viewBackgroundColor: '#123456' } };
     const board = await store.createWhiteboard(owner, { title: `${run} board` });
     await store.updateWhiteboard(owner, board.id, { scene, visibility: 'link' });
     const loaded = await store.getWhiteboard(owner, board.id);
     expect(loaded?.scene).toEqual(scene);
-    expect(await store.getByShareToken(loaded!.shareToken!)).toBe('whiteboard');
+    expect((await store.getShared(loaded!.shareToken!))?.kind ?? null).toBe('whiteboard');
     expect((await store.getWhiteboards(owner)).find((b) => b.id === board.id)?.scene).toBeNull();
 
     expect((await store.search(owner, `${run} snippet`)).map((r) => r.id)).toEqual([snippet.id]);
@@ -188,12 +188,60 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await strangerStore.signOut();
   });
 
+  it('serves get_shared and get_shared_board to an anonymous visitor: link items only, display fields only', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} LINK-topic`, description: 'd', color: '#14B8A6', visibility: 'link' });
+    const page = await store.createPage(owner, { topicId: topic.id, title: 'LINK-page', contentMd: 'body', visibility: 'link' });
+    const hiddenPage = await store.createPage(owner, { topicId: topic.id, title: 'PRIVATE-page', contentMd: 'PRIVATE-body' });
+    const snippets = [
+      await store.createSnippet(owner, { title: 'LINK-snippet', topicId: topic.id, visibility: 'link' }),
+      await store.createSnippet(owner, { title: 'PRIVATE-snippet', code: 'PRIVATE-code', topicId: topic.id }),
+    ];
+    const note = await store.createNote(owner, { title: 'PRIVATE-note', contentMd: 'PRIVATE-note-body', topicId: topic.id, pageId: page.id });
+    const scene = { elements: [{ id: 'e1', type: 'text', text: 'LINK-scene' }] };
+    const board = await store.createWhiteboard(owner, { title: 'LINK-board', topicId: topic.id, pageId: hiddenPage.id, visibility: 'link' });
+    await store.updateWhiteboard(owner, board.id, { scene });
+    const hiddenBoard = await store.createWhiteboard(owner, { title: 'PRIVATE-board', topicId: topic.id });
+
+    const anon = new SupabaseStore('supabase');
+    const view = await anon.getShared(topic.shareToken!);
+    expect(view?.kind).toBe('topic');
+    if (view?.kind !== 'topic') return;
+    expect(Object.keys(view).sort()).toEqual(['boards', 'kind', 'pages', 'snippets', 'topic']);
+    expect(Object.keys(view.topic).sort()).toEqual(['color', 'description', 'icon', 'name', 'updatedAt']);
+    expect(view.pages.map((p) => [p.id, p.title, p.contentMd])).toEqual([[page.id, 'LINK-page', 'body']]);
+    expect(Object.keys(view.pages[0]).sort()).toEqual(['contentMd', 'id', 'order', 'title', 'updatedAt']);
+    expect(view.snippets.map((s) => s.title)).toEqual(['LINK-snippet']);
+    expect(Object.keys(view.snippets[0]).sort()).toEqual(['code', 'description', 'id', 'language', 'tags', 'title', 'updatedAt']);
+    expect(view.boards.map((b) => [b.id, b.title, b.pageId])).toEqual([[board.id, 'LINK-board', null]]);
+    expect(JSON.stringify(view)).not.toContain('PRIVATE-');
+
+    expect(await anon.getSharedBoard(topic.shareToken!, board.id)).toEqual({ title: 'LINK-board', scene, updatedAt: expect.any(String) });
+    expect(await anon.getSharedBoard(topic.shareToken!, hiddenBoard.id)).toBeNull();
+    expect(await anon.getSharedBoard(topic.shareToken!, 'not-a-uuid')).toBeNull();
+    expect(await anon.getSharedBoard('junk', board.id)).toBeNull();
+    expect(await anon.getSharedBoard(board.shareToken!, board.id)).toBeNull(); // a board token is not a topic token
+    expect(await anon.getShared('junk')).toBeNull();
+
+    // Leaving link kills the token; coming back issues a new one.
+    const relinked = await store.updateTopic(owner, topic.id, { visibility: 'private' }).then(() =>
+      store.updateTopic(owner, topic.id, { visibility: 'link' }),
+    );
+    expect(await anon.getShared(topic.shareToken!)).toBeNull();
+    expect(await anon.getSharedBoard(topic.shareToken!, board.id)).toBeNull();
+    expect((await anon.getShared(relinked.shareToken!))?.kind).toBe('topic');
+    for (const s of snippets) await store.deleteSnippet(owner, s.id);
+    await store.deleteNote(owner, note.id);
+    await store.deleteWhiteboard(owner, board.id);
+    await store.deleteWhiteboard(owner, hiddenBoard.id);
+    await store.deleteTopic(owner, topic.id);
+  });
+
   it('lets an anonymous visitor resolve share tokens but read no tables', async () => {
     const topic = await store.createTopic(owner, { name: `${run} anon`, description: '', color: '#14B8A6', visibility: 'link' });
     const anon = new SupabaseStore('supabase');
     expect(await anon.getCurrentUser()).toBeNull();
-    expect(await anon.getByShareToken(topic.shareToken!)).toBe('topic');
-    expect(await anon.getByShareToken('00000000-0000-0000-0000-000000000000')).toBeNull();
+    expect((await anon.getShared(topic.shareToken!))?.kind ?? null).toBe('topic');
+    expect((await anon.getShared('00000000-0000-0000-0000-000000000000'))?.kind ?? null).toBeNull();
     expect(await anon.getTopics(null)).toEqual([]);
     await store.deleteTopic(owner, topic.id);
   });

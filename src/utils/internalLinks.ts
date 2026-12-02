@@ -1,8 +1,11 @@
+import type { SharedView } from '../types/models';
 import { UNAVAILABLE_ITEM_LABEL } from './unavailableItem';
 
 export interface InternalLinkResolution {
   accessible: boolean;
   label: string;
+  /** Where the link goes when it differs from its href (share pages). */
+  to?: string;
 }
 
 /** Titles the current viewer may see, keyed by id (pages by `topicId/pageId`). */
@@ -14,16 +17,33 @@ export interface AccessibleTitleIndex {
   whiteboards: Map<string, string>;
 }
 
-const INTERNAL_PATHS: ReadonlyArray<{
-  pattern: RegExp;
-  lookup: (index: AccessibleTitleIndex, match: RegExpExecArray) => string | undefined;
-}> = [
-  { pattern: /^\/boards\/([^/?#]+)$/, lookup: (index, m) => index.whiteboards.get(m[1]) },
-  { pattern: /^\/topics\/([^/?#]+)\/([^/?#]+)$/, lookup: (index, m) => index.pages.get(`${m[1]}/${m[2]}`) },
-  { pattern: /^\/topics\/([^/?#]+)$/, lookup: (index, m) => index.topics.get(m[1]) },
-  { pattern: /^\/notes\/([^/?#]+)$/, lookup: (index, m) => index.notes.get(m[1]) },
-  { pattern: /^\/snippets\/([^/?#]+)$/, lookup: (index, m) => index.snippets.get(m[1]) },
+type ItemKind = 'topic' | 'page' | 'note' | 'snippet' | 'board';
+
+const INTERNAL_PATHS: ReadonlyArray<[RegExp, ItemKind, keyof AccessibleTitleIndex]> = [
+  [/^\/boards\/([^/?#]+)$/, 'board', 'whiteboards'],
+  [/^\/topics\/([^/?#]+)\/([^/?#]+)$/, 'page', 'pages'],
+  [/^\/topics\/([^/?#]+)$/, 'topic', 'topics'],
+  [/^\/notes\/([^/?#]+)$/, 'note', 'notes'],
+  [/^\/snippets\/([^/?#]+)$/, 'snippet', 'snippets'],
 ];
+
+const UNAVAILABLE: InternalLinkResolution = { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
+
+/** The item an internal href points at: its kind, index key (pages: `topicId/pageId`) and own id. */
+function matchInternalHref(href: string) {
+  const trimmed = href.trim();
+  if (!trimmed.startsWith('/')) {
+    return null;
+  }
+  const cleanPath = trimmed.split(/[?#]/)[0];
+  for (const [pattern, kind, indexKey] of INTERNAL_PATHS) {
+    const match = pattern.exec(cleanPath);
+    if (match) {
+      return { kind, indexKey, key: match.slice(1).join('/'), id: match[match.length - 1] };
+    }
+  }
+  return null;
+}
 
 /**
  * Returns what a link to an internal item should display for this viewer:
@@ -33,21 +53,31 @@ export function resolveInternalHref(
   href: string,
   index: AccessibleTitleIndex,
 ): InternalLinkResolution | null {
-  const trimmed = href.trim();
-  if (!trimmed.startsWith('/')) {
+  const item = matchInternalHref(href);
+  if (!item) {
     return null;
   }
-  const cleanPath = trimmed.split(/[?#]/)[0];
-  for (const { pattern, lookup } of INTERNAL_PATHS) {
-    const match = pattern.exec(cleanPath);
-    if (match) {
-      const title = lookup(index, match);
-      return title
-        ? { accessible: true, label: title }
-        : { accessible: false, label: UNAVAILABLE_ITEM_LABEL };
+  const title = index[item.indexKey].get(item.key);
+  return title ? { accessible: true, label: title } : UNAVAILABLE;
+}
+
+/**
+ * Share pages resolve internal links only from the share bundle: its pages, snippets and boards
+ * map to their /s/:token/... routes; anything else (notes, private items, the topic) is unavailable.
+ */
+export function resolveSharedHref(href: string, view: SharedView, token: string): InternalLinkResolution | null {
+  const item = matchInternalHref(href);
+  if (!item) {
+    return null;
+  }
+  if (view.kind === 'topic' && (item.kind === 'page' || item.kind === 'snippet' || item.kind === 'board')) {
+    const list = { page: view.pages, snippet: view.snippets, board: view.boards }[item.kind];
+    const hit = list.find((entry) => entry.id === item.id);
+    if (hit) {
+      return { accessible: true, label: hit.title, to: `/s/${encodeURIComponent(token)}/${item.kind}s/${hit.id}` };
     }
   }
-  return null;
+  return UNAVAILABLE;
 }
 
 // Link text with escapes and one level of nested brackets, e.g. "a [b] c".

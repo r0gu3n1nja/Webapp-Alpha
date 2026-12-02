@@ -1,13 +1,15 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { PhasePlaceholder } from './components/PhasePlaceholder';
 import { AuthErrorScreen } from './features/auth/AuthErrorScreen';
 import { SignInPage } from './features/auth/SignInPage';
-import { PublicSharePage } from './features/sharing/PublicSharePage';
 
 // Route-level splitting keeps Markdown, Prism and the editors out of the initial bundle.
+const PublicSharePage = lazy(() =>
+  import('./features/sharing/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
+);
 const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
 const NotesPage = lazy(() => import('./features/notes/NotesPage').then((m) => ({ default: m.NotesPage })));
 const PageReaderPage = lazy(() =>
@@ -52,8 +54,15 @@ function AuthenticatedRoutesLayout() {
 export function AppRoutes() {
   return (
     <Routes>
-      {/* Anonymous public share route — never triggers AuthProvider auto-sign-in */}
-      <Route path="/s/:shareToken" element={<PublicSharePage />} />
+      {/* Anonymous share views: outside AuthProvider, so no sign-in and no owner reads */}
+      <Route
+        path="/s/:token/*"
+        element={
+          <Suspense fallback={null}>
+            <PublicSharePage />
+          </Suspense>
+        }
+      />
 
       <Route element={<AuthenticatedRoutesLayout />}>
         <Route path="/signin" element={<SignInPage />} />
