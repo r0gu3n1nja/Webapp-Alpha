@@ -101,8 +101,35 @@ export interface TopicProgressSummary {
   currentPageNumber: number;
 }
 
-/** What a share token opens. shortcut: kind only while /s/ is a placeholder; 5c returns the get_shared bundle. */
-export type SharedKind = 'topic' | 'snippet' | 'whiteboard';
+// What a share link returns: the get_shared / get_shared_board JSON (display fields only).
+interface SharedSnippetFields {
+  title: string;
+  language: string;
+  code: string;
+  description: string;
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface SharedBoard {
+  title: string;
+  scene: unknown;
+  updatedAt: string;
+}
+
+export interface SharedTopicView {
+  kind: 'topic';
+  topic: { name: string; description: string; color: string; icon: TopicIconKey | null; updatedAt: string };
+  pages: Array<{ id: string; title: string; contentMd: string; order: number; updatedAt: string }>;
+  snippets: Array<SharedSnippetFields & { id: string }>;
+  /** pageId is set only when that page is listed in `pages`. */
+  boards: Array<{ id: string; title: string; pageId: string | null; updatedAt: string }>;
+}
+
+export type SharedView =
+  | SharedTopicView
+  | { kind: 'snippet'; snippet: SharedSnippetFields }
+  | { kind: 'whiteboard'; board: SharedBoard };
 
 export type SearchResultType = 'topic' | 'page' | 'note' | 'snippet' | 'whiteboard';
 

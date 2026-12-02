@@ -17,7 +17,7 @@ export function PublicSharePage() {
       if (!shareToken) {
         return false;
       }
-      const match = await dataStore.getByShareToken(shareToken);
+      const match = await dataStore.getShared(shareToken);
       return match !== null;
     },
     [shareToken],

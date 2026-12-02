@@ -2,7 +2,6 @@ import {
   canEdit,
   canTrackProgress,
   canView,
-  canViewByShareToken,
   canViewPage,
   isOwner,
 } from '../auth/permissions';
@@ -13,7 +12,8 @@ import type {
   Page,
   Progress,
   SearchResult,
-  SharedKind,
+  SharedBoard,
+  SharedView,
   Snippet,
   ThemeMode,
   Topic,
@@ -37,6 +37,7 @@ import {
 import type { ImportCounts } from './ownerImport';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
 import { createSeedData } from './seed';
+import { buildSharedBoard, buildSharedView } from './sharedView';
 import {
   applyDeleteNote,
   applyDeleteSnippet,
@@ -177,7 +178,10 @@ export interface DataStore {
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
   getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]>;
 
-  getByShareToken(shareToken: string): Promise<SharedKind | null>;
+  /** Anonymous: what a share link opens (display fields only), or null. */
+  getShared(token: string): Promise<SharedView | null>;
+  /** Anonymous: a link board's scene inside the link topic this token opens, or null. */
+  getSharedBoard(token: string, boardId: string): Promise<SharedBoard | null>;
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
   /** One-time Owner import of a local backup (Supabase only). Safe to re-run: existing ids are skipped. */
   importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts>;
@@ -548,21 +552,12 @@ export class LocalStorageStore implements DataStore {
     }));
   }
 
-  async getByShareToken(shareToken: string): Promise<SharedKind | null> {
-    if (!shareToken.trim()) {
-      return null;
-    }
-    const envelope = readEnvelope();
-    if (envelope.topics.some((item) => canViewByShareToken(item, shareToken))) {
-      return 'topic';
-    }
-    if (envelope.snippets.some((item) => canViewByShareToken(item, shareToken))) {
-      return 'snippet';
-    }
-    if (envelope.whiteboards.some((item) => canViewByShareToken(item, shareToken))) {
-      return 'whiteboard';
-    }
-    return null;
+  async getShared(token: string): Promise<SharedView | null> {
+    return buildSharedView(readEnvelope(), token);
+  }
+
+  async getSharedBoard(token: string, boardId: string): Promise<SharedBoard | null> {
+    return buildSharedBoard(readEnvelope(), token, boardId);
   }
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {

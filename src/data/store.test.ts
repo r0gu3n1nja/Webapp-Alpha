@@ -144,11 +144,11 @@ describe('share tokens are owner-only', () => {
     expect(topics.find((t) => t.visibility === 'link')?.shareToken).toBeTruthy();
   });
 
-  it('opens only topics, snippets and boards; a lookup returns the kind, never a record', async () => {
+  it('opens only topics, snippets and boards', async () => {
     const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
-    expect(await store.getByShareToken(topic.shareToken!)).toBe('topic');
+    expect((await store.getShared(topic.shareToken!))?.kind ?? null).toBe('topic');
     const snippet = await store.createSnippet(OWNER, { title: 's', visibility: 'link' });
-    expect(await store.getByShareToken(snippet.shareToken!)).toBe('snippet');
+    expect((await store.getShared(snippet.shareToken!))?.kind ?? null).toBe('snippet');
   });
 });
 
@@ -244,7 +244,7 @@ describe('writes', () => {
     const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
     expect(topic.shareToken).toBeTruthy();
     expect((await store.updateTopic(OWNER, topic.id, { visibility: 'private' })).shareToken).toBeUndefined();
-    expect(await store.getByShareToken(topic.shareToken!)).toBeNull();
+    expect((await store.getShared(topic.shareToken!))?.kind ?? null).toBeNull();
   });
 
   it('defaults "Save as snippet"-style creates to private', async () => {
@@ -261,8 +261,8 @@ describe('writes', () => {
 
 describe('share token lookup', () => {
   it('returns nothing for an unknown or empty token', async () => {
-    expect(await store.getByShareToken('nope')).toBeNull();
-    expect(await store.getByShareToken('  ')).toBeNull();
+    expect((await store.getShared('nope'))?.kind ?? null).toBeNull();
+    expect((await store.getShared('  '))?.kind ?? null).toBeNull();
   });
 });
 
@@ -283,12 +283,12 @@ describe('whiteboards', () => {
     expect(board.shareToken).toBeUndefined();
     const linked = await store.updateWhiteboard(OWNER, board.id, { visibility: 'link' });
     expect(linked.shareToken).toBeTruthy();
-    expect(await store.getByShareToken(linked.shareToken!)).not.toBeNull();
+    expect((await store.getShared(linked.shareToken!))?.kind ?? null).not.toBeNull();
     expect((await store.getWhiteboard(STRANGER, board.id))?.shareToken).toBeUndefined();
     expect((await store.updateWhiteboard(OWNER, board.id, { title: 'b2' })).shareToken).toBe(linked.shareToken);
 
     expect((await store.updateWhiteboard(OWNER, board.id, { visibility: 'private' })).shareToken).toBeUndefined();
-    expect(await store.getByShareToken(linked.shareToken!)).toBeNull();
+    expect((await store.getShared(linked.shareToken!))?.kind ?? null).toBeNull();
   });
 
   it('saves a scene and reads it back unchanged after reload', async () => {
@@ -327,7 +327,7 @@ describe('whiteboards', () => {
     const board = await store.createWhiteboard(OWNER, { title: 'b', visibility: 'link' });
     await store.deleteWhiteboard(OWNER, board.id);
     expect(await store.getWhiteboard(OWNER, board.id)).toBeNull();
-    expect(await store.getByShareToken(board.shareToken!)).toBeNull();
+    expect((await store.getShared(board.shareToken!))?.kind ?? null).toBeNull();
   });
 });
 
