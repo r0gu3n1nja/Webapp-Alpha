@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AccessibleTitleIndex } from './internalLinks';
-import { resolveInternalHref, resolveLinkTextForSearch } from './internalLinks';
+import type { SharedView } from '../types/models';
+import { resolveInternalHref, resolveLinkTextForSearch, resolveSharedHref } from './internalLinks';
 
 const INDEX: AccessibleTitleIndex = {
   topics: new Map([['t1', 'Open Topic']]),
@@ -64,5 +65,39 @@ describe('resolveLinkTextForSearch', () => {
   it('keeps definitions for external links', () => {
     const md = '[site][s]\n\n[s]: https://example.test';
     expect(search(md)).toBe(md);
+  });
+});
+
+describe('resolveSharedHref', () => {
+  const T = '2026-01-01T00:00:00.000Z';
+  const VIEW: SharedView = {
+    kind: 'topic',
+    topic: { name: 'Shared Topic', description: '', color: '#14B8A6', icon: null, updatedAt: T },
+    pages: [{ id: 'p1', title: 'Shared Page', contentMd: '', order: 0, updatedAt: T }],
+    snippets: [{ id: 's1', title: 'Shared Snippet', language: 'bash', code: '', description: '', tags: [], updatedAt: T }],
+    boards: [{ id: 'b1', title: 'Shared Board', pageId: null, updatedAt: T }],
+  };
+  const shared = (href: string, view: SharedView = VIEW) => resolveSharedHref(href, view, 'tok');
+
+  it('maps bundle pages, snippets and boards to their share routes', () => {
+    expect(shared('/topics/t1/p1#part')).toEqual({ accessible: true, label: 'Shared Page', to: '/s/tok/pages/p1' });
+    expect(shared('/snippets/s1')).toEqual({ accessible: true, label: 'Shared Snippet', to: '/s/tok/snippets/s1' });
+    expect(shared('/boards/b1?x=1')).toEqual({ accessible: true, label: 'Shared Board', to: '/s/tok/boards/b1' });
+  });
+
+  it('shows notes, the topic and items outside the bundle as "Unavailable item" with no title', () => {
+    for (const href of ['/notes/n1', '/topics/t1', '/topics/t1/hidden', '/snippets/hidden', '/boards/hidden']) {
+      expect(shared(href)).toEqual({ accessible: false, label: 'Unavailable item' });
+    }
+  });
+
+  it('resolves nothing from a single snippet or board link', () => {
+    const single: SharedView = { kind: 'whiteboard', board: { title: 'B', scene: {}, updatedAt: T } };
+    expect(shared('/boards/b1', single)).toEqual({ accessible: false, label: 'Unavailable item' });
+  });
+
+  it('ignores external and non-item links', () => {
+    expect(shared('https://example.test/boards/b1')).toBeNull();
+    expect(shared('/settings')).toBeNull();
   });
 });
