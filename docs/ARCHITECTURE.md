@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase6-editor` (PR 6). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase6a-fix-create-new` (PR 6a-fix). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,8 +8,8 @@ Snapshot of the code on branch `phase6-editor` (PR 6). The sections from "Build 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 104 tests pass, 11 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (11 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
-| `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 367 kB / 114 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
+| `npm test` (Vitest) | 107 tests pass, 12 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (12 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 371 kB / 115 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes (see [PR 5c status](#pr-5c-status-built)). |
 
 ## Folder map
@@ -606,6 +606,27 @@ PR 6 is merged (#11) and checked on production. Next PRs, in order, each branche
 | 6c | Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
 | 6d | Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | Migration + `Note.anchor?`; Owner-only RLS unchanged; `get_shared` already never returns notes |
 | 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9) |
+
+### PR 6a-fix status (built)
+
+Branch `phase6a-fix-create-new`, one commit per concern.
+
+| Area | Built |
+|---|---|
+| Create helper | `features/editor/createItem.ts` `createEmbeddedItem(store, viewer, input, topicId?)`: creates a **private** snippet (title, language, code) or board (title, empty scene) in the editor's topic, if any, and returns its embed block. Only existing `DataStore` methods (`createSnippet`, `createWhiteboard`). |
+| Pickers | `ItemPickerModal` (`EditorModals.tsx`): "New snippet" / "New board" at the top; the inline form replaces the list in the same dialog (Back returns to it). Empty pickers show only that button. Rows: board thumbnail (each row loads its board with `getWhiteboard`, since Supabase lists skip scenes; empty board → icon) or snippet language, title, "Updated <relative time>", visibility badge. |
+| New board | After insert, `MarkdownEditor` opens `WhiteboardPage` (lazy, same chunk as `/boards/:id`) full-screen in a portal over the page; `WhiteboardPage` takes optional `boardId` + `onClose` (Close button instead of the back link). Closing unmounts the board, whose autosave flushes; the store's change notice re-fetches the embed and the preview redraws. |
+| Topic | Pages pass `topicId`, so new items join the page's topic and can show on that topic's share page once set to `link`. The note and snippet-description editors pass no `topicId`, so items created there have no topic (and `/page` stays page-only). |
+| Fix | `BoardPreview` used to stay on "No preview" after one empty scene; the SVG host is now always mounted and the state follows each new scene (needed for the empty-then-drawn new board). |
+
+**Verified**
+
+- Unit: `createItem.test.ts` (private, topic kept, language normalised, embed tag, no share token; no topic; signed-out viewer refused and nothing created).
+- Contract (CI `supabase` job, not run here): `createEmbeddedItem` on `SupabaseStore` creates private items with the topic, no token, and they stay out of the link topic's `get_shared` bundle.
+- Browser (production build, local mode, Chromium): `/snippet` → New snippet → embed shows the code; `/whiteboard` → New board → overlay → draw a rectangle → Close → the embed's preview shows it; stored snippet and board are private, in the topic, without a token; both tags are in the page Markdown; reload keeps everything; a drawn board shows a thumbnail in the picker; with no snippets or boards both pickers show only the Create button; iPhone 13 width without horizontal scroll; requests only to the app origin and Google Fonts. Only console message: Excalidraw's `unload` permissions-policy notice, also on a plain `/boards/:id`.
+- Leak check passes (21 share routes, 21 app routes).
+
+**Not verified here**: Supabase mode in a browser (the local Supabase stack could not be started in this container; the data path is covered by the contract test in CI). Focus is not trapped inside the board overlay (Excalidraw manages its own focus; Esc stays with Excalidraw, so closing is the Close button).
 
 ### S1. Raw Markdown in the share bundle (open)
 
