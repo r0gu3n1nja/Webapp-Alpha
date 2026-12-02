@@ -587,8 +587,10 @@ Every external setting the code depends on. **No secret values here.** "Done" = 
 | Setting | Where | Expected value | PR | Status |
 |---|---|---|---|---|
 | CI required checks (optional) | Branches → branch protection for `main` | Require `check` and `supabase` to pass | 5a | Optional |
-| `SUPABASE_URL` | Secrets and variables → Actions | Project URL (keep-alive) | 7 | Later |
-| `SUPABASE_ANON_KEY` | same | Public key (keep-alive) | 7 | Later |
-| `SUPABASE_DB_URL` | same | Session pooler connection string (backup only) | 7 | Later |
-| `BACKUP_PASSPHRASE` | same | Long random string, also kept in a password manager (the repo is public, so backups are encrypted) | 7 | Later |
+| `SUPABASE_URL` | Secrets and variables → Actions → New repository secret | Project URL `https://<ref>.supabase.co`, from Supabase Project Settings → Data API (same value as Vercel `VITE_SUPABASE_URL`). Used by `keepalive.yml` | 7 | Later |
+| `SUPABASE_ANON_KEY` | same | anon (legacy) or publishable key, from Supabase Project Settings → API Keys (same value as Vercel `VITE_SUPABASE_ANON_KEY`). Used by `keepalive.yml` | 7 | Later |
+| `SUPABASE_DB_URL` | same | Session pooler string from Supabase **Connect** (top bar) → Session pooler, with `[YOUR-PASSWORD]` replaced by the database password (URL-encode special characters; reset it under Database → Settings if lost). Used by `backup.yml` only | 7 | Later |
+| `BACKUP_PASSPHRASE` | same | Long random string you generate (e.g. `openssl rand -base64 32`), also kept in a password manager: without it the backups can't be decrypted (the repo is public, so backups are encrypted). Used by `backup.yml` | 7 | Later |
+| Keep-alive workflow | Actions → Keep-alive → Run workflow | `.github/workflows/keepalive.yml`: daily 04:23 UTC + manual; POSTs `rpc/get_shared` with a dummy token (returns `null`). Run once by hand after adding the secrets; it must go green | 7 | Later |
+| Backup workflow | Actions → Backup → Run workflow | `.github/workflows/backup.yml`: Sundays 02:41 UTC + manual, never on PRs; artifact `db-backup` (`learning-hub-<date>.tar.gz.gpg` with `roles.sql`, `schema.sql`, `data.sql`), kept 30 days. Run once by hand, download it and test-decrypt: `gpg -d learning-hub-<date>.tar.gz.gpg \| tar -tzf -` | 7 | Later |
 | Scheduled workflows | Actions tab | Re-enable if GitHub turns them off after 60 days with no repo activity | 7 | — |
