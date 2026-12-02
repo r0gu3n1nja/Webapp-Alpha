@@ -336,6 +336,12 @@ export default function MarkdownEditor({
   const menuId = useId();
   const activeId = menuOpen ? `${menuId}-${matches[active]?.id}` : null;
 
+  useEffect(() => {
+    if (activeId) {
+      document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeId]);
+
   // Screen readers follow the highlighted command while focus stays in the editor.
   useEffect(() => {
     const dom = editorRef.current && view(editorRef.current).dom;
