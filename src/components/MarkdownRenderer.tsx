@@ -1,12 +1,15 @@
 import { AlertTriangle, ArrowLeftRight, BookmarkPlus, Lightbulb } from 'lucide-react';
 import { Children, createContext, isValidElement, useContext, useMemo } from 'react';
-import type { ReactElement, ReactNode } from 'react';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
-import type { Components } from 'react-markdown';
+import type { Components, ExtraProps } from 'react-markdown';
 import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { InternalLinkResolver } from '../hooks/useInternalLinkResolver';
+import { readItemBlock } from '../utils/itemBlock';
 import { CodeBlock } from './CodeBlock';
+import { ItemEmbed } from './ItemEmbed';
+import type { EmbedSource } from './ItemEmbed';
 import styles from './MarkdownRenderer.module.css';
 
 interface MarkdownRendererProps {
@@ -15,6 +18,8 @@ interface MarkdownRendererProps {
   onToggleTaskLine?: (lineNumber: number) => void;
   onSaveAsSnippet?: (code: string, language: string) => void;
   resolveInternalLink?: InternalLinkResolver;
+  /** Renders snippet/board blocks; without it they show as plain links. */
+  embedSource?: EmbedSource;
 }
 
 type CalloutKind = 'tip' | 'warning' | 'analogy';
@@ -67,6 +72,24 @@ function TaskCheckbox({
   );
 }
 
+const EmbedContext = createContext<{ resolve: InternalLinkResolver; source: EmbedSource } | null>(null);
+
+type ParagraphProps = ComponentProps<'p'> & ExtraProps;
+
+/** A paragraph, or a snippet/board block when it holds only `[snippet](/snippets/<id> "embed")` and the like. */
+function Paragraph({ node, children }: ParagraphProps) {
+  const embeds = useContext(EmbedContext);
+  const link = node?.children.length === 1 ? node.children[0] : undefined;
+  if (embeds && link?.type === 'element' && link.tagName === 'a' && link.children.length === 1 && link.children[0].type === 'text') {
+    const { href, title } = link.properties;
+    const block = readItemBlock(String(href ?? ''), typeof title === 'string' ? title : null, link.children[0].value);
+    if (block) {
+      return <ItemEmbed block={block} resolve={embeds.resolve} source={embeds.source} />;
+    }
+  }
+  return <p>{children}</p>;
+}
+
 function extractPlainText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') {
     return String(node);
@@ -89,7 +112,7 @@ function detectCallout(children: ReactNode): DetectedCallout | null {
   }
 
   const first = nonEmpty[0];
-  if (!isValidElement<{ children?: ReactNode }>(first) || first.type !== 'p') {
+  if (!isValidElement<{ children?: ReactNode }>(first) || (first.type !== 'p' && first.type !== Paragraph)) {
     return null;
   }
 
@@ -152,9 +175,16 @@ export function MarkdownRenderer({
   onToggleTaskLine,
   onSaveAsSnippet,
   resolveInternalLink,
+  embedSource,
 }: MarkdownRendererProps) {
+  const embeds = useMemo(
+    () => (resolveInternalLink && embedSource ? { resolve: resolveInternalLink, source: embedSource } : null),
+    [resolveInternalLink, embedSource],
+  );
   const components = useMemo<Components>(
     () => ({
+      p: Paragraph,
+
       pre({ children }) {
         const firstChild = Children.toArray(children)[0];
         if (isFencedCodeChild(firstChild)) {
@@ -310,9 +340,11 @@ export function MarkdownRenderer({
 
   return (
     <div className={styles.markdown}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {content}
-      </ReactMarkdown>
+      <EmbedContext.Provider value={embeds}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+          {content}
+        </ReactMarkdown>
+      </EmbedContext.Provider>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { Editor, defaultValueCtx, editorViewOptionsCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx } from '@milkdown/kit/core';
+import { Editor, defaultValueCtx, editorViewOptionsCtx, parserCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { block, BlockProvider } from '@milkdown/kit/plugin/block';
 import { history } from '@milkdown/kit/plugin/history';
@@ -278,12 +278,12 @@ function stripPositions(value: unknown): unknown {
   return value;
 }
 
-/** True when the editor writes back Markdown with the same structure (mdast) as `original`. */
-export function keepsStructure(editor: Editor, original: string): boolean {
+/** True when the editor would write `markdown` back with the same structure (mdast). */
+export function keepsStructure(editor: Editor, markdown: string): boolean {
   return editor.action((ctx) => {
     const remark = ctx.get(remarkCtx);
-    const same = (a: string, b: string) => JSON.stringify(stripPositions(remark.parse(a))) === JSON.stringify(stripPositions(remark.parse(b)));
-    return same(original, getMarkdown()(ctx));
+    const tree = (text: string) => JSON.stringify(stripPositions(remark.parse(text)));
+    return tree(markdown) === tree(ctx.get(serializerCtx)(ctx.get(parserCtx)(markdown)));
   });
 }
 

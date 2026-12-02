@@ -82,7 +82,7 @@
   border-radius: var(--radius-control);
 }
 
-.prose code {
+.prose :not(pre) > code {
   font-family: var(--font-mono);
   font-size: 0.9em;
   padding: 0.1em 0.35em;
@@ -259,19 +259,19 @@
 }
 
 .itemBlock {
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.itemBlock > :first-child {
+  align-self: stretch;
+  margin-bottom: var(--space-1);
 }
 
 .itemBlock .blockAction {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
   color: var(--color-text-secondary);
   background-color: var(--color-surface-elevated);
-}
-
-.itemBlock:has(> p) .blockAction {
-  top: 0;
 }
 
 .prose :global(.ProseMirror-selectednode) > .itemBlock,

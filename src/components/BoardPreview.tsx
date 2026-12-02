@@ -21,6 +21,9 @@ export function BoardPreview({ scene, title }: { scene: unknown; title: string }
     import('@excalidraw/excalidraw')
       .then(({ exportToSvg }) => {
         const { elements, appState } = readScene<Parameters<typeof exportToSvg>[0]['elements'][number]>(scene);
+        if (elements.length === 0) {
+          throw new Error('empty');
+        }
         return exportToSvg({
           elements,
           appState: { ...appState, exportBackground: true, exportWithDarkMode: dark },
@@ -48,7 +51,7 @@ export function BoardPreview({ scene, title }: { scene: unknown; title: string }
   }, [scene, title, dark]);
 
   return failed ? (
-    <p className={styles.muted}>Preview not available.</p>
+    <p className={styles.muted}>No preview: the board is empty or could not be drawn.</p>
   ) : (
     <div ref={hostRef} className={styles.boardPreview}>
       <span className={styles.muted} role="status">

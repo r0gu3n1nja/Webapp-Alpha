@@ -10,6 +10,7 @@ import {
 } from '@milkdown/kit/preset/commonmark';
 import { insertTableCommand } from '@milkdown/kit/preset/gfm';
 import type { Fragment, Node as ProseNode } from '@milkdown/kit/prose/model';
+import { TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { callCommand, replaceAll } from '@milkdown/kit/utils';
 import { BookmarkPlus } from 'lucide-react';
@@ -33,8 +34,8 @@ import { createEditor, itemBlockType, keepsStructure } from './milkdownSetup';
 import type { PortalHost, SlashState } from './milkdownSetup';
 
 export interface MarkdownEditorHandle {
-  /** Replaces the whole document as one undoable step. */
-  replaceAll(markdown: string): void;
+  /** Replaces the whole document as one undoable step; false (and nothing changes) if the editor can't keep it. */
+  replaceAll(markdown: string): boolean;
 }
 
 export interface MarkdownEditorProps {
@@ -72,13 +73,18 @@ function view(editor: Editor): EditorView {
   return editor.action((ctx) => ctx.get(editorViewCtx));
 }
 
-/** Puts block content where the "/" was: in place of an empty paragraph, else after it. */
+/** Puts block content where the "/" was (in place of an empty paragraph, else after it) and the cursor after it. */
 function insertBlocks(editor: Editor, pos: number, content: ProseNode | Fragment) {
   const v = view(editor);
   const $pos = v.state.doc.resolve(Math.min(pos, v.state.doc.content.size));
   const empty = $pos.parent.type.name === 'paragraph' && $pos.parent.content.size === 0 && $pos.depth > 0;
-  const tr = empty ? v.state.tr.replaceWith($pos.before(), $pos.after(), content) : v.state.tr.insert($pos.depth > 0 ? $pos.after() : pos, content);
-  v.dispatch(tr.scrollIntoView());
+  const start = $pos.depth > 0 ? (empty ? $pos.before() : $pos.after()) : pos;
+  const tr = empty ? v.state.tr.replaceWith(start, $pos.after(), content) : v.state.tr.insert(start, content);
+  const end = start + ('nodeSize' in content ? content.nodeSize : content.size);
+  if (!tr.doc.resolve(end).nodeAfter?.isTextblock) {
+    tr.insert(end, v.state.schema.nodes.paragraph.create());
+  }
+  v.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
   v.focus();
 }
 
@@ -128,8 +134,13 @@ function slashCommands(topicId: string | undefined): SlashCommand[] {
   ];
 }
 
+/** Commands whose label starts with the query first, then label matches, then keyword matches. */
 function filterCommands(commands: SlashCommand[], query: string) {
-  return commands.filter((command) => command.label.toLowerCase().includes(query) || command.keywords.includes(query));
+  const rank = (command: SlashCommand) => {
+    const label = command.label.toLowerCase();
+    return label.startsWith(query) ? 0 : label.includes(query) ? 1 : command.keywords.includes(query) ? 2 : 3;
+  };
+  return commands.filter((command) => rank(command) < 3).sort((a, b) => rank(a) - rank(b));
 }
 
 export default function MarkdownEditor({
@@ -268,7 +279,14 @@ export default function MarkdownEditor({
   useEffect(() => setActive(0), [slash?.query]);
 
   useImperativeHandle(ref, () => ({
-    replaceAll: (markdown) => editorRef.current?.action(replaceAll(markdown)),
+    replaceAll: (markdown) => {
+      const editor = editorRef.current;
+      if (!editor || !keepsStructure(editor, markdown)) {
+        return false;
+      }
+      editor.action(replaceAll(markdown));
+      return true;
+    },
   }));
 
   const closeModal = () => {
