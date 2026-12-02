@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NotOwnerError } from '../auth/permissions';
+import { createEmbeddedItem } from '../features/editor/createItem';
 import type { User } from '../types/models';
 import { parseBackup } from './ownerImport';
 import { createSeedData } from './seed';
@@ -134,6 +135,23 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await store.deleteSnippet(owner, snippet.id);
     await store.deleteWhiteboard(owner, board.id);
     expect(await store.getWhiteboard(owner, board.id)).toBeNull();
+  });
+
+  it('creates private, topic-linked items for editor embeds (createEmbeddedItem)', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} embeds`, description: '', color: '#14B8A6', visibility: 'link' });
+    const snippetBlock = await createEmbeddedItem(store, owner, { kind: 'snippet', title: `${run} new snippet`, language: 'yml', code: 'a: 1' }, topic.id);
+    const boardBlock = await createEmbeddedItem(store, owner, { kind: 'whiteboard', title: `${run} new board` }, topic.id);
+    expect([snippetBlock.mode, boardBlock.mode]).toEqual(['embed', 'embed']);
+    expect(await store.getSnippet(owner, snippetBlock.id)).toMatchObject({ language: 'yaml', code: 'a: 1', topicId: topic.id, visibility: 'private' });
+    const board = await store.getWhiteboard(owner, boardBlock.id);
+    expect(board).toMatchObject({ topicId: topic.id, visibility: 'private' });
+    expect(board?.shareToken).toBeUndefined();
+    // Not in the shared topic's bundle until the Owner publishes them.
+    const shared = JSON.stringify(await store.getShared(topic.shareToken!));
+    expect(shared).not.toContain(`${run} new`);
+    await store.deleteSnippet(owner, snippetBlock.id);
+    await store.deleteWhiteboard(owner, boardBlock.id);
+    await store.deleteTopic(owner, topic.id);
   });
 
   it('toggles Owner progress and reports it in topic summaries', async () => {
