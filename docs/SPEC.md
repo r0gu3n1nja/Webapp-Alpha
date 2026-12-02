@@ -101,11 +101,19 @@ Pages carry `visibility` but never a `shareToken` (they are shared only through 
 | **5a** | Supabase schema + RLS + triggers + `get_shared` functions, Owner-only access, pgTAP + API tests and a CI job. **App unchanged.** Merging deploys the migrations. |
 | **5b** | *(done, merged)* Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
 | **5c** | *(done, PR open)* `/s/:token` share page: read-only topic view with page navigation, linked snippets/boards; single snippet/board views. |
-| **6** | *(built, PR open)* Notion-like editor: inline page editing, "/" menu with page/snippet/whiteboard blocks, Markdown toggle, Import .md (library comparison first). Scope below. |
-| **6b** | Security follow-up (decided 2026-12-02): `get_shared` returns raw page Markdown and snippet descriptions, so link text naming hidden items reaches anonymous viewers in the JSON (the DOM is clean). Neutralise it (in `get_shared` or on save), with pgTAP and leak-check coverage of the response body. Details: `docs/ARCHITECTURE.md` → S1. |
+| **6** | *(done, merged in #11)* Notion-like editor: inline page editing, "/" menu with page/snippet/whiteboard blocks, Markdown toggle, Import .md (library comparison first). Scope below. |
+
+**Revised order after PR 6 (decided 2026-12-02, replaces the old 6b → 7 → 8 → 9 order).** Same rule: one PR per item, each branched fresh from `main` after the previous merges.
+
+| PR | Scope |
+|---|---|
+| **6a-fix** | Create new in the editor pickers. `/snippet` picker: "New snippet" at the top opens an inline form (title, language, code) that creates a **private** snippet in the current topic and inserts it as an embed. `/whiteboard` picker: "New board" at the top asks for a title, creates a **private** board (in the current topic), inserts it as an embed, then opens the board full-screen over the page for drawing; closing returns to the page with the preview refreshed. Empty pickers show the Create button instead of "No … yet". Picker rows show the title, a small thumbnail (boards) or the language (snippets), and the relative update time. |
+| **6b** | Security S1, **before any share link is sent**: `get_shared` returns raw page Markdown and snippet descriptions, so link text naming hidden items reaches anonymous viewers in the JSON (the DOM is clean). Neutralise it (in `get_shared` or on save), with pgTAP and leak-check coverage of the response body. Details: `docs/ARCHITECTURE.md` → S1. |
+| **6c** | Layout. A collapsible left sidebar (icon rail; the collapsed state is remembered per device). The page switcher moves into the heading: hovering the topic in the breadcrumb previews its pages; clicking opens a popover with all pages, their private/link state, and "+ New page". The page-list card and the "Mark as complete" card are removed; completion becomes a check icon by the page title. Content full-width, the document centred. |
+| **6d** | Inline notes. Select text → "Add note" → a subtle highlight; hovering shows the note; clicking edits or deletes it. The page Markdown is **never changed**: the note stores an anchor (quote + prefix/suffix text) in a new `notes.anchor` column (migration; Owner-only RLS unchanged). Notes whose anchor no longer matches go to an "Unanchored notes" list. The right notes panel becomes a collapsible drawer listing all the page's notes; adding a note without a selection still works. Notes never appear on share pages. |
 | **7** | Note images in Supabase Storage (private bucket, compressed on upload); keep-alive workflow; weekly encrypted backup. |
-| **8** | Search + Settings (full-text search, export JSON/Markdown, import JSON backup). |
-| **9** | Polish: responsive pass, state audit, accessibility in every theme, CSP in `vercel.json` (incl. `connect-src https://*.supabase.co`), README. |
+| **8** | Then search + Settings (full-text search, export JSON/Markdown, import JSON backup). |
+| **9** | Polish, last: responsive pass, state audit, accessibility in every theme, CSP in `vercel.json` (incl. `connect-src https://*.supabase.co`), README. |
 
 **PR 6 — Notion-like editor (scope decided 2026-12-02, built in `phase6-editor`)**
 - **Inline editing in the page** (the reader becomes the editor for the Owner; the split view goes). The stored format stays **Markdown**.

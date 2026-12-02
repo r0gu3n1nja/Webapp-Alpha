@@ -366,10 +366,11 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D2 | Only the Owner signs in, by magic link (Supabase built-in email; it delivers to project team members only, 2 per hour). **Sign-ups are never open** (order changed 2026-12-01): sign-ups off → Owner user created in the dashboard → `app_owner` row → flag on Production → magic-link sign-in. The app sends `shouldCreateUser: false`. No sign-up hook. The Owner is the `app_owner` row. |
 | D3 | Sharing unit = a whole topic: one link opens a read-only topic view with page navigation; private pages stay hidden. The view also lists the topic's snippets and boards that are themselves `link`. Notes are never shown. Single-item links remain for snippets and boards. Rotating a link kills the old one. `get_shared` returns display fields only. |
 | D4 | Progress for share-link viewers: deferred (e.g. in the viewer's own browser). Owner progress unchanged. |
-| D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. |
+| D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. After PR 6 the order is D9. |
 | D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. Scope updated 2026-12-02 (D7). |
 | D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
 | D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-open)). |
+| D9 | Revised order after PR 6 (2026-12-02, replaces 6b → 7 → 8 → 9): **6a-fix** Create new in the editor pickers → **6b** security S1, before any share link is sent → **6c** layout (icon-rail sidebar, page switcher in the heading, completion icon by the title) → **6d** inline notes anchored by quote + prefix/suffix in `notes.anchor` (page Markdown never changed) → **7** images in Storage, then search and settings, then polish last. Scope of each: `docs/SPEC.md` → "Revised order after PR 6"; summary in [Roadmap after PR 6](#roadmap-after-pr-6-decided-2026-12-02). |
 
 ### PR 5a — schema, RLS, share functions, tests (app unchanged)
 
@@ -594,9 +595,21 @@ Proof of concept (scratch, jsdom + React 19 StrictMode): the five seed pages cam
 
 **Not verified here**: Supabase mode in a browser (the editor only calls existing `DataStore` methods: `getSnippet`, `getWhiteboard`, `getSnippets`, `getWhiteboards`, `createPage`, `updatePage/Note/Snippet`); screen-reader pass on the slash menu; touch drag (the handle is hidden below 900 px). No syntax highlighting inside the editor's code blocks (the reader and share pages keep Prism).
 
+### Roadmap after PR 6 (decided 2026-12-02)
+
+PR 6 is merged (#11) and checked on production. Next PRs, in order, each branched fresh from `main` after the previous merges (rules in `docs/SPEC.md` → "Revised order after PR 6"):
+
+| PR | Scope | How it meets today's code |
+|---|---|---|
+| 6a-fix | Create new in the `/snippet` and `/whiteboard` pickers; richer picker rows | `EditorModals` / `MarkdownEditor` only; uses existing `createSnippet`, `createWhiteboard`, `getWhiteboard`. No schema change |
+| 6b | S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-open) |
+| 6c | Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
+| 6d | Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | Migration + `Note.anchor?`; Owner-only RLS unchanged; `get_shared` already never returns notes |
+| 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9) |
+
 ### S1. Raw Markdown in the share bundle (open)
 
-**Found 2026-12-02, pre-existing (PR 5c), to fix in a small PR right after PR 6.** `get_shared` (and its local twin `buildSharedView`) returns each shared page's `contentMd` and each snippet's `description` **raw**. Link text is free text the Owner typed, so `[Private plan](/topics/<t>/<private page>)` or `[PRIVATE-in-desc](/notes/<id>)` sends that text to anonymous viewers in the JSON response. The renderer replaces it with "Unavailable item", so the DOM is clean and the leak check (which reads only the DOM) passes, but the title is in the network response. PR 6 adds nothing to this: embed tags carry a fixed word (`snippet` / `whiteboard`), never a title.
+**Found 2026-12-02, pre-existing (PR 5c), to fix in PR 6b, before any share link is sent.** `get_shared` (and its local twin `buildSharedView`) returns each shared page's `contentMd` and each snippet's `description` **raw**. Link text is free text the Owner typed, so `[Private plan](/topics/<t>/<private page>)` or `[PRIVATE-in-desc](/notes/<id>)` sends that text to anonymous viewers in the JSON response. The renderer replaces it with "Unavailable item", so the DOM is clean and the leak check (which reads only the DOM) passes, but the title is in the network response. PR 6 adds nothing to this: embed tags carry a fixed word (`snippet` / `whiteboard`), never a title.
 
 The follow-up PR should propose and build one of:
 
