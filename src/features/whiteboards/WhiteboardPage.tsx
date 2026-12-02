@@ -1,5 +1,5 @@
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
-import { ArrowLeft, Download, Share2 } from 'lucide-react';
+import { ArrowLeft, Download, Share2, X } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
@@ -27,8 +27,10 @@ const WhiteboardCanvas = lazy(() =>
   import('./WhiteboardCanvas').then((m) => ({ default: m.WhiteboardCanvas })),
 );
 
-export function WhiteboardPage() {
-  const { id = '' } = useParams<{ id: string }>();
+/** The /boards/:id screen; with boardId + onClose, the same board over another page (editor "New board"). */
+export function WhiteboardPage({ boardId, onClose }: { boardId?: string; onClose?: () => void }) {
+  const params = useParams<{ id: string }>();
+  const id = boardId ?? params.id ?? '';
   const { effectiveViewer, loading: authLoading } = useAuth();
 
   const resource = useAsyncResource(async () => {
@@ -56,10 +58,10 @@ export function WhiteboardPage() {
   }
 
   // Keyed by id so the canvas (and its autosave state) starts fresh per board.
-  return <BoardScreen key={resource.data.board.id} {...resource.data} />;
+  return <BoardScreen key={resource.data.board.id} {...resource.data} onClose={onClose} />;
 }
 
-function BoardScreen({ board, topics, pages }: { board: Whiteboard; topics: Topic[]; pages: Page[] }) {
+function BoardScreen({ board, topics, pages, onClose }: { board: Whiteboard; topics: Topic[]; pages: Page[]; onClose?: () => void }) {
   const { effectiveViewer } = useAuth();
   const { theme } = useTheme();
   const { showToast } = useToast();
@@ -178,9 +180,15 @@ function BoardScreen({ board, topics, pages }: { board: Whiteboard; topics: Topi
   return (
     <div className={styles.page}>
       <header className={styles.topBar}>
-        <Link to="/boards" className={styles.back} aria-label="All whiteboards">
-          <ArrowLeft size={16} aria-hidden="true" />
-        </Link>
+        {onClose ? (
+          <button type="button" className={styles.back} onClick={onClose} aria-label="Close whiteboard">
+            <X size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <Link to="/boards" className={styles.back} aria-label="All whiteboards">
+            <ArrowLeft size={16} aria-hidden="true" />
+          </Link>
+        )}
 
         {editable ? (
           <>

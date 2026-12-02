@@ -335,3 +335,13 @@
   background-color: var(--color-accent-soft);
   color: var(--color-text);
 }
+
+/* A board created from the /whiteboard picker, drawn full-screen over the page. */
+.boardOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  padding: var(--space-8) var(--space-6);
+  background-color: var(--color-bg);
+  overflow: auto;
+}

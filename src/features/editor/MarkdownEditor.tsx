@@ -14,7 +14,7 @@ import { TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { callCommand, replaceAll } from '@milkdown/kit/utils';
 import { BookmarkPlus } from 'lucide-react';
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../auth/AuthContext';
@@ -27,11 +27,14 @@ import type { InternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { ItemBlock, ItemBlockKind } from '../../utils/itemBlock';
 import { SNIPPET_LANGUAGES, normalizeSnippetLanguage } from '../../utils/snippetLanguages';
 import { NoteInsertImageModal } from '../notes/NoteInsertImageModal';
+import { createEmbeddedItem } from './createItem';
 import { ItemPickerModal, PageTitleModal } from './EditorModals';
 import type { PickerItem } from './EditorModals';
 import styles from './MarkdownEditor.module.css';
 import { createEditor, itemBlockType, keepsStructure } from './milkdownSetup';
 import type { PortalHost, SlashState } from './milkdownSetup';
+
+const WhiteboardPage = lazy(() => import('../whiteboards/WhiteboardPage').then((m) => ({ default: m.WhiteboardPage })));
 
 export interface MarkdownEditorHandle {
   /** Replaces the whole document as one undoable step; false (and nothing changes) if the editor can't keep it. */
@@ -163,6 +166,8 @@ export default function MarkdownEditor({
   const [active, setActive] = useState(0);
   const [modal, setModal] = useState<Modal | null>(null);
   const [pickItems, setPickItems] = useState<PickerItem[] | null>(null);
+  /** A board just created from the picker, open full-screen for drawing. */
+  const [drawing, setDrawing] = useState<string | null>(null);
   const dismissedAt = useRef<number | null>(null);
 
   const commands = useMemo(() => slashCommands(topicId), [topicId]);
@@ -333,6 +338,13 @@ export default function MarkdownEditor({
     }
   };
 
+  const insertItemBlock = (pos: number, block: ItemBlock) => {
+    const editor = editorRef.current;
+    if (editor) {
+      insertBlocks(editor, pos, editor.action(itemBlockType).create(block));
+    }
+  };
+
   const menuId = useId();
   const activeId = menuOpen ? `${menuId}-${matches[active]?.id}` : null;
 
@@ -420,13 +432,48 @@ export default function MarkdownEditor({
         items={pickItems}
         onClose={closeModal}
         onSelect={(item) => {
-          const editor = editorRef.current;
-          if (editor && modal?.type === 'pick') {
-            const block: ItemBlock = { kind: modal.kind, id: item.id, mode: 'embed' };
-            insertBlocks(editor, modal.pos, editor.action(itemBlockType).create(block));
+          if (modal?.type === 'pick') {
+            insertItemBlock(modal.pos, { kind: modal.kind, id: item.id, mode: 'embed' });
           }
         }}
+        onCreate={async (input) => {
+          if (modal?.type !== 'pick') {
+            return;
+          }
+          try {
+            const block = await createEmbeddedItem(dataStore, effectiveViewer, input, topicId);
+            insertItemBlock(modal.pos, block);
+            if (block.kind === 'whiteboard') {
+              setDrawing(block.id);
+            } else {
+              showToast('Created a private snippet.', 'success');
+            }
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Could not create it.', 'error');
+            throw err;
+          }
+        }}
+        inTopic={!!topicId}
       />
+
+      {drawing
+        ? createPortal(
+            <div className={styles.boardOverlay} role="dialog" aria-modal="true" aria-label="Draw on the new whiteboard">
+              <Suspense fallback={<p role="status">Loading whiteboard…</p>}>
+                <WhiteboardPage
+                  boardId={drawing}
+                  onClose={() => {
+                    setDrawing(null);
+                    if (editorRef.current) {
+                      view(editorRef.current).focus();
+                    }
+                  }}
+                />
+              </Suspense>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
