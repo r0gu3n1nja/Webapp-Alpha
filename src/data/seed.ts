@@ -1,9 +1,8 @@
 import type { DataEnvelope } from '../types/models';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export const SEED_OWNER_ID = 'user-owner-indrajit';
-export const SEED_FRIEND_ID = 'user-friend-demo';
 
 function hoursAgo(hours: number): string {
   return new Date(Date.now() - hours * 3600 * 1000).toISOString();
@@ -32,27 +31,13 @@ export function createSeedData(): DataEnvelope {
         id: SEED_OWNER_ID,
         name: 'Indrajit',
         email: 'indrajit@learninghub.local',
-        role: 'owner',
-      },
-      {
-        id: SEED_FRIEND_ID,
-        name: 'Demo Friend',
-        email: 'friend@learninghub.local',
-        role: 'friend',
-      },
-    ],
-    friends: [
-      {
-        id: SEED_FRIEND_ID,
-        name: 'Demo Friend',
-        email: 'friend@learninghub.local',
       },
     ],
     topics: [
       {
         id: criblTopicId,
         ownerId: SEED_OWNER_ID,
-        visibility: 'friends',
+        visibility: 'private',
         name: 'Cribl',
         description:
           'Stream architecture, worker nodes, routing pipelines, and telemetry reduction patterns.',
@@ -92,7 +77,7 @@ export function createSeedData(): DataEnvelope {
       {
         id: sentinelOneTopicId,
         ownerId: SEED_OWNER_ID,
-        visibility: 'friends',
+        visibility: 'private',
         name: 'SentinelOne',
         description:
           'Agent architecture, Deep Visibility queries, STAR rules, and response actions.',
@@ -108,7 +93,7 @@ export function createSeedData(): DataEnvelope {
         id: criblPage1Id,
         ownerId: SEED_OWNER_ID,
         topicId: criblTopicId,
-        visibility: 'friends',
+        visibility: 'private',
         title: 'What is Cribl?',
         order: 0,
         contentMd: `# What is Cribl?
@@ -137,7 +122,7 @@ functions:
         id: criblPage2Id,
         ownerId: SEED_OWNER_ID,
         topicId: criblTopicId,
-        visibility: 'friends',
+        visibility: 'private',
         title: 'Inside a Worker',
         order: 1,
         contentMd: `# Inside a Worker
@@ -187,7 +172,6 @@ Compare single-instance labs, distributed self-managed clusters, and hybrid clou
         ownerId: SEED_OWNER_ID,
         topicId: splunkTopicId,
         visibility: 'link',
-        shareToken: 'splunk-parsing-phase',
         title: 'Parsing and Line Breaking',
         order: 0,
         contentMd: `# Parsing and Line Breaking
@@ -204,7 +188,6 @@ Configure \`SHOULD_LINEMERGE\`, \`LINE_BREAKER\`, and \`TIME_PREFIX\` explicitly
         ownerId: SEED_OWNER_ID,
         topicId: crowdstrikeTopicId,
         visibility: 'link',
-        shareToken: 'ngsiem-private-parent-test',
         title: 'LogScale Query Basics',
         order: 0,
         contentMd: `# LogScale Query Basics
@@ -219,7 +202,6 @@ Filter early using tagged fields such as \`#event_simpleName\` before running re
       {
         id: crypto.randomUUID(),
         ownerId: SEED_OWNER_ID,
-        visibility: 'friends',
         title: 'Worker Group sizing checklist',
         contentMd:
           'Keep CPU utilization below 70% during peak bursts.\n\n- [x] Verify ulimit file descriptors\n- [ ] Test persistent queue disk throughput',
@@ -232,7 +214,6 @@ Filter early using tagged fields such as \`#event_simpleName\` before running re
       {
         id: crypto.randomUUID(),
         ownerId: SEED_OWNER_ID,
-        visibility: 'private',
         title: 'NG SIEM parser draft notes',
         contentMd:
           'Personal scratchpad comparing timestamp extraction syntax between legacy SIEM parsers and LogScale.',
@@ -245,7 +226,6 @@ Filter early using tagged fields such as \`#event_simpleName\` before running re
       {
         id: crypto.randomUUID(),
         ownerId: SEED_OWNER_ID,
-        visibility: 'friends',
         title: 'Splunk props.conf review questions',
         contentMd:
           'Check difference between `TIME_FORMAT` strictness and `TZ` precedence when universal forwarders span regions.',
@@ -260,7 +240,7 @@ Filter early using tagged fields such as \`#event_simpleName\` before running re
       {
         id: crypto.randomUUID(),
         ownerId: SEED_OWNER_ID,
-        visibility: 'friends',
+        visibility: 'private',
         title: 'Universal Forwarder inputs.conf monitor',
         language: 'ini',
         code: `[monitor:///var/log/app/security.log]
@@ -316,7 +296,7 @@ conf:
       {
         id: crypto.randomUUID(),
         ownerId: SEED_OWNER_ID,
-        visibility: 'friends',
+        visibility: 'private',
         title: 'Telemetry routing topology',
         scene: { elements: [] },
         topicId: criblTopicId,

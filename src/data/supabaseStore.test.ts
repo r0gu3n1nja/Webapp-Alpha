@@ -1,0 +1,200 @@
+// Contract tests: SupabaseStore against the LOCAL Supabase stack (CI job `supabase`, after
+// supabase/api-check/fixture.sql is loaded). Skipped unless SUPABASE_URL is set:
+//   SUPABASE_URL=<local API_URL> SUPABASE_ANON_KEY=<local ANON_KEY> npx vitest run src/data/supabaseStore.test.ts
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { NotOwnerError } from '../auth/permissions';
+import type { User } from '../types/models';
+import { parseBackup } from './ownerImport';
+import { createSeedData } from './seed';
+import { SupabaseStore } from './supabaseStore';
+
+const url = process.env.SUPABASE_URL;
+const anonKey = process.env.SUPABASE_ANON_KEY;
+// The fixture's password users exist only locally; refuse any other host.
+const isLocal = !!url && ['127.0.0.1', 'localhost'].includes(new URL(url).hostname);
+
+const OWNER_ID = '11111111-1111-1111-1111-111111111111';
+const run = `t${Date.now()}`; // unique names: the fixture database is shared with api-check
+
+/** Test-only: signs the store's own client in with a fixture password user. */
+async function signInWithPassword(store: SupabaseStore, email: string, password: string) {
+  const db = await (store as unknown as { db(): Promise<SupabaseClient> }).db();
+  const { error } = await db.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+
+describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
+  let store: SupabaseStore;
+  let owner: User;
+
+  beforeAll(async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', url!);
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', anonKey!);
+    store = new SupabaseStore('supabase');
+    expect(await store.getCurrentUser()).toBeNull();
+    await signInWithPassword(store, 'owner@test.local', 'local-only-owner-password');
+    owner = (await store.getCurrentUser())!;
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('signs in the Owner from app_owner', () => {
+    expect(owner).toEqual({ id: OWNER_ID, name: 'owner', email: 'owner@test.local' });
+  });
+
+  it('treats a malformed id as not found', async () => {
+    expect(await store.getTopic(owner, 'not-a-uuid')).toBeNull();
+    expect(await store.getPagesByTopic(owner, 'not-a-uuid')).toEqual([]);
+    expect(await store.getNote(owner, 'nope')).toBeNull();
+  });
+
+  it('manages topic share tokens on the server: issue, clear, reissue', async () => {
+    const topic = await store.createTopic(owner, { name: ` ${run} topic `, description: '', color: '#14B8A6', visibility: 'link' });
+    expect(topic.name).toBe(`${run} topic`);
+    expect(topic.ownerId).toBe(OWNER_ID);
+    expect(topic.shareToken).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await store.getByShareToken(topic.shareToken!)).toBe('topic');
+
+    const hidden = await store.updateTopic(owner, topic.id, { visibility: 'private' });
+    expect(hidden.shareToken).toBeUndefined();
+    expect(await store.getByShareToken(topic.shareToken!)).toBeNull();
+
+    const relinked = await store.updateTopic(owner, topic.id, { visibility: 'link', name: 'renamed' });
+    expect(relinked.shareToken).toBeTruthy();
+    expect(relinked.shareToken).not.toBe(topic.shareToken);
+    expect(relinked.name).toBe('renamed');
+    expect(Date.parse(relinked.updatedAt)).toBeGreaterThanOrEqual(Date.parse(topic.updatedAt));
+  });
+
+  it('creates private pages, reorders, imports and cascades a topic delete', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} pages`, description: '', color: '#14B8A6', visibility: 'link' });
+    const a = await store.createPage(owner, { topicId: topic.id, title: 'A' });
+    const b = await store.createPage(owner, { topicId: topic.id, title: ' ' });
+    expect([a.visibility, b.visibility]).toEqual(['private', 'private']);
+    expect(b.title).toBe('Untitled page');
+    expect(b.order).toBe(a.order + 1);
+
+    await store.updatePage(owner, topic.id, a.id, { visibility: 'link', contentMd: '# A' });
+    await store.reorderPages(owner, topic.id, [b.id, a.id]);
+    expect((await store.getPagesByTopic(owner, topic.id)).map((p) => p.id)).toEqual([b.id, a.id]);
+    expect((await store.getPage(owner, topic.id, a.id))?.contentMd).toBe('# A');
+
+    const imported = await store.importMarkdownToTopic(owner, topic.id, {
+      mode: 'replace',
+      updateDescription: true,
+      description: 'from import',
+      pages: [{ title: 'I1', contentMd: 'one' }, { title: 'I2', contentMd: 'two' }],
+    });
+    expect(imported.map((p) => [p.title, p.visibility])).toEqual([['I1', 'private'], ['I2', 'private']]);
+    expect((await store.getPagesByTopic(owner, topic.id)).map((p) => p.title)).toEqual(['I1', 'I2']);
+    expect((await store.getTopic(owner, topic.id))?.description).toBe('from import');
+
+    await store.togglePageProgress(owner, topic.id, imported[0].id);
+    await store.deleteTopic(owner, topic.id);
+    expect(await store.getTopic(owner, topic.id)).toBeNull();
+    expect(await store.getPagesByTopic(owner, topic.id)).toEqual([]);
+    expect((await store.getProgress(owner)).some((p) => p.pageId === imported[0].id)).toBe(false);
+  });
+
+  it('keeps notes unshared, normalises tags and drops a page that leaves the topic', async () => {
+    const t1 = await store.createTopic(owner, { name: `${run} n1`, description: '', color: '#14B8A6', visibility: 'private' });
+    const t2 = await store.createTopic(owner, { name: `${run} n2`, description: '', color: '#14B8A6', visibility: 'private' });
+    const page = await store.createPage(owner, { topicId: t1.id, title: 'P' });
+    const note = await store.createNote(owner, { title: `${run} note`, tags: [' #Ops ', 'ops'], topicId: t1.id, pageId: page.id });
+    expect(note.tags).toEqual(['ops']);
+    expect('visibility' in note || 'shareToken' in note).toBe(false);
+    expect((await store.getNotesByPage(owner, page.id)).map((n) => n.id)).toEqual([note.id]);
+
+    const moved = await store.updateNote(owner, note.id, { topicId: t2.id });
+    expect(moved.topicId).toBe(t2.id);
+    expect(moved.pageId).toBeUndefined();
+
+    await store.deleteNote(owner, note.id);
+    expect(await store.getNote(owner, note.id)).toBeNull();
+  });
+
+  it('round-trips snippets and boards; lists skip the scene', async () => {
+    const snippet = await store.createSnippet(owner, { title: `${run} snippet`, language: 'Bash' });
+    expect(snippet.visibility).toBe('private');
+    const linked = await store.updateSnippet(owner, snippet.id, { visibility: 'link' });
+    expect(await store.getByShareToken(linked.shareToken!)).toBe('snippet');
+
+    const scene = { elements: [{ id: 'r1', type: 'rectangle', text: 'Ünïcode 学习' }], appState: { viewBackgroundColor: '#123456' } };
+    const board = await store.createWhiteboard(owner, { title: `${run} board` });
+    await store.updateWhiteboard(owner, board.id, { scene, visibility: 'link' });
+    const loaded = await store.getWhiteboard(owner, board.id);
+    expect(loaded?.scene).toEqual(scene);
+    expect(await store.getByShareToken(loaded!.shareToken!)).toBe('whiteboard');
+    expect((await store.getWhiteboards(owner)).find((b) => b.id === board.id)?.scene).toBeNull();
+
+    expect((await store.search(owner, `${run} snippet`)).map((r) => r.id)).toEqual([snippet.id]);
+    await store.deleteSnippet(owner, snippet.id);
+    await store.deleteWhiteboard(owner, board.id);
+    expect(await store.getWhiteboard(owner, board.id)).toBeNull();
+  });
+
+  it('toggles Owner progress and reports it in topic summaries', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} progress`, description: '', color: '#14B8A6', visibility: 'private' });
+    const page = await store.createPage(owner, { topicId: topic.id, title: 'P' });
+    expect(await store.togglePageProgress(owner, topic.id, page.id)).toBe(true);
+    const summary = (await store.getTopicProgressSummaries(owner)).find((s) => s.topic.id === topic.id);
+    expect(summary).toMatchObject({ totalPages: 1, completedPages: 1 });
+    expect(await store.togglePageProgress(owner, topic.id, page.id)).toBe(false);
+    await store.deleteTopic(owner, topic.id);
+  });
+
+  it('imports a local backup once, keeping ids and history; a re-run adds nothing', async () => {
+    const data = parseBackup(JSON.stringify(createSeedData()));
+    const first = await store.importBackup(owner, data);
+    expect(first.topics).toEqual({ sent: data.topics.length, added: data.topics.length });
+    expect(first.whiteboards.added).toBe(data.whiteboards.length);
+    expect(first.progress.added).toBe(data.progress.length);
+
+    const page = data.pages[0];
+    const stored = await store.getPage(owner, page.topicId, page.id);
+    expect(stored).toMatchObject({ id: page.id, title: page.title, createdAt: expect.any(String), ownerId: OWNER_ID });
+    expect(Date.parse(stored!.createdAt)).toBe(Date.parse(page.createdAt));
+    const linkTopic = data.topics.find((t) => t.visibility === 'link')!;
+    const imported = await store.getTopic(owner, linkTopic.id);
+    expect(imported?.shareToken).toBeTruthy();
+    expect(imported?.shareToken).not.toBe(linkTopic.shareToken); // the server issues its own
+
+    const again = await store.importBackup(owner, data);
+    for (const table of ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress'] as const) {
+      expect(again[table].added).toBe(0);
+    }
+    for (const topic of data.topics) await store.deleteTopic(owner, topic.id);
+    for (const note of data.notes) await store.deleteNote(owner, note.id);
+    for (const snippet of data.snippets) await store.deleteSnippet(owner, snippet.id);
+    for (const board of data.whiteboards) await store.deleteWhiteboard(owner, board.id);
+  });
+
+  it('gives a signed-in stranger No access and nothing else', async () => {
+    const strangerStore = new SupabaseStore('supabase');
+    await signInWithPassword(strangerStore, 'stranger@test.local', 'local-only-stranger-password');
+    await expect(strangerStore.getCurrentUser()).rejects.toBeInstanceOf(NotOwnerError);
+
+    // Even if a stranger's viewer object reached the store, RLS returns and changes nothing.
+    const stranger: User = { id: '22222222-2222-2222-2222-222222222222', name: 's', email: 's@test.local' };
+    expect(await strangerStore.getTopics(stranger)).toEqual([]);
+    expect(await strangerStore.getNotes(stranger)).toEqual([]);
+    await expect(strangerStore.createTopic(stranger, { name: 'x', description: '', color: '#000000', visibility: 'private' })).rejects.toThrow();
+    const ownerTopic = (await store.getTopics(owner))[0];
+    await expect(strangerStore.updateTopic(stranger, ownerTopic.id, { name: 'hijack' })).rejects.toThrow('Topic not found.');
+    expect((await store.getTopic(owner, ownerTopic.id))?.name).toBe(ownerTopic.name);
+    await strangerStore.signOut();
+  });
+
+  it('lets an anonymous visitor resolve share tokens but read no tables', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} anon`, description: '', color: '#14B8A6', visibility: 'link' });
+    const anon = new SupabaseStore('supabase');
+    expect(await anon.getCurrentUser()).toBeNull();
+    expect(await anon.getByShareToken(topic.shareToken!)).toBe('topic');
+    expect(await anon.getByShareToken('00000000-0000-0000-0000-000000000000')).toBeNull();
+    expect(await anon.getTopics(null)).toEqual([]);
+    await store.deleteTopic(owner, topic.id);
+  });
+});

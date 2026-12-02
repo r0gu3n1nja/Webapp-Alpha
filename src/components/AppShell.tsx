@@ -1,22 +1,17 @@
 import { Menu, Search, ShieldCheck } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
-import { useAuth } from '../auth/AuthContext';
 import { QuickSearchModal } from '../features/search/QuickSearchModal';
-import { Button } from './Button';
 import { NewTopicModal } from './NewTopicModal';
 import { Sidebar } from './Sidebar';
 import styles from './AppShell.module.css';
 
 export function AppShell() {
-  const { currentUser, viewingAsRole, setViewingAsRole } = useAuth();
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
-
-  const isPreviewingAsFriend = currentUser?.role === 'owner' && viewingAsRole === 'friend';
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -89,22 +84,6 @@ export function AppShell() {
       ) : null}
 
       <div className={styles.workspace}>
-        {isPreviewingAsFriend ? (
-          <div className={styles.previewBanner} role="status">
-            <span className={styles.previewText}>
-              Viewing as Friend — private items and edit controls are hidden.
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                void setViewingAsRole('owner');
-              }}
-            >
-              Return to Owner view
-            </Button>
-          </div>
-        ) : null}
 
         <main className={styles.main}>
           <div className={styles.content}>

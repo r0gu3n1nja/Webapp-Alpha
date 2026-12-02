@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
-import { VisibilityBadge } from '../../components/VisibilityBadge';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import type { Note } from '../../types/models';
@@ -56,7 +55,6 @@ export function PageNotesPanel({
         contentMd: content.trim(),
         topicId,
         pageId,
-        visibility: 'private',
       });
 
       setTitle('');
@@ -127,7 +125,6 @@ export function PageNotesPanel({
             <li key={note.id} className={styles.noteCard}>
               <div className={styles.noteTop}>
                 <span className={styles.noteTitle}>{note.title}</span>
-                <VisibilityBadge visibility={note.visibility} />
               </div>
               {note.contentMd.trim() ? (
                 <p className={styles.noteExcerpt}>{note.contentMd.trim()}</p>

@@ -10,7 +10,7 @@ import styles from './AuthErrorScreen.module.css';
  * that keeps a backup copy instead of leaving the app unusable.
  */
 export function AuthErrorScreen() {
-  const { error, dataUnreadable, refreshUsers } = useAuth();
+  const { error, dataUnreadable, noAccess, refreshUsers, signOut } = useAuth();
   const [working, setWorking] = useState(false);
   const [recoverError, setRecoverError] = useState<string | null>(null);
 
@@ -26,6 +26,23 @@ export function AuthErrorScreen() {
       setWorking(false);
     }
   };
+
+  if (noAccess) {
+    return (
+      <main className={styles.page}>
+        <EmptyState
+          tone="error"
+          title="No access"
+          description="This account can't use this Learning Hub. Only the Owner can sign in."
+          action={
+            <Button variant="secondary" onClick={() => void signOut()}>
+              Sign out
+            </Button>
+          }
+        />
+      </main>
+    );
+  }
 
   const description = dataUnreadable
     ? `${error ?? ''} Resetting keeps a backup of the unreadable data in this browser and loads the demo workspace.`

@@ -147,7 +147,6 @@ export function runAuthorizedSearch(
         title: note.title,
         subtitle: linkedTopicName(note.topicId, visibleTopicMap),
         href: `/notes/${note.id}`,
-        visibility: note.visibility,
         updatedAt: note.updatedAt,
       });
     }

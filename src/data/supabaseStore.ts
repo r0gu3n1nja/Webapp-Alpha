@@ -1,0 +1,829 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  canEdit,
+  canTrackProgress,
+  canView,
+  canViewPage,
+  NotOwnerError,
+} from '../auth/permissions';
+import type {
+  DataEnvelope,
+  Note,
+  Page,
+  Progress,
+  SearchResult,
+  SharedKind,
+  Snippet,
+  ThemeMode,
+  Topic,
+  TopicIconKey,
+  TopicProgressSummary,
+  User,
+  Viewer,
+  Visibility,
+  Whiteboard,
+} from '../types/models';
+import { readThemePreference, writeThemePreference } from './envelope';
+import { validateBackup } from './ownerImport';
+import type { ImportCounts, ImportTable } from './ownerImport';
+import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
+import type { UpdateNotePatch, UpdateSnippetPatch } from './noteSnippetMutations';
+import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
+import { CURRENT_SCHEMA_VERSION } from './seed';
+import type {
+  CreateNoteInput,
+  CreatePageInput,
+  CreateSnippetInput,
+  CreateTopicInput,
+  CreateWhiteboardInput,
+  DataStore,
+} from './store';
+import {
+  applyImportMarkdown,
+  applyUpdatePage,
+  applyUpdateTopic,
+  newPage,
+  newTopic,
+} from './topicMutations';
+import type { ImportMarkdownInput, UpdatePagePatch, UpdateTopicPatch } from './topicMutations';
+import { applyUpdateWhiteboard, newWhiteboard } from './whiteboardMutations';
+import type { UpdateWhiteboardPatch } from './whiteboardMutations';
+
+// --- Rows as PostgREST returns them (see supabase/migrations). owner_id is never written:
+// the column defaults to auth.uid(), and RLS only lets the Owner's own rows through.
+
+interface Stamped {
+  id: string;
+  owner_id: string;
+  created_at: string;
+  updated_at: string;
+}
+interface TopicRow extends Stamped {
+  name: string;
+  description: string;
+  color: string;
+  icon: TopicIconKey | null;
+  sort_order: number;
+  visibility: Visibility;
+  share_token: string | null;
+}
+interface PageRow extends Stamped {
+  topic_id: string;
+  title: string;
+  content_md: string;
+  sort_order: number;
+  visibility: Visibility;
+}
+interface NoteRow extends Stamped {
+  title: string;
+  content_md: string;
+  tags: string[];
+  topic_id: string | null;
+  page_id: string | null;
+}
+interface SnippetRow extends Stamped {
+  title: string;
+  language: string;
+  code: string;
+  description: string;
+  tags: string[];
+  topic_id: string | null;
+  visibility: Visibility;
+  share_token: string | null;
+}
+interface BoardRow extends Stamped {
+  title: string;
+  scene?: unknown;
+  topic_id: string | null;
+  page_id: string | null;
+  visibility: Visibility;
+  share_token: string | null;
+}
+interface ProgressRow {
+  user_id: string;
+  page_id: string;
+  completed_at: string;
+}
+
+const BOARD_LIST_COLUMNS =
+  'id, owner_id, title, topic_id, page_id, visibility, share_token, created_at, updated_at';
+
+const base = (r: Stamped) => ({ id: r.id, ownerId: r.owner_id, createdAt: r.created_at, updatedAt: r.updated_at });
+const opt = (value: string | null) => value ?? undefined;
+
+export const fromRow = {
+  topic: (r: TopicRow): Topic => ({
+    ...base(r),
+    name: r.name,
+    description: r.description,
+    color: r.color,
+    icon: r.icon ?? undefined,
+    order: r.sort_order,
+    visibility: r.visibility,
+    shareToken: opt(r.share_token),
+  }),
+  page: (r: PageRow): Page => ({
+    ...base(r),
+    topicId: r.topic_id,
+    title: r.title,
+    contentMd: r.content_md,
+    order: r.sort_order,
+    visibility: r.visibility,
+  }),
+  note: (r: NoteRow): Note => ({
+    ...base(r),
+    title: r.title,
+    contentMd: r.content_md,
+    tags: r.tags,
+    topicId: opt(r.topic_id),
+    pageId: opt(r.page_id),
+  }),
+  snippet: (r: SnippetRow): Snippet => ({
+    ...base(r),
+    title: r.title,
+    language: r.language,
+    code: r.code,
+    description: r.description,
+    tags: r.tags,
+    topicId: opt(r.topic_id),
+    visibility: r.visibility,
+    shareToken: opt(r.share_token),
+  }),
+  // List queries skip the scene (it can be large); only getWhiteboard loads it.
+  board: (r: BoardRow): Whiteboard => ({
+    ...base(r),
+    title: r.title,
+    scene: r.scene ?? null,
+    topicId: opt(r.topic_id),
+    pageId: opt(r.page_id),
+    visibility: r.visibility,
+    shareToken: opt(r.share_token),
+  }),
+  progress: (r: ProgressRow): Progress => ({ userId: r.user_id, pageId: r.page_id, completedAt: r.completed_at }),
+};
+
+// Writes never send owner_id (database default) or share_token (managed by a trigger).
+// updated_at is overwritten by a trigger on update; inserts keep it, so the import keeps history.
+export const toRow = {
+  topic: (t: Topic) => ({
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    color: t.color,
+    icon: t.icon ?? null,
+    sort_order: t.order,
+    visibility: t.visibility,
+    created_at: t.createdAt,
+    updated_at: t.updatedAt,
+  }),
+  page: (p: Page) => ({
+    id: p.id,
+    topic_id: p.topicId,
+    title: p.title,
+    content_md: p.contentMd,
+    sort_order: p.order,
+    visibility: p.visibility,
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+  }),
+  note: (n: Note) => ({
+    id: n.id,
+    title: n.title,
+    content_md: n.contentMd,
+    tags: n.tags,
+    topic_id: n.topicId ?? null,
+    page_id: n.pageId ?? null,
+    created_at: n.createdAt,
+    updated_at: n.updatedAt,
+  }),
+  snippet: (s: Snippet) => ({
+    id: s.id,
+    title: s.title,
+    language: s.language,
+    code: s.code,
+    description: s.description,
+    tags: s.tags,
+    topic_id: s.topicId ?? null,
+    visibility: s.visibility,
+    created_at: s.createdAt,
+    updated_at: s.updatedAt,
+  }),
+  board: (b: Whiteboard) => ({
+    id: b.id,
+    title: b.title,
+    scene: b.scene,
+    topic_id: b.topicId ?? null,
+    page_id: b.pageId ?? null,
+    visibility: b.visibility,
+    created_at: b.createdAt,
+    updated_at: b.updatedAt,
+  }),
+  progress: (p: Progress) => ({ page_id: p.pageId, completed_at: p.completedAt }),
+};
+
+function check<T>(result: { data: unknown; error: { message: string } | null }): T {
+  if (result.error) {
+    throw new Error(result.error.message);
+  }
+  return result.data as T;
+}
+
+function requireViewer(viewer: Viewer): User {
+  if (!viewer) {
+    throw new Error('Only the workspace owner can make changes.');
+  }
+  return viewer;
+}
+
+function requireEditable<T extends { ownerId: string }>(viewer: Viewer, item: T | undefined, missing: string): T {
+  requireViewer(viewer);
+  if (!item) {
+    throw new Error(missing);
+  }
+  if (!canEdit(viewer, item)) {
+    throw new Error('Only the workspace owner can make changes.');
+  }
+  return item;
+}
+
+function envelopeWith(parts: Partial<DataEnvelope>): DataEnvelope {
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    users: [],
+    topics: [],
+    pages: [],
+    notes: [],
+    snippets: [],
+    whiteboards: [],
+    progress: [],
+    ...parts,
+  };
+}
+
+const NOT_AVAILABLE = 'Not available with the Supabase backend.';
+
+// A malformed id (e.g. typed into a URL) is "not found", not a database error.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: string | undefined): value is string => !!value && UUID.test(value);
+
+/**
+ * DataStore on the Supabase project. RLS is the real gate (Owner only); the same
+ * permissions.ts checks run here too. supabase-js loads only when this store is used.
+ */
+export class SupabaseStore implements DataStore {
+  readonly backend = 'supabase';
+  private listeners = new Set<() => void>();
+  private client: Promise<SupabaseClient> | undefined;
+
+  /** flag = VITE_DATA_BACKEND; anything but 'supabase' (or missing keys) fails every call. */
+  constructor(private readonly flag: string) {}
+
+  private db(): Promise<SupabaseClient> {
+    this.client ??= this.connect().catch((err: unknown) => {
+      this.client = undefined;
+      throw err;
+    });
+    return this.client;
+  }
+
+  private async connect(): Promise<SupabaseClient> {
+    if (this.flag !== 'supabase') {
+      throw new Error(`Unknown VITE_DATA_BACKEND "${this.flag}". Use "local" or "supabase".`);
+    }
+    const url = import.meta.env.VITE_SUPABASE_URL;
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+    if (!url || !key) {
+      throw new Error('VITE_DATA_BACKEND is "supabase" but VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY is missing.');
+    }
+    const { createClient } = await import('@supabase/supabase-js');
+    return createClient(url, key, { auth: { flowType: 'pkce' } });
+  }
+
+  private notify(): void {
+    this.listeners.forEach((listener) => listener());
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  // --- Auth
+
+  async getCurrentUser(): Promise<User | null> {
+    const db = await this.db();
+    const { data, error } = await db.auth.getSession();
+    if (error) {
+      throw new Error(error.message);
+    }
+    const session = data.session;
+    if (!session) {
+      return null;
+    }
+    if (!check<boolean>(await db.rpc('is_owner'))) {
+      throw new NotOwnerError();
+    }
+    const email = session.user.email ?? '';
+    return { id: session.user.id, name: email.split('@')[0] || 'Owner', email };
+  }
+
+  async signIn(email?: string): Promise<void> {
+    if (!email) {
+      throw new Error('Enter your email address.');
+    }
+    const db = await this.db();
+    // shouldCreateUser: false — the Owner account is created in the dashboard, never by sign-up.
+    const { error } = await db.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false, emailRedirectTo: window.location.origin },
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  async signOut(): Promise<void> {
+    const db = await this.db();
+    const { error } = await db.auth.signOut();
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  async getTheme(): Promise<ThemeMode> {
+    return readThemePreference();
+  }
+
+  async saveTheme(theme: ThemeMode): Promise<void> {
+    writeThemePreference(theme);
+  }
+
+  // --- Row helpers
+
+  private async topicRow(id: string): Promise<Topic | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
+    const db = await this.db();
+    const row = check<TopicRow | null>(await db.from('topics').select('*').eq('id', id).maybeSingle());
+    return row ? fromRow.topic(row) : undefined;
+  }
+
+  private async pageRow(topicId: string, pageId: string): Promise<Page | undefined> {
+    if (!isUuid(topicId) || !isUuid(pageId)) {
+      return undefined;
+    }
+    const db = await this.db();
+    const row = check<PageRow | null>(
+      await db.from('pages').select('*').eq('id', pageId).eq('topic_id', topicId).maybeSingle(),
+    );
+    return row ? fromRow.page(row) : undefined;
+  }
+
+  /** The page a note/board links to, so the shared mutation can drop it when the topic changes. */
+  private async linkedPages(pageId: string | undefined): Promise<Page[]> {
+    if (!isUuid(pageId)) {
+      return [];
+    }
+    const db = await this.db();
+    const row = check<PageRow | null>(await db.from('pages').select('*').eq('id', pageId).maybeSingle());
+    return row ? [fromRow.page(row)] : [];
+  }
+
+  /** Everything except board scenes, for search and progress summaries. */
+  private async loadEnvelope(): Promise<DataEnvelope> {
+    const db = await this.db();
+    const [topics, pages, notes, snippets, whiteboards, progress] = await Promise.all([
+      db.from('topics').select('*'),
+      db.from('pages').select('*'),
+      db.from('notes').select('*'),
+      db.from('snippets').select('*'),
+      db.from('whiteboards').select(BOARD_LIST_COLUMNS),
+      db.from('progress').select('*'),
+    ]);
+    return envelopeWith({
+      topics: check<TopicRow[]>(topics).map(fromRow.topic),
+      pages: check<PageRow[]>(pages).map(fromRow.page),
+      notes: check<NoteRow[]>(notes).map(fromRow.note),
+      snippets: check<SnippetRow[]>(snippets).map(fromRow.snippet),
+      whiteboards: check<BoardRow[]>(whiteboards).map(fromRow.board),
+      progress: check<ProgressRow[]>(progress).map(fromRow.progress),
+    });
+  }
+
+  // --- Topics
+
+  async getTopics(viewer: Viewer): Promise<Topic[]> {
+    if (!viewer) {
+      return [];
+    }
+    const db = await this.db();
+    const rows = check<TopicRow[]>(await db.from('topics').select('*').order('sort_order'));
+    return rows.map(fromRow.topic).filter((topic) => canView(viewer, topic));
+  }
+
+  async getTopic(viewer: Viewer, id: string): Promise<Topic | null> {
+    if (!viewer) {
+      return null;
+    }
+    const topic = await this.topicRow(id);
+    return topic && canView(viewer, topic) ? topic : null;
+  }
+
+  async createTopic(viewer: Viewer, input: CreateTopicInput): Promise<Topic> {
+    const owner = requireViewer(viewer);
+    const db = await this.db();
+    const last = check<{ sort_order: number }[]>(
+      await db.from('topics').select('sort_order').order('sort_order', { ascending: false }).limit(1),
+    );
+    const topic = newTopic(owner, input, (last[0]?.sort_order ?? -1) + 1);
+    const row = check<TopicRow>(await db.from('topics').insert(toRow.topic(topic)).select().single());
+    this.notify();
+    return fromRow.topic(row);
+  }
+
+  async updateTopic(viewer: Viewer, topicId: string, patch: UpdateTopicPatch): Promise<Topic> {
+    const existing = requireEditable(viewer, await this.topicRow(topicId), 'Topic not found.');
+    const { updated } = applyUpdateTopic(envelopeWith({ topics: [existing] }), topicId, patch);
+    const db = await this.db();
+    const row = check<TopicRow>(
+      await db.from('topics').update(toRow.topic(updated)).eq('id', topicId).select().single(),
+    );
+    this.notify();
+    return fromRow.topic(row);
+  }
+
+  async deleteTopic(viewer: Viewer, topicId: string): Promise<void> {
+    requireViewer(viewer);
+    const db = await this.db();
+    // Cascades match applyDeleteTopic: pages and their progress go; notes, snippets, boards unlink.
+    check(await db.from('topics').delete().eq('id', topicId));
+    this.notify();
+  }
+
+  // --- Pages
+
+  async getPagesByTopic(viewer: Viewer, topicId: string): Promise<Page[]> {
+    if (!viewer || !isUuid(topicId)) {
+      return [];
+    }
+    const db = await this.db();
+    const [topic, rows] = await Promise.all([
+      this.topicRow(topicId),
+      db.from('pages').select('*').eq('topic_id', topicId).order('sort_order'),
+    ]);
+    return check<PageRow[]>(rows)
+      .map(fromRow.page)
+      .filter((page) => canViewPage(viewer, page, topic));
+  }
+
+  async getPage(viewer: Viewer, topicId: string, pageId: string): Promise<Page | null> {
+    if (!viewer) {
+      return null;
+    }
+    const [topic, page] = await Promise.all([this.topicRow(topicId), this.pageRow(topicId, pageId)]);
+    return page && canViewPage(viewer, page, topic) ? page : null;
+  }
+
+  async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
+    requireEditable(viewer, await this.topicRow(input.topicId), 'Select a valid topic before adding a page.');
+    const db = await this.db();
+    const last = check<{ sort_order: number }[]>(
+      await db
+        .from('pages')
+        .select('sort_order')
+        .eq('topic_id', input.topicId)
+        .order('sort_order', { ascending: false })
+        .limit(1),
+    );
+    const page = newPage(requireViewer(viewer), input, (last[0]?.sort_order ?? -1) + 1);
+    const row = check<PageRow>(await db.from('pages').insert(toRow.page(page)).select().single());
+    this.notify();
+    return fromRow.page(row);
+  }
+
+  async updatePage(viewer: Viewer, topicId: string, pageId: string, patch: UpdatePagePatch): Promise<Page> {
+    const existing = requireEditable(viewer, await this.pageRow(topicId, pageId), 'Page not found.');
+    const { updated } = applyUpdatePage(envelopeWith({ pages: [existing] }), topicId, pageId, patch);
+    const db = await this.db();
+    const row = check<PageRow>(
+      await db.from('pages').update(toRow.page(updated)).eq('id', pageId).eq('topic_id', topicId).select().single(),
+    );
+    this.notify();
+    return fromRow.page(row);
+  }
+
+  async deletePage(viewer: Viewer, topicId: string, pageId: string): Promise<void> {
+    requireViewer(viewer);
+    const db = await this.db();
+    // Cascades match applyDeletePage: its progress goes; notes and boards keep their topic.
+    check(await db.from('pages').delete().eq('id', pageId).eq('topic_id', topicId));
+    this.notify();
+  }
+
+  async reorderPages(viewer: Viewer, topicId: string, orderedPageIds: string[]): Promise<void> {
+    requireEditable(viewer, await this.topicRow(topicId), 'Topic not found.');
+    const db = await this.db();
+    // shortcut: one update per page, not atomic; move to an RPC if a half-applied reorder ever matters.
+    const results = await Promise.all(
+      orderedPageIds.map((id, index) =>
+        db.from('pages').update({ sort_order: index }).eq('id', id).eq('topic_id', topicId),
+      ),
+    );
+    results.forEach((result) => check(result));
+    this.notify();
+  }
+
+  async importMarkdownToTopic(viewer: Viewer, topicId: string, input: ImportMarkdownInput): Promise<Page[]> {
+    const owner = requireViewer(viewer);
+    const topic = requireEditable(viewer, await this.topicRow(topicId), 'Topic not found.');
+    const db = await this.db();
+    const pages = check<PageRow[]>(await db.from('pages').select('*').eq('topic_id', topicId)).map(fromRow.page);
+    const { createdPages, nextEnvelope } = applyImportMarkdown(
+      envelopeWith({ topics: [topic], pages }),
+      owner,
+      topicId,
+      input,
+    );
+    // shortcut: delete + insert + description are separate requests, not one transaction.
+    if (input.mode === 'replace') {
+      check(await db.from('pages').delete().eq('topic_id', topicId));
+    }
+    const rows = createdPages.length
+      ? check<PageRow[]>(await db.from('pages').insert(createdPages.map(toRow.page)).select())
+      : [];
+    if (input.updateDescription) {
+      check(await db.from('topics').update({ description: nextEnvelope.topics[0].description }).eq('id', topicId));
+    }
+    this.notify();
+    return rows.map(fromRow.page).sort((a, b) => a.order - b.order);
+  }
+
+  // --- Notes
+
+  async getNotes(viewer: Viewer): Promise<Note[]> {
+    if (!viewer) {
+      return [];
+    }
+    const db = await this.db();
+    const rows = check<NoteRow[]>(await db.from('notes').select('*').order('updated_at', { ascending: false }));
+    return rows.map(fromRow.note).filter((note) => canView(viewer, note));
+  }
+
+  async getNotesByPage(viewer: Viewer, pageId: string): Promise<Note[]> {
+    if (!viewer || !isUuid(pageId)) {
+      return [];
+    }
+    const db = await this.db();
+    const rows = check<NoteRow[]>(
+      await db.from('notes').select('*').eq('page_id', pageId).order('updated_at', { ascending: false }),
+    );
+    return rows.map(fromRow.note).filter((note) => canView(viewer, note));
+  }
+
+  private async noteRow(id: string): Promise<Note | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
+    const db = await this.db();
+    const row = check<NoteRow | null>(await db.from('notes').select('*').eq('id', id).maybeSingle());
+    return row ? fromRow.note(row) : undefined;
+  }
+
+  async getNote(viewer: Viewer, id: string): Promise<Note | null> {
+    if (!viewer) {
+      return null;
+    }
+    const note = await this.noteRow(id);
+    return note && canView(viewer, note) ? note : null;
+  }
+
+  async createNote(viewer: Viewer, input: CreateNoteInput): Promise<Note> {
+    const note = newNote(requireViewer(viewer), input);
+    const db = await this.db();
+    const row = check<NoteRow>(await db.from('notes').insert(toRow.note(note)).select().single());
+    this.notify();
+    return fromRow.note(row);
+  }
+
+  async updateNote(viewer: Viewer, noteId: string, patch: UpdateNotePatch): Promise<Note> {
+    const existing = requireEditable(viewer, await this.noteRow(noteId), 'Note not found.');
+    const { updated } = applyUpdateNote(
+      envelopeWith({ notes: [existing], pages: await this.linkedPages(existing.pageId) }),
+      noteId,
+      patch,
+    );
+    const db = await this.db();
+    const row = check<NoteRow>(await db.from('notes').update(toRow.note(updated)).eq('id', noteId).select().single());
+    this.notify();
+    return fromRow.note(row);
+  }
+
+  async deleteNote(viewer: Viewer, noteId: string): Promise<void> {
+    requireViewer(viewer);
+    const db = await this.db();
+    check(await db.from('notes').delete().eq('id', noteId));
+    this.notify();
+  }
+
+  // --- Snippets
+
+  async getSnippets(viewer: Viewer): Promise<Snippet[]> {
+    if (!viewer) {
+      return [];
+    }
+    const db = await this.db();
+    const rows = check<SnippetRow[]>(await db.from('snippets').select('*').order('updated_at', { ascending: false }));
+    return rows.map(fromRow.snippet).filter((snippet) => canView(viewer, snippet));
+  }
+
+  private async snippetRow(id: string): Promise<Snippet | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
+    const db = await this.db();
+    const row = check<SnippetRow | null>(await db.from('snippets').select('*').eq('id', id).maybeSingle());
+    return row ? fromRow.snippet(row) : undefined;
+  }
+
+  async getSnippet(viewer: Viewer, id: string): Promise<Snippet | null> {
+    if (!viewer) {
+      return null;
+    }
+    const snippet = await this.snippetRow(id);
+    return snippet && canView(viewer, snippet) ? snippet : null;
+  }
+
+  async createSnippet(viewer: Viewer, input: CreateSnippetInput): Promise<Snippet> {
+    const snippet = newSnippet(requireViewer(viewer), input);
+    const db = await this.db();
+    const row = check<SnippetRow>(await db.from('snippets').insert(toRow.snippet(snippet)).select().single());
+    this.notify();
+    return fromRow.snippet(row);
+  }
+
+  async updateSnippet(viewer: Viewer, snippetId: string, patch: UpdateSnippetPatch): Promise<Snippet> {
+    const existing = requireEditable(viewer, await this.snippetRow(snippetId), 'Snippet not found.');
+    const { updated } = applyUpdateSnippet(envelopeWith({ snippets: [existing] }), snippetId, patch);
+    const db = await this.db();
+    const row = check<SnippetRow>(
+      await db.from('snippets').update(toRow.snippet(updated)).eq('id', snippetId).select().single(),
+    );
+    this.notify();
+    return fromRow.snippet(row);
+  }
+
+  async deleteSnippet(viewer: Viewer, snippetId: string): Promise<void> {
+    requireViewer(viewer);
+    const db = await this.db();
+    check(await db.from('snippets').delete().eq('id', snippetId));
+    this.notify();
+  }
+
+  // --- Whiteboards
+
+  async getWhiteboards(viewer: Viewer): Promise<Whiteboard[]> {
+    if (!viewer) {
+      return [];
+    }
+    const db = await this.db();
+    const rows = check<BoardRow[]>(
+      await db.from('whiteboards').select(BOARD_LIST_COLUMNS).order('updated_at', { ascending: false }),
+    );
+    return rows.map(fromRow.board).filter((board) => canView(viewer, board));
+  }
+
+  private async boardRow(id: string): Promise<Whiteboard | undefined> {
+    if (!isUuid(id)) {
+      return undefined;
+    }
+    const db = await this.db();
+    const row = check<BoardRow | null>(await db.from('whiteboards').select('*').eq('id', id).maybeSingle());
+    return row ? fromRow.board(row) : undefined;
+  }
+
+  async getWhiteboard(viewer: Viewer, id: string): Promise<Whiteboard | null> {
+    if (!viewer) {
+      return null;
+    }
+    const board = await this.boardRow(id);
+    return board && canView(viewer, board) ? board : null;
+  }
+
+  async createWhiteboard(viewer: Viewer, input: CreateWhiteboardInput): Promise<Whiteboard> {
+    const board = newWhiteboard(requireViewer(viewer), input);
+    const db = await this.db();
+    const row = check<BoardRow>(await db.from('whiteboards').insert(toRow.board(board)).select().single());
+    this.notify();
+    return fromRow.board(row);
+  }
+
+  async updateWhiteboard(viewer: Viewer, whiteboardId: string, patch: UpdateWhiteboardPatch): Promise<Whiteboard> {
+    const existing = requireEditable(viewer, await this.boardRow(whiteboardId), 'Whiteboard not found.');
+    const { updated } = applyUpdateWhiteboard(
+      envelopeWith({ whiteboards: [existing], pages: await this.linkedPages(existing.pageId) }),
+      whiteboardId,
+      patch,
+    );
+    const db = await this.db();
+    const row = check<BoardRow>(
+      await db.from('whiteboards').update(toRow.board(updated)).eq('id', whiteboardId).select().single(),
+    );
+    this.notify();
+    return fromRow.board(row);
+  }
+
+  async deleteWhiteboard(viewer: Viewer, whiteboardId: string): Promise<void> {
+    requireViewer(viewer);
+    const db = await this.db();
+    check(await db.from('whiteboards').delete().eq('id', whiteboardId));
+    this.notify();
+  }
+
+  // --- Progress, search, share links
+
+  async getProgress(viewer: Viewer): Promise<Progress[]> {
+    if (!viewer) {
+      return [];
+    }
+    const db = await this.db();
+    return check<ProgressRow[]>(await db.from('progress').select('*').eq('user_id', viewer.id)).map(fromRow.progress);
+  }
+
+  async togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean> {
+    const [topic, page] = await Promise.all([this.topicRow(topicId), this.pageRow(topicId, pageId)]);
+    if (!viewer || !page || !canTrackProgress(viewer, page, topic)) {
+      throw new Error('You do not have permission to update progress for this page.');
+    }
+    const db = await this.db();
+    const done = check<ProgressRow[]>(
+      await db.from('progress').select('*').eq('user_id', viewer.id).eq('page_id', pageId),
+    );
+    if (done.length > 0) {
+      check(await db.from('progress').delete().eq('user_id', viewer.id).eq('page_id', pageId));
+    } else {
+      check(await db.from('progress').insert({ page_id: pageId }));
+    }
+    this.notify();
+    return done.length === 0;
+  }
+
+  async getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]> {
+    return viewer ? buildTopicProgressSummaries(await this.loadEnvelope(), viewer) : [];
+  }
+
+  async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
+    return viewer && query.trim() ? runAuthorizedSearch(await this.loadEnvelope(), viewer, query) : [];
+  }
+
+  async getByShareToken(shareToken: string): Promise<SharedKind | null> {
+    if (!shareToken.trim()) {
+      return null;
+    }
+    const db = await this.db();
+    const shared = check<{ kind?: SharedKind } | null>(await db.rpc('get_shared', { p_token: shareToken }));
+    return shared?.kind ?? null;
+  }
+
+  async importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts> {
+    requireViewer(viewer);
+    const problems = validateBackup(data);
+    if (problems.length > 0) {
+      throw new Error(`Nothing was imported. Fix these first: ${problems.join('; ')}`);
+    }
+    const db = await this.db();
+    // Parents first. Ids and timestamps are kept, so internal links survive; owner_id and
+    // share tokens come from the database. Existing ids are skipped, so a failed run can be re-run.
+    // shortcut: one request per table chunk, not one transaction; re-running is the recovery.
+    const plan: Array<[ImportTable, object[], number, string]> = [
+      ['topics', data.topics.map(toRow.topic), 100, 'id'],
+      ['pages', data.pages.map(toRow.page), 100, 'id'],
+      ['notes', data.notes.map(toRow.note), 100, 'id'],
+      ['snippets', data.snippets.map(toRow.snippet), 100, 'id'],
+      ['whiteboards', data.whiteboards.map(toRow.board), 1, 'id'], // scenes can be large
+      ['progress', data.progress.map(toRow.progress), 100, 'user_id,page_id'],
+    ];
+    const counts = {} as ImportCounts;
+    for (const [table, rows, size, onConflict] of plan) {
+      counts[table] = { sent: rows.length, added: 0 };
+      for (let i = 0; i < rows.length; i += size) {
+        const added = check<unknown[]>(
+          await db.from(table).upsert(rows.slice(i, i + size), { onConflict, ignoreDuplicates: true }).select(),
+        );
+        counts[table].added += added.length;
+      }
+    }
+    this.notify();
+    return counts;
+  }
+
+  async resetDemoData(): Promise<void> {
+    throw new Error(NOT_AVAILABLE);
+  }
+
+  async recoverUnreadableData(): Promise<void> {
+    throw new Error(NOT_AVAILABLE);
+  }
+}

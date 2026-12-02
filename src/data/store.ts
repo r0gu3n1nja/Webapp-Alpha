@@ -4,18 +4,16 @@ import {
   canView,
   canViewByShareToken,
   canViewPage,
-  canViewPageByShareToken,
   isOwner,
 } from '../auth/permissions';
 import type {
   Base,
-  Friend,
+  DataEnvelope,
   Note,
   Page,
   Progress,
   SearchResult,
-  SessionState,
-  SharedResource,
+  SharedKind,
   Snippet,
   ThemeMode,
   Topic,
@@ -36,11 +34,14 @@ import {
   StoredDataError,
   writeThemePreference,
 } from './envelope';
+import type { ImportCounts } from './ownerImport';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
 import { createSeedData } from './seed';
 import {
   applyDeleteNote,
   applyDeleteSnippet,
+  newNote,
+  newSnippet,
   applyUpdateNote,
   applyUpdateSnippet,
 } from './noteSnippetMutations';
@@ -53,17 +54,19 @@ import {
   applyTogglePageProgress,
   applyUpdatePage,
   applyUpdateTopic,
+  newPage,
+  newTopic,
 } from './topicMutations';
 import type {
   ImportMarkdownInput,
   UpdatePagePatch,
   UpdateTopicPatch,
 } from './topicMutations';
-import { applyDeleteWhiteboard, applyUpdateWhiteboard } from './whiteboardMutations';
+import { SupabaseStore } from './supabaseStore';
+import { applyDeleteWhiteboard, applyUpdateWhiteboard, newWhiteboard } from './whiteboardMutations';
 import type { UpdateWhiteboardPatch } from './whiteboardMutations';
-import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
-import { normalizeTags } from '../utils/tags';
 
+export { NotOwnerError } from '../auth/permissions';
 export { StoredDataError };
 export type {
   ImportMarkdownInput,
@@ -95,7 +98,6 @@ export interface CreateNoteInput {
   tags?: string[];
   topicId?: string;
   pageId?: string;
-  visibility?: Visibility;
 }
 
 export interface CreateSnippetInput {
@@ -116,10 +118,12 @@ export interface CreateWhiteboardInput {
 }
 
 export interface DataStore {
-  getUsers(): Promise<User[]>;
-  getFriends(viewer: Viewer): Promise<Friend[]>;
-  getSession(): Promise<SessionState | null>;
-  saveSession(session: SessionState): Promise<void>;
+  readonly backend: 'local' | 'supabase';
+  /** The signed-in Owner, or null when signed out. Throws NotOwnerError for any other account. */
+  getCurrentUser(): Promise<User | null>;
+  /** Local: signs in the demo Owner. Supabase: emails a magic link; the session starts when it is opened. */
+  signIn(email?: string): Promise<void>;
+  signOut(): Promise<void>;
   getTheme(): Promise<ThemeMode>;
   saveTheme(theme: ThemeMode): Promise<void>;
 
@@ -173,8 +177,10 @@ export interface DataStore {
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
   getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]>;
 
-  getByShareToken(shareToken: string): Promise<SharedResource | null>;
+  getByShareToken(shareToken: string): Promise<SharedKind | null>;
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
+  /** One-time Owner import of a local backup (Supabase only). Safe to re-run: existing ids are skipped. */
+  importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts>;
   resetDemoData(viewer: Viewer): Promise<void>;
   /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
   recoverUnreadableData(): Promise<void>;
@@ -192,7 +198,7 @@ function assertOwner(viewer: Viewer): User {
  * Store-side twin of the UI's edit gating: missing items fall through to the
  * mutation's own "not found" error.
  */
-function assertCanEdit(viewer: Viewer, item: Base | undefined): User {
+function assertCanEdit(viewer: Viewer, item: Pick<Base, 'ownerId'> | undefined): User {
   const owner = assertOwner(viewer);
   if (item && !canEdit(owner, item)) {
     throw new Error('Only the workspace owner can make changes.');
@@ -209,7 +215,7 @@ function findPage(topicId: string, pageId: string): Page | undefined {
 }
 
 /** Share tokens are owner-only: anyone else gets the record without one. */
-function forViewer<T extends Base>(viewer: Viewer, item: T): T {
+function forViewer<T extends Pick<Base, 'ownerId' | 'shareToken'>>(viewer: Viewer, item: T): T {
   return item.shareToken && !canEdit(viewer, item) ? { ...item, shareToken: undefined } : item;
 }
 
@@ -218,6 +224,7 @@ function sortByUpdatedDesc<T extends { updatedAt: string }>(items: T[]): T[] {
 }
 
 export class LocalStorageStore implements DataStore {
+  readonly backend = 'local';
   private listeners = new Set<() => void>();
 
   private notify(): void {
@@ -231,20 +238,29 @@ export class LocalStorageStore implements DataStore {
     };
   }
 
-  async getUsers(): Promise<User[]> {
-    return [...readEnvelope().users];
+  async getCurrentUser(): Promise<User | null> {
+    const owner = readEnvelope().users[0] ?? null; // reads first so unreadable data surfaces here
+    const session = readSessionStorage();
+    if (session === null) {
+      // First visit: the demo signs the Owner in automatically.
+      if (owner) {
+        writeSessionStorage({ userId: owner.id });
+      }
+      return owner;
+    }
+    return owner && owner.id === session.userId ? owner : null;
   }
 
-  async getFriends(viewer: Viewer): Promise<Friend[]> {
-    return viewer && isOwner(viewer) ? [...readEnvelope().friends] : [];
+  async signIn(): Promise<void> {
+    const owner = readEnvelope().users[0];
+    if (!owner) {
+      throw new Error('The demo workspace has no Owner profile. Reset demo data to restore it.');
+    }
+    writeSessionStorage({ userId: owner.id });
   }
 
-  async getSession(): Promise<SessionState | null> {
-    return readSessionStorage();
-  }
-
-  async saveSession(session: SessionState): Promise<void> {
-    writeSessionStorage(session);
+  async signOut(): Promise<void> {
+    writeSessionStorage({ userId: null });
   }
 
   async getTheme(): Promise<ThemeMode> {
@@ -270,23 +286,8 @@ export class LocalStorageStore implements DataStore {
   async createTopic(viewer: Viewer, input: CreateTopicInput): Promise<Topic> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
     const nextOrder = envelope.topics.reduce((max, item) => Math.max(max, item.order), -1) + 1;
-
-    const topic: Topic = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility: input.visibility,
-      shareToken: input.visibility === 'link' ? crypto.randomUUID() : undefined,
-      name: input.name.trim(),
-      description: input.description.trim(),
-      color: input.color,
-      icon: input.icon ?? 'shield',
-      order: nextOrder,
-      createdAt: now,
-      updatedAt: now,
-    };
-
+    const topic = newTopic(owner, input, nextOrder);
     writeEnvelope({ ...envelope, topics: [...envelope.topics, topic] });
     this.notify();
     return topic;
@@ -338,21 +339,7 @@ export class LocalStorageStore implements DataStore {
     }
     const topicPages = envelope.pages.filter((page) => page.topicId === input.topicId);
     const nextOrder = topicPages.reduce((max, item) => Math.max(max, item.order), -1) + 1;
-    const now = new Date().toISOString();
-    const visibility = input.visibility ?? topic.visibility;
-
-    const page: Page = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      topicId: input.topicId,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
-      title: input.title.trim() || 'Untitled page',
-      contentMd: input.contentMd ?? '',
-      order: nextOrder,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const page = newPage(owner, input, nextOrder);
 
     writeEnvelope({ ...envelope, pages: [...envelope.pages, page] });
     this.notify();
@@ -432,21 +419,7 @@ export class LocalStorageStore implements DataStore {
   async createNote(viewer: Viewer, input: CreateNoteInput): Promise<Note> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
-    const visibility = input.visibility ?? 'private';
-    const note: Note = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
-      title: input.title.trim() || 'Untitled note',
-      contentMd: input.contentMd ?? '',
-      tags: input.tags ? normalizeTags(input.tags) : [],
-      topicId: input.topicId,
-      pageId: input.pageId,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const note = newNote(owner, input);
     writeEnvelope({ ...envelope, notes: [...envelope.notes, note] });
     this.notify();
     return note;
@@ -480,22 +453,7 @@ export class LocalStorageStore implements DataStore {
   async createSnippet(viewer: Viewer, input: CreateSnippetInput): Promise<Snippet> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
-    const visibility = input.visibility ?? 'private';
-    const snippet: Snippet = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
-      title: input.title.trim() || 'Untitled snippet',
-      language: normalizeSnippetLanguage(input.language ?? 'plaintext'),
-      code: input.code ?? '',
-      description: input.description ?? '',
-      tags: input.tags ? normalizeTags(input.tags) : [],
-      topicId: input.topicId,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const snippet = newSnippet(owner, input);
     writeEnvelope({ ...envelope, snippets: [...envelope.snippets, snippet] });
     this.notify();
     return snippet;
@@ -533,20 +491,7 @@ export class LocalStorageStore implements DataStore {
   async createWhiteboard(viewer: Viewer, input: CreateWhiteboardInput): Promise<Whiteboard> {
     const owner = assertOwner(viewer);
     const envelope = readEnvelope();
-    const now = new Date().toISOString();
-    const visibility = input.visibility ?? 'private';
-    const board: Whiteboard = {
-      id: crypto.randomUUID(),
-      ownerId: owner.id,
-      visibility,
-      shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
-      title: input.title.trim() || 'Untitled whiteboard',
-      scene: { elements: [] }, // no background: the canvas follows the app theme
-      topicId: input.topicId,
-      pageId: input.pageId,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const board = newWhiteboard(owner, input);
     writeEnvelope({ ...envelope, whiteboards: [...envelope.whiteboards, board] });
     this.notify();
     return board;
@@ -603,43 +548,29 @@ export class LocalStorageStore implements DataStore {
     }));
   }
 
-  async getByShareToken(shareToken: string): Promise<SharedResource | null> {
+  async getByShareToken(shareToken: string): Promise<SharedKind | null> {
     if (!shareToken.trim()) {
       return null;
     }
     const envelope = readEnvelope();
-    const topicById = new Map(envelope.topics.map((item) => [item.id, item]));
-
-    const topic = envelope.topics.find((item) => canViewByShareToken(item, shareToken));
-    if (topic) {
-      return { kind: 'topic', item: forViewer(null, topic) };
+    if (envelope.topics.some((item) => canViewByShareToken(item, shareToken))) {
+      return 'topic';
     }
-    const page = envelope.pages.find((item) =>
-      canViewPageByShareToken(item, topicById.get(item.topicId), shareToken),
-    );
-    if (page) {
-      const parentTopic = topicById.get(page.topicId);
-      if (parentTopic) {
-        return { kind: 'page', item: forViewer(null, page), topic: forViewer(null, parentTopic) };
-      }
+    if (envelope.snippets.some((item) => canViewByShareToken(item, shareToken))) {
+      return 'snippet';
     }
-    const note = envelope.notes.find((item) => canViewByShareToken(item, shareToken));
-    if (note) {
-      return { kind: 'note', item: forViewer(null, note) };
-    }
-    const snippet = envelope.snippets.find((item) => canViewByShareToken(item, shareToken));
-    if (snippet) {
-      return { kind: 'snippet', item: forViewer(null, snippet) };
-    }
-    const whiteboard = envelope.whiteboards.find((item) => canViewByShareToken(item, shareToken));
-    if (whiteboard) {
-      return { kind: 'whiteboard', item: forViewer(null, whiteboard) };
+    if (envelope.whiteboards.some((item) => canViewByShareToken(item, shareToken))) {
+      return 'whiteboard';
     }
     return null;
   }
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
     return runAuthorizedSearch(readEnvelope(), viewer, query);
+  }
+
+  async importBackup(): Promise<ImportCounts> {
+    throw new Error('Importing a backup is available with the Supabase backend only.');
   }
 
   async resetDemoData(viewer: Viewer): Promise<void> {
@@ -663,4 +594,8 @@ export class LocalStorageStore implements DataStore {
   }
 }
 
-export const dataStore: DataStore = new LocalStorageStore();
+const backendFlag = import.meta.env.VITE_DATA_BACKEND;
+
+/** Unset or 'local' = this browser. Anything else goes to SupabaseStore, which fails closed on a bad value or missing keys. */
+export const dataStore: DataStore =
+  backendFlag === undefined || backendFlag === 'local' ? new LocalStorageStore() : new SupabaseStore(backendFlag);

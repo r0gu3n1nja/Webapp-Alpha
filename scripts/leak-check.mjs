@@ -1,0 +1,202 @@
+// Leak check (local mode, production build). Run after `npm run build`:  npm run leak-check
+// Loads fixture data into the browser, then visits the app as an anonymous share-link visitor,
+// as a signed-out visitor and as the Owner (positive control). Fails if a private title
+// shows up where it must not, if the link-only model shows a "Friends" leftover, if a
+// v1 'friends' item survives migration, or if the page talks to any unexpected host
+// (Supabase included: local mode must make no Supabase requests).
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const PORT = 4183;
+const ORIGIN = `http://localhost:${PORT}`;
+const ALLOWED_HOSTS = new Set(['localhost', 'fonts.googleapis.com', 'fonts.gstatic.com']);
+const OWNER = { id: 'leak-owner', name: 'Leak Owner', email: 'owner@leak.test' };
+const T0 = '2026-01-01T00:00:00.000Z';
+
+const id = (n) => `0000a000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const base = (n, visibility, shareToken) => ({
+  id: id(n),
+  ownerId: OWNER.id,
+  ...(visibility ? { visibility } : {}),
+  ...(shareToken ? { shareToken } : {}),
+  createdAt: T0,
+  updatedAt: T0,
+});
+
+const TOK = { topic: id(901), snippet: id(902), board: id(903) };
+const linkTopic = { ...base(1, 'link', TOK.topic), name: 'LINK-topic', description: 'shared', color: '#14B8A6', icon: 'shield', order: 0 };
+const privTopic = { ...base(2, 'private'), name: 'PRIVATE-topic', description: 'PRIVATE-topic-description', color: '#DC2626', icon: 'lock', order: 1 };
+const linkPage = { ...base(11, 'link'), topicId: linkTopic.id, title: 'LINK-page', contentMd: 'shared body', order: 0 };
+const privPageInLink = { ...base(12, 'private'), topicId: linkTopic.id, title: 'PRIVATE-page-in-link-topic', contentMd: 'PRIVATE-body', order: 1 };
+const privPage = { ...base(13, 'link'), topicId: privTopic.id, title: 'PRIVATE-page-in-private-topic', contentMd: 'PRIVATE-body-2', order: 0 };
+
+const V2 = {
+  schemaVersion: 2,
+  users: [OWNER],
+  topics: [linkTopic, privTopic],
+  pages: [linkPage, privPageInLink, privPage],
+  notes: [
+    { ...base(21), title: 'PRIVATE-note', contentMd: `Links: [x](/topics/${privTopic.id}) [y](/topics/${linkTopic.id}/${privPageInLink.id})`, tags: ['PRIVATE-tag'], topicId: linkTopic.id, pageId: linkPage.id },
+  ],
+  snippets: [
+    { ...base(31, 'link', TOK.snippet), title: 'LINK-snippet', language: 'bash', code: 'echo shared', description: '', tags: [], topicId: linkTopic.id },
+    { ...base(32, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: 'echo PRIVATE-code', description: '', tags: [], topicId: linkTopic.id },
+  ],
+  whiteboards: [
+    { ...base(41, 'link', TOK.board), title: 'LINK-board-on-private-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: privPageInLink.id },
+    { ...base(42, 'private'), title: 'PRIVATE-board', scene: { elements: [] }, topicId: privTopic.id },
+  ],
+  progress: [{ userId: OWNER.id, pageId: linkPage.id, completedAt: T0 }],
+};
+
+// A v1 envelope as Phase 1-4 stored it: friend account, 'friends' items, page/note tokens.
+const V1 = {
+  schemaVersion: 1,
+  users: [{ ...OWNER, role: 'owner' }, { id: 'leak-friend', name: 'Leak Friend', email: 'friend@leak.test', role: 'friend' }],
+  friends: [{ id: 'leak-friend', name: 'Leak Friend', email: 'friend@leak.test' }],
+  topics: [{ ...base(51, 'friends', 'old-topic-token'), name: 'V1-friends-topic', description: '', color: '#14B8A6', order: 0 }],
+  pages: [{ ...base(52, 'link', 'old-page-token'), topicId: id(51), title: 'V1-page', contentMd: '', order: 0 }],
+  notes: [{ ...base(53, 'link', 'old-note-token'), title: 'V1-note', contentMd: '', tags: [] }],
+  snippets: [],
+  whiteboards: [],
+  progress: [],
+};
+
+const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, 'PRIVATE-note', 'PRIVATE-snippet', 'PRIVATE-board', 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
+const ALL_TITLES = [...PRIVATE_TITLES, linkTopic.name, linkPage.title, 'LINK-snippet', 'LINK-board-on-private-page'];
+
+const APP_ROUTES = [
+  '/', '/notes', '/snippets', '/boards', '/settings', '/shared', '/no-such-route',
+  `/topics/${linkTopic.id}`, `/topics/${privTopic.id}`,
+  ...V2.pages.map((p) => `/topics/${p.topicId}/${p.id}`),
+  ...V2.notes.map((n) => `/notes/${n.id}`),
+  ...V2.snippets.map((s) => `/snippets/${s.id}`),
+  ...V2.whiteboards.map((b) => `/boards/${b.id}`),
+];
+const SHARE_ROUTES = [...Object.values(TOK), 'old-page-token', 'not-a-token', privTopic.id].map((t) => `/s/${t}`);
+
+const failures = [];
+const fail = (message) => failures.push(message);
+
+async function waitForServer() {
+  for (let i = 0; i < 100; i += 1) {
+    try {
+      if ((await fetch(ORIGIN)).ok) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error('vite preview did not start');
+}
+
+/** Everything a reader could see: HTML (attributes included) and the rendered text. */
+async function snapshot(page) {
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(250);
+  return `${await page.content()}\n${await page.evaluate(() => document.body.innerText)}`;
+}
+
+async function newPage(browser, { envelope, session }) {
+  const context = await browser.newContext();
+  await context.addInitScript(
+    ([data, sess]) => {
+      if (sessionStorage.getItem('leak-seeded')) return; // seed once per tab, then let the app own storage
+      sessionStorage.setItem('leak-seeded', '1');
+      localStorage.clear();
+      localStorage.setItem('learning_hub_data', JSON.stringify(data));
+      if (sess !== undefined) localStorage.setItem('learning_hub_session', JSON.stringify(sess));
+    },
+    [envelope, session],
+  );
+  const page = await context.newPage();
+  page.on('request', (request) => {
+    const host = new URL(request.url()).hostname;
+    if (!ALLOWED_HOSTS.has(host)) fail(`unexpected request to ${host}: ${request.url()}`);
+  });
+  page.on('pageerror', (error) => fail(`page error: ${error.message}`));
+  return { context, page };
+}
+
+async function run() {
+  const browser = await chromium.launch();
+  try {
+    // 1. Anonymous share-link visitor: no private title anywhere. 5b's /s/ page is a placeholder,
+    //    so no title at all may show; 5c relaxes this to PRIVATE-only.
+    {
+      const { context, page } = await newPage(browser, { envelope: V2 });
+      for (const route of SHARE_ROUTES) {
+        await page.goto(ORIGIN + route);
+        const seen = await snapshot(page);
+        for (const title of ALL_TITLES) if (seen.includes(title)) fail(`anonymous ${route} shows "${title}"`);
+      }
+      await context.close();
+    }
+
+    // 2. Signed-out visitor: every app route ends on /signin with no titles.
+    {
+      const { context, page } = await newPage(browser, { envelope: V2, session: { userId: null } });
+      for (const route of APP_ROUTES) {
+        await page.goto(ORIGIN + route);
+        const seen = await snapshot(page);
+        if (new URL(page.url()).pathname !== '/signin') fail(`signed-out ${route} stayed on ${page.url()}`);
+        for (const title of ALL_TITLES) if (seen.includes(title)) fail(`signed-out ${route} shows "${title}"`);
+      }
+      await context.close();
+    }
+
+    // 3. Owner positive control: every title is reachable, and no Friend-model leftovers show.
+    {
+      const { context, page } = await newPage(browser, { envelope: V2, session: { userId: OWNER.id } });
+      let everything = '';
+      for (const route of APP_ROUTES) {
+        await page.goto(ORIGIN + route);
+        const seen = await snapshot(page);
+        everything += seen;
+        if (/\bFriends?\b/.test(await page.evaluate(() => document.body.innerText))) fail(`owner ${route} still mentions Friend(s)`);
+        if (seen.includes('value="friends"')) fail(`owner ${route} still offers a friends option`);
+      }
+      for (const title of ALL_TITLES) if (!everything.includes(title)) fail(`positive control: owner never saw "${title}"`);
+      await context.close();
+    }
+
+    // 4. v1 data migrates: the 'friends' topic becomes Private and the old tokens open nothing.
+    {
+      const { context, page } = await newPage(browser, { envelope: V1, session: { userId: OWNER.id } });
+      await page.goto(`${ORIGIN}/topics/${id(51)}`);
+      const seen = await snapshot(page);
+      if (!seen.includes('V1-friends-topic')) fail('v1 topic did not load for the Owner');
+      const stored = JSON.parse(await page.evaluate(() => localStorage.getItem('learning_hub_data')));
+      if (stored.schemaVersion !== 2) fail(`v1 data was not migrated (schemaVersion ${stored.schemaVersion})`);
+      if (JSON.stringify(stored).includes('"friends"')) fail('migrated data still contains "friends"');
+      if (stored.topics[0].visibility !== 'private' || stored.topics[0].shareToken) fail('v1 friends topic is not private without a token');
+      if ('shareToken' in stored.pages[0] || 'visibility' in stored.notes[0]) fail('page token or note visibility survived migration');
+      for (const token of ['old-topic-token', 'old-page-token', 'old-note-token']) {
+        await page.goto(`${ORIGIN}/s/${token}`);
+        const shared = await snapshot(page);
+        if (!shared.includes('Not available') && !shared.includes('not available')) fail(`old token ${token} still opens something`);
+        if (shared.includes('V1-')) fail(`old token ${token} shows a title`);
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+try {
+  await waitForServer();
+  await run();
+} finally {
+  server.kill();
+}
+
+if (failures.length > 0) {
+  console.error(`Leak check FAILED (${failures.length}):\n- ${failures.join('\n- ')}`);
+  process.exit(1);
+}
+console.log(
+  `Leak check passed: ${SHARE_ROUTES.length} share routes (anonymous), ${APP_ROUTES.length} app routes ` +
+    `(signed out and Owner), v1 migration, requests only to ${[...ALLOWED_HOSTS].join(', ')}.`,
+);

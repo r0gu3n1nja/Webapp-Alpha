@@ -25,9 +25,7 @@ import { PageSplitEditor } from './PageSplitEditor';
 export function PageReaderPage() {
   const { topicId, pageId } = useParams<{ topicId: string; pageId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { effectiveViewer, currentUser, viewingAsRole } = useAuth();
-  // A preview must never write data, so it can't record the preview friend's progress.
-  const isPreviewingAsFriend = currentUser?.role === 'owner' && viewingAsRole === 'friend';
+  const { effectiveViewer } = useAuth();
   const { data, loading, error, reload } = usePageReaderData(topicId, pageId);
   const { showToast } = useToast();
   const resolveInternalLink = useInternalLinkResolver(effectiveViewer);
@@ -143,13 +141,14 @@ export function PageReaderPage() {
   };
 
   const handleShareClick = async () => {
-    if (effectiveVis === 'link' && page.shareToken) {
-      const shareUrl = `${window.location.origin}/s/${page.shareToken}`;
+    // Pages are shared only through their topic's link.
+    if (effectiveVis === 'link' && topic.shareToken) {
+      const shareUrl = `${window.location.origin}/s/${topic.shareToken}`;
       try {
         await navigator.clipboard.writeText(shareUrl);
-        showToast('Share link copied to clipboard.', 'success');
+        showToast('Topic share link copied to clipboard.', 'success');
       } catch {
-        showToast(`Share path: /s/${page.shareToken}`, 'info');
+        showToast(`Share path: /s/${topic.shareToken}`, 'info');
       }
       return;
     }
@@ -240,7 +239,7 @@ export function PageReaderPage() {
             completedPageIds={completedSet}
             isCurrentCompleted={isCompleted}
             togglingProgress={togglingProgress}
-            onToggleComplete={isPreviewingAsFriend ? undefined : () => void handleToggleComplete()}
+            onToggleComplete={() => void handleToggleComplete()}
           />
 
           <article className={styles.articleCard}>

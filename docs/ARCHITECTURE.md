@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings below were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase5b-supabase-store` (PR 5b). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,8 +8,9 @@ Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 75 tests pass: `permissions.test.ts`, `store.test.ts`, `markdownChecklist.test.ts`, `internalLinks.test.ts`, `mermaidText.test.ts`, `sceneAutosave.test.ts`, `textRemeasure.test.ts`. |
-| `npm run build` | Passes. Main chunk 328 kB (was 677 kB); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; Excalidraw lazy on `/boards/:id` only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. |
+| `npm test` (Vitest) | 82 tests pass, 10 skipped: `permissions`, `store`, `drafts`, `ownerImport`, `markdownChecklist`, `internalLinks`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (10 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm run build` | Passes. Main chunk 327 kB (local mode); Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; Excalidraw lazy on `/boards/:id` only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
+| `npm run leak-check` | Passes (see [PR 5b status](#pr-5b-status-built)). |
 
 ## Folder map
 
@@ -17,13 +18,17 @@ Snapshot of the code on branch `step0-audit` after the Step 0.3 fixes. Findings 
 scripts/
   copy-excalidraw-assets.mjs  predev/prebuild: Excalidraw fonts → public/excalidraw-assets/ (git-ignored)
 src/
+  leak-check.mjs              after build: Playwright leak/network check in local mode (CI `check` job)
   main.tsx              createRoot + StrictMode, imports tokens.css + global.css
   App.tsx               ToastProvider > ThemeProvider > BrowserRouter > AppRoutes
   routes.tsx            all routes; main screens are React.lazy
   types/models.ts       domain types, Viewer, DataEnvelope, theme metadata, topic palette/icons
   data/
-    store.ts            DataStore interface + LocalStorageStore (only class the UI imports)
-    envelope.ts         localStorage read/write, schema migration, session + prefs keys
+    store.ts            DataStore interface, LocalStorageStore, backend selection (VITE_DATA_BACKEND)
+    supabaseStore.ts    SupabaseStore: row mapping, queries, import (supabase-js via import())
+    envelope.ts         localStorage read/write, schema v1→v2 migration, session, prefs, draft backups
+    drafts.ts           saveWithDraft / takeDraft (M6)
+    ownerImport.ts      backup file parsing + validation for the one-time Owner import
     queries.ts          read-side helpers: progress summaries, authorized search
     topicMutations.ts   pure topic/page/import/progress transforms
     noteSnippetMutations.ts  pure note/snippet transforms
@@ -31,7 +36,7 @@ src/
     seed.ts             demo data + CURRENT_SCHEMA_VERSION
   auth/
     permissions.ts      all view/edit/share-token checks
-    AuthContext.tsx     mock session, "viewing as" role, effectiveViewer
+    AuthContext.tsx     current Owner via DataStore, signIn / signOut, noAccess; effectiveViewer = signed-in Owner
   context/              ThemeContext, ToastContext
   components/           shared UI (AppShell, Sidebar, MarkdownRenderer, CodeBlock, Modal, …)
   features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
@@ -44,13 +49,13 @@ src/
 
 - `ThemeProvider` sets `data-theme` on the document; theme stored via `dataStore.saveTheme`.
 - `ToastProvider` exposes `showToast(message, tone, action?)`.
-- `AuthProvider` wraps every route **except** `/s/:shareToken`, so the public route never auto-signs-in. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load, with "Back up and reset" when saved data is unreadable.
+- `AuthProvider` wraps every route **except** `/s/:shareToken`, so the public route never auto-signs-in. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load (with "Back up and reset" when local data is unreadable) or when a signed-in account is not the Owner ("No access" + Sign out), and sends signed-out visitors to `/signin`.
 - `AppShell` wraps its `<Outlet />` in `Suspense` for the lazy screens.
 
 | Route | Screen |
 |---|---|
-| `/s/:shareToken` | `PublicSharePage` — resolves the token, renders a Phase 5 placeholder (no content) |
-| `/signin` | `SignInPage` (mock user picker) |
+| `/s/:shareToken` | `PublicSharePage` — resolves the token's kind, renders a placeholder (no content) until PR 5c |
+| `/signin` | `SignInPage` — local: "Continue as demo Owner"; Supabase: email form for a magic link |
 | `/` | `HomePage` |
 | `/topics/:topicId` | `TopicOverviewPage` |
 | `/topics/:topicId/:pageId` | `PageReaderPage` (`?edit=1` opens split editor) |
@@ -58,7 +63,6 @@ src/
 | `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
 | `/boards` | `WhiteboardsListPage` |
 | `/boards/:id` | `WhiteboardPage` (top bar + lazy `WhiteboardCanvas`) |
-| `/shared` | `SharedPlaceholderPage` (Phase 5) |
 | `/settings` | `SettingsPage` |
 | `*` | "Not available" placeholder |
 
@@ -66,46 +70,48 @@ src/
 
 ## Data layer
 
-All methods are async and take the `viewer` first; reads filter through `permissions.ts`; creates call `assertOwner(viewer)` and updates/deletes call `assertCanEdit(viewer, item)` (`canEdit`). Every write calls `notify()`, and `useAsyncResource` re-fetches on every notification.
+All methods are async and take the `viewer` first; reads filter through `permissions.ts`; creates need a signed-in viewer and updates/deletes check `canEdit(viewer, item)`. Every write calls `notify()`, and `useAsyncResource` re-fetches on every notification. Create-object builders (`newTopic`, `newPage`, `newNote`, `newSnippet`, `newWhiteboard`) and the pure `apply*` update functions are shared by both stores; `SupabaseStore` runs the update function on the row it just fetched and writes the result.
 
 | Group | Methods |
 |---|---|
-| Users/session | `getUsers`, `getFriends` (Owner only), `getSession`, `saveSession`, `getTheme`, `saveTheme` |
+| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `getTheme`, `saveTheme` |
 | Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
 | Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard`, `updateWhiteboard`, `deleteWhiteboard` |
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
-| Other | `getByShareToken`, `search`, `resetDemoData`, `recoverUnreadableData`, `subscribe` |
+| Other | `getByShareToken` (kind only: `topic` \| `snippet` \| `whiteboard`), `search`, `importBackup` (Supabase only), `resetDemoData` and `recoverUnreadableData` (local only), `subscribe` |
 
-Storage keys: `learning_hub_data` (envelope, `schemaVersion: 1`), `learning_hub_session` (`{ userId, viewingAsRole }`), `learning_hub_prefs` (`{ theme }`), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`). Seed is written only when the data key is absent. `migrateEnvelope` accepts version 1 only and defaults missing collections to `[]`; unparseable or unknown-version data throws `StoredDataError`.
+**Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
-`getFriends` returns the list to the Owner only.
+**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme }`), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
 
-`localStorage` is referenced only in `src/data/envelope.ts`, which only `store.ts` imports. No UI file touches storage directly.
+`localStorage` is referenced only in `src/data/envelope.ts` (and inside supabase-js). UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
+
+**SupabaseStore specifics**: writes never send `owner_id` (database default `auth.uid()`) or `share_token` (trigger-managed: issued on entering `link`, cleared on leaving); the returned row is the result. List queries skip board scenes. `search` and progress summaries load all six tables (no scenes) and reuse `queries.ts`. Malformed ids read as "not found". Deletes always filter by id. `reorderPages` and Markdown import are several requests, not one transaction (`shortcut:` comments). `getCurrentUser` = `auth.getSession()` + `rpc('is_owner')`; `false` throws `NotOwnerError`. Magic links use PKCE, `shouldCreateUser: false` and `emailRedirectTo: location.origin`.
+
+**M6 (save on tab close)**: Note, snippet, page and board editors flush on `pagehide` and `visibilitychange → hidden` (`utils/pageHide.ts`) as well as on unmount. Every save goes through `saveWithDraft`: a synchronous draft `{ value, baseUpdatedAt }` is written before the request and cleared on success. On the next visit `takeDraft` restores it (and autosave saves it) only if the stored record's `updatedAt` still equals `baseUpdatedAt`; otherwise the record was saved since and the draft is dropped. Over-quota drafts (very large boards) are skipped.
 
 ## Permissions (`src/auth/permissions.ts`)
 
 | Function | Rule |
 |---|---|
-| `stricterVisibility(a, b)` | private < friends < link |
-| `getEffectivePageVisibility(page, topic)` | stricter of topic and page; missing topic → `private` |
-| `isOwner(viewer)` | role is `owner` |
-| `canEdit(viewer, item)` | owner role **and** `item.ownerId === viewer.id` |
-| `canView(viewer, item)` | owner of item; or friend and visibility `friends`/`link`; anonymous → false |
-| `canViewPage(viewer, page, topic)` | as `canView` but on effective visibility |
+| `stricterVisibility(a, b)` | private < link |
+| `getEffectivePageVisibility(page, topic)` | stricter of topic and page; missing topic → `private` (used by the 5c share view) |
+| `isOwner(viewer)` | signed in (the Owner is the only account; a non-owner never becomes a viewer) |
+| `canEdit(viewer, item)` | signed in **and** `item.ownerId === viewer.id` |
+| `canView(viewer, item)` | same as `canEdit`: there is no read-only account; anonymous → false |
+| `canViewPage(viewer, page, topic)` | `canEdit` on both page and topic |
 | `canViewByShareToken(item, token)` | visibility `link` and token matches |
-| `canViewPageByShareToken(page, topic, token)` | token matches and effective visibility is `link` |
-| `canTrackProgress(viewer, page, topic)` | signed in and `canViewPage` |
+| `canTrackProgress(viewer, page, topic)` | `canViewPage` |
+| `NotOwnerError` | thrown by `getCurrentUser` for a signed-in account that is not in `app_owner` |
 
-Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `canEdit(viewer, item)`, and Share buttons render only in editable views. When a topic leaves `link`, its pages' tokens are cleared; when it re-enters `link`, its `link` pages get fresh tokens.
+Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `canEdit(viewer, item)`. Pages have no token: the page Share button copies the topic's link (pages are shared only through it). Notes have no visibility or Share control.
 
 Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) and `runAuthorizedSearch` (via `resolveLinkTextForSearch`) both use it.
 
-UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings, Sidebar use `isOwner(effectiveViewer)`.
-
-"Viewing as Friend" swaps `effectiveViewer` to the first seeded friend account (or a built-in preview friend), so every store call runs with real Friend permissions.
+UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings, Sidebar use `isOwner(effectiveViewer)`. Their non-owner branches (read-only views, "shared notes" empty states) can no longer be reached and are left for PR 5c/9 to remove or reuse.
 
 ## Theme system
 
@@ -113,13 +119,13 @@ UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippe
 
 ## Data model (as implemented)
 
-Matches the SPEC data model, plus:
+Matches the SPEC data model (link-only: `Visibility = 'private' | 'link'`; `Page` without `shareToken`; `Note` without `visibility`/`shareToken`; `User { id, name, email }` with no role), plus:
 
 - `Topic.icon?: TopicIconKey` (`network | radar | shield | lock | terminal | database`).
-- `Viewer = User | null` (`null` = anonymous).
-- `DataEnvelope { schemaVersion, users, friends, topics, pages, notes, snippets, whiteboards, progress }`.
-- `SessionState { userId: string | null; viewingAsRole: Role }`.
-- `SharedResource` (tagged union returned by `getByShareToken`), `SearchResult`, `TopicProgressSummary`.
+- `Viewer = User | null` (`null` = anonymous or signed out).
+- `DataEnvelope { schemaVersion, users, topics, pages, notes, snippets, whiteboards, progress }`.
+- `SessionState { userId: string | null }` (local mode only).
+- `SharedKind` (returned by `getByShareToken`; replaced by the `get_shared` bundle in 5c), `SearchResult` (`visibility` optional: notes have none), `TopicProgressSummary`.
 
 ## Decisions (confirmed by the Owner)
 
@@ -145,8 +151,8 @@ Matches the SPEC data model, plus:
 | Q8 | `Topic.icon?: TopicIconKey` added to the SPEC data model | Done (SPEC) |
 | Q9 | Whiteboards, including dropping the hard-coded `#FFFFFF` scene background | Done — `1217508`, `712728d` |
 | Q10 | `/s/:shareToken` public renderer | Phase 5 |
-| M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | PR 5b |
-| L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth (Owner magic link only) | PR 5b |
+| M6 | Make `beforeunload` saves safe for an async store (synchronous draft backup or save on `pagehide`) | Done in PR 5b (both) |
+| L3 | Replace mock sign-in and the viewer-less `getUsers()` with real auth (Owner magic link only) | Done in PR 5b (`getUsers` removed; local mode keeps the demo sign-in) |
 | L9 | Split `NoteEditorPane` (712 lines), `store.ts` (639), `SnippetEditorPane` (561), `TopicOverviewPage` (466) | When a phase next changes each file |
 
 ## Audit findings
@@ -355,7 +361,7 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | # | Decision |
 |---|---|
 | D1 | Sharing is link-only. No friend accounts: GitHub OAuth, the friends allowlist, `friends` and `profiles` tables, the "Viewing as Friend" switch and `/shared` are removed. Visibility is `private` \| `link`; existing `friends` items migrate to `private`. `permissions.ts`, its tests and the leak check change to match (PR 5b). |
-| D2 | Only the Owner signs in, by magic link (Supabase built-in email; it delivers to project team members only, 2 per hour). After the first sign-in the Owner turns **off** new sign-ups. No sign-up hook. The Owner is the `app_owner` row. |
+| D2 | Only the Owner signs in, by magic link (Supabase built-in email; it delivers to project team members only, 2 per hour). **Sign-ups are never open** (order changed 2026-12-01): sign-ups off → Owner user created in the dashboard → `app_owner` row → flag on Production → magic-link sign-in. The app sends `shouldCreateUser: false`. No sign-up hook. The Owner is the `app_owner` row. |
 | D3 | Sharing unit = a whole topic: one link opens a read-only topic view with page navigation; private pages stay hidden. The view also lists the topic's snippets and boards that are themselves `link`. Notes are never shown. Single-item links remain for snippets and boards. Rotating a link kills the old one. `get_shared` returns display fields only. |
 | D4 | Progress for share-link viewers: deferred (e.g. in the viewer's own browser). Owner progress unchanged. |
 | D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. |
@@ -472,9 +478,11 @@ Notes from building it:
 | Q-C | A `link` board in a shared topic linked to a `private` page | **Shown**, with the page reference hidden (`pageId: null`). |
 | Q-D | Leak check | **Committed in 5b** as `scripts/leak-check.mjs` with `playwright` as a devDependency, run in CI against local mode. |
 
-### Repo vs decisions (to fix in PR 5b unless noted)
+### Repo vs decisions (fixed in PR 5b unless noted)
 
-| Where | Contradiction |
+All rows except the last two were fixed in PR 5b; the Vercel row is handled by the flag being set on Production only.
+
+| Where | Contradiction (before 5b) |
 |---|---|
 | `src/types/models.ts` | `Visibility` includes `friends`; `Role`, `Friend`, `SessionState.viewingAsRole`, `DataEnvelope.friends` |
 | `src/auth/permissions.ts` (+ tests) | Friend branches; page share tokens (`canViewPageByShareToken`) |
@@ -487,6 +495,33 @@ Notes from building it:
 | `docs/ARCHITECTURE.md` (sections above this plan) | Describe today's Friend-model code; rewritten in 5b |
 | Vercel Preview env | `VITE_SUPABASE_*` are set on Preview. If `VITE_DATA_BACKEND=supabase` is also set there (5b), previews read and write **production** data. Recommendation: the flag on Production only. |
 | `vercel.json` | No CSP yet; a future CSP must allow `connect-src https://*.supabase.co` (PR 9). |
+
+### PR 5b status (built)
+
+Branch `phase5b-supabase-store`, 10 commits, build and tests passing after each.
+
+| # | Commit | What |
+|---|---|---|
+| 1 | link-only permissions | Owner-only `canView`/`canViewPage`; Friend branches gone |
+| 2 | data model + schema v2 | `private`\|`link`; no page tokens, no note visibility; v1 → v2 migration; private new pages and imports; kind-only `getByShareToken`; UI follows the types |
+| 3 | UI | Viewing-as switch, preview banner and `/shared` removed |
+| 4 | auth | `getCurrentUser`/`signIn`/`signOut` on `DataStore`; sign-out; signed-out → `/signin`; No access screen; `Role` removed |
+| 5 | SupabaseStore | `@supabase/supabase-js` 2.119.0 (exact) via `import()` only in Supabase mode; fail-closed flag; shared builders |
+| 6 | contract tests | `supabaseStore.test.ts` in the CI `supabase` job against the local stack |
+| 7 | Owner import | Settings → JSON file → validate → idempotent upserts |
+| 8 | M6 | `pagehide`/`visibilitychange` flush + draft backup in all four editors |
+| 9 | leak check | `scripts/leak-check.mjs` + `playwright` 1.63.0 (exact), CI `check` job |
+| 10 | docs | README, SPEC (D2 order), this file |
+
+**Verified**
+
+- Unit: 82 Vitest tests (v1→v2 migration, private pages/imports, local sign-in/out, import validation, draft backup).
+- Contract (CI, local Supabase stack): Owner sign-in through `app_owner`; server-issued/cleared/reissued tokens; private pages, reorder, Markdown import, topic delete cascades; note tags and page-leaves-topic rule; snippet/board round-trip (lists skip scenes); progress and summaries; import keeps ids and history, server issues new tokens, re-run adds nothing; a signed-in stranger gets `NotOwnerError`, empty reads, refused writes; anonymous share lookups work and tables stay closed.
+- Leak check (local mode, production build): 6 anonymous `/s/` routes (all link tokens, an old page token, junk, a topic id) show no titles; 17 app routes signed out all end on `/signin` with no titles; the Owner sees every title and no "Friend" text or option; v1 `friends` data migrates and its old tokens open nothing; requests only to the app origin and Google Fonts. Mutation check: a Supabase-mode build (Supabase requests) and a removed sign-in redirect both fail it.
+- Browser: local sign-out/sign-in and redirects; Supabase-mode build shows the magic-link form; a bad flag and missing keys show the error screen; M6 path in the note, page and snippet editors (failed save → hide → reload → text restored and saved → draft cleared).
+- Bundle: local `dist` contains no supabase-js code; Supabase builds load a separate 216 kB (55 kB gzip) chunk on first store call.
+
+**Not verified here**: a real magic-link round trip (needs the hosted project and email; part of the Owner's after-merge steps); M6 on boards in a browser (same `saveWithDraft` helper; the board path goes through the scene autosave); the local Supabase stack in this container (registry blob hosts are blocked), so CI is the gate for the contract tests.
 
 ## Config checklist
 
@@ -507,9 +542,10 @@ Every external setting the code depends on. **No secret values here.** "Done" = 
 | Redirect URLs | Authentication → URL Configuration | `http://localhost:3000/**` and the Vercel preview pattern `https://<project>-*-<team>.vercel.app/**` | 5b | Done |
 | Email provider | Authentication → Sign In / Providers → Email | Enabled (magic link) | 5b | Check |
 | Email sender | Authentication → Emails → SMTP | Built-in (no custom SMTP). Owner's address must be a project team member | 5b | Check |
-| First Owner sign-in | The app (after 5b deploys) | Magic link to the Owner's email | 5b | Later |
-| `app_owner` row | SQL Editor | `insert into public.app_owner(owner_id) select id from auth.users where email = '<owner email>';` — run once after the first sign-in; the email is typed there, never committed | 5b | Later |
-| Allow new users to sign up | Authentication → Sign In / Providers | **Off** right after the `app_owner` row exists | 5b | Later |
+| Allow new users to sign up | Authentication → Sign In / Providers | **Off**, before anything else (step 1 of the Owner bootstrap; sign-ups are never open) | 5b | Later |
+| Owner user | Authentication → Users → Add user → Create new user | The Owner's email, auto-confirm on (step 2) | 5b | Later |
+| `app_owner` row | SQL Editor | `insert into public.app_owner(owner_id) select id from auth.users where email = '<owner email>';` — step 3, must report 1 row; the email is typed there, never committed | 5b | Later |
+| First Owner sign-in | The app on Production, after the flag redeploy (step 5) | Magic link to the Owner's email, opened in the same browser | 5b | Later |
 | Project URL + anon (or publishable) key | Project Settings → API Keys | `https://<ref>.supabase.co`; public key | 5b, 7 | Done (in Vercel) |
 | Session pooler connection string | Connect → Session pooler | `postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres` (IPv4) | 7 | Later |
 | Storage bucket `media` | Storage | Created by a PR 7 migration: private, 2 MB, image types | 7 | Later |
@@ -522,7 +558,7 @@ Every external setting the code depends on. **No secret values here.** "Done" = 
 |---|---|---|---|---|
 | `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` | Production + Preview | 5b | Done |
 | `VITE_SUPABASE_ANON_KEY` | anon / publishable key (public) | Production + Preview | 5b | Done |
-| `VITE_DATA_BACKEND` | `supabase` (unset = `local`) | **Production only** (recommended) | 5b | Later |
+| `VITE_DATA_BACKEND` | `supabase` (unset = `local`) | **Production only**, then redeploy Production (step 4 of the Owner bootstrap) | 5b | Later |
 | Git / builds | Production branch `main`, preview per branch, build from `vercel.json` | — | — | Done |
 
 ### GitHub (repo Settings)

@@ -4,9 +4,11 @@ import { useAuth } from '../../auth/AuthContext';
 import { Button } from '../../components/Button';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { useToast } from '../../context/ToastContext';
+import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Page } from '../../types/models';
+import { onPageHide } from '../../utils/pageHide';
 import styles from './PageSplitEditor.module.css';
 
 interface PageSplitEditorProps {
@@ -32,6 +34,8 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
   const draftRef = useRef({ title: page.title, contentMd: page.contentMd });
   const viewerRef = useRef(effectiveViewer);
   const timerRef = useRef<number | null>(null);
+  // updatedAt of the stored page our edits build on; drafts made from an older one are stale.
+  const baseRef = useRef(page.updatedAt);
 
   draftRef.current = { title, contentMd };
   viewerRef.current = effectiveViewer;
@@ -41,7 +45,15 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
     setContentMd(page.contentMd);
     lastSavedRef.current = { title: page.title, contentMd: page.contentMd };
     draftRef.current = { title: page.title, contentMd: page.contentMd };
+    baseRef.current = page.updatedAt;
     setStatus('saved');
+    // Bring back edits whose save never finished (tab closed mid-save, or the save failed).
+    const draft = takeDraft<{ title: string; contentMd: string }>(`page:${page.id}`, page.updatedAt);
+    if (draft) {
+      setTitle(draft.title);
+      setContentMd(draft.contentMd);
+      showToast('Restored unsaved changes from your last visit.', 'info');
+    }
   }, [page.id]);
 
   const persistNow = useCallback(
@@ -55,10 +67,11 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
 
       try {
         setStatus('saving');
-        await dataStore.updatePage(effectiveViewer, topicId, page.id, {
-          title: nextTitle,
-          contentMd: nextContent,
-        });
+        const values = { title: nextTitle, contentMd: nextContent };
+        const saved = await saveWithDraft(`page:${page.id}`, values, baseRef.current, () =>
+          dataStore.updatePage(effectiveViewer, topicId, page.id, values),
+        );
+        baseRef.current = saved.updatedAt;
         lastSavedRef.current = { title: nextTitle, contentMd: nextContent };
         setStatus('saved');
       } catch (err) {
@@ -101,21 +114,25 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
         current.contentMd !== lastSavedRef.current.contentMd
       ) {
         lastSavedRef.current = { ...current };
-        dataStore.updatePage(viewerRef.current, topicId, page.id, {
-          title: current.title,
-          contentMd: current.contentMd,
-        }).catch((err: unknown) => {
-          showToast(
-            err instanceof Error ? err.message : 'Your last changes could not be saved.',
-            'error',
-          );
-        });
+        saveWithDraft(`page:${page.id}`, current, baseRef.current, () =>
+          dataStore.updatePage(viewerRef.current, topicId, page.id, current),
+        )
+          .then((saved) => {
+            baseRef.current = saved.updatedAt;
+          })
+          .catch((err: unknown) => {
+            setStatus('error'); // the draft backup keeps the text for the next visit
+            showToast(
+              err instanceof Error ? err.message : 'Your last changes could not be saved.',
+              'error',
+            );
+          });
       }
     };
 
-    window.addEventListener('beforeunload', flushPending);
+    const stopListening = onPageHide(flushPending);
     return () => {
-      window.removeEventListener('beforeunload', flushPending);
+      stopListening();
       flushPending();
     };
   }, [page.id, topicId, showToast]);

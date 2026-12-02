@@ -22,6 +22,6 @@ export function useSnippetsWorkspace(viewer: Viewer) {
         topicsById: new Map<string, Topic>(topics.map((topic) => [topic.id, topic])),
       };
     },
-    [viewer?.id, viewer?.role],
+    [viewer?.id],
   );
 }

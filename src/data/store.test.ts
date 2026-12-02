@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../types/models';
-import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, readEnvelope } from './envelope';
-import { SEED_FRIEND_ID, SEED_OWNER_ID } from './seed';
+import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, migrateEnvelope, readEnvelope } from './envelope';
+import { SEED_OWNER_ID } from './seed';
 import { LocalStorageStore, StoredDataError } from './store';
 
-const OWNER: User = { id: SEED_OWNER_ID, name: 'Owner', email: 'owner@example.test', role: 'owner' };
-const FRIEND: User = { id: SEED_FRIEND_ID, name: 'Friend', email: 'friend@example.test', role: 'friend' };
+const OWNER: User = { id: SEED_OWNER_ID, name: 'Owner', email: 'owner@example.test' };
+// A signed-in account that is not the Owner (possible on Supabase before sign-ups are off).
+const STRANGER: User = { id: 'user-stranger', name: 'Stranger', email: 'stranger@example.test' };
 
 let storage: Map<string, string>;
 let store: LocalStorageStore;
@@ -31,7 +32,7 @@ function privateTitles() {
     pages: data.pages
       .filter((p) => p.visibility === 'private' || topicById.get(p.topicId)?.visibility === 'private')
       .map((p) => p.title),
-    notes: data.notes.filter((n) => n.visibility === 'private').map((n) => n.title),
+    notes: data.notes.map((n) => n.title), // notes are never shared
     snippets: data.snippets.filter((s) => s.visibility === 'private').map((s) => s.title),
   };
 }
@@ -50,6 +51,17 @@ describe('seed bootstrapping', () => {
   });
 });
 
+describe('local demo sign-in', () => {
+  it('signs the demo Owner in on the first visit, and stays signed out after sign-out', async () => {
+    expect((await store.getCurrentUser())?.id).toBe(SEED_OWNER_ID);
+    await store.signOut();
+    expect(await store.getCurrentUser()).toBeNull();
+    expect(await new LocalStorageStore().getCurrentUser()).toBeNull();
+    await store.signIn();
+    expect((await store.getCurrentUser())?.id).toBe(SEED_OWNER_ID);
+  });
+});
+
 describe('unreadable stored data', () => {
   for (const [label, raw] of [
     ['invalid JSON', '{not json'],
@@ -57,7 +69,7 @@ describe('unreadable stored data', () => {
   ]) {
     it(`reports ${label} as StoredDataError and recovers with a backup`, async () => {
       storage.set(DATA_STORAGE_KEY, raw);
-      await expect(store.getUsers()).rejects.toBeInstanceOf(StoredDataError);
+      await expect(store.getCurrentUser()).rejects.toBeInstanceOf(StoredDataError);
 
       await store.recoverUnreadableData();
       expect(storage.get(DATA_BACKUP_STORAGE_KEY)).toBe(raw);
@@ -74,16 +86,16 @@ describe('unreadable stored data', () => {
 });
 
 describe('read filtering', () => {
-  it('never returns private items to a friend', async () => {
+  it('never returns private items to a signed-in non-owner', async () => {
     const secret = privateTitles();
     expect(secret.topics.length + secret.pages.length + secret.notes.length).toBeGreaterThan(0);
 
-    const topics = await store.getTopics(FRIEND);
-    const pages = (await Promise.all(topics.map((t) => store.getPagesByTopic(FRIEND, t.id)))).flat();
+    const topics = await store.getTopics(STRANGER);
+    const pages = (await Promise.all(topics.map((t) => store.getPagesByTopic(STRANGER, t.id)))).flat();
     for (const name of secret.topics) expect(topics.map((t) => t.name)).not.toContain(name);
     for (const title of secret.pages) expect(pages.map((p) => p.title)).not.toContain(title);
-    for (const title of secret.notes) expect((await store.getNotes(FRIEND)).map((n) => n.title)).not.toContain(title);
-    for (const title of secret.snippets) expect((await store.getSnippets(FRIEND)).map((s) => s.title)).not.toContain(title);
+    for (const title of secret.notes) expect((await store.getNotes(STRANGER)).map((n) => n.title)).not.toContain(title);
+    for (const title of secret.snippets) expect((await store.getSnippets(STRANGER)).map((s) => s.title)).not.toContain(title);
   });
 
   it('returns nothing to an anonymous viewer', async () => {
@@ -93,17 +105,17 @@ describe('read filtering', () => {
     expect(await store.search(null, 'a')).toEqual([]);
   });
 
-  it('returns null for a private item fetched directly by a friend', async () => {
-    const privateNote = readEnvelope().notes.find((n) => n.visibility === 'private');
+  it('returns null for an item fetched directly by a non-owner', async () => {
+    const privateNote = readEnvelope().notes[0];
     expect(privateNote).toBeDefined();
-    expect(await store.getNote(FRIEND, privateNote!.id)).toBeNull();
+    expect(await store.getNote(STRANGER, privateNote!.id)).toBeNull();
     expect(await store.getNote(OWNER, privateNote!.id)).not.toBeNull();
   });
 
-  it('keeps private titles out of a friend’s search results', async () => {
+  it('keeps private titles out of a non-owner’s search results', async () => {
     const secret = privateTitles();
     for (const title of [...secret.topics, ...secret.pages, ...secret.notes, ...secret.snippets]) {
-      const results = await store.search(FRIEND, title);
+      const results = await store.search(STRANGER, title);
       for (const r of results) {
         expect(r.title).not.toBe(title);
         expect(r.subtitle ?? '').not.toContain(title);
@@ -113,20 +125,18 @@ describe('read filtering', () => {
 });
 
 describe('share tokens are owner-only', () => {
-  it('are never included in records returned to a friend', async () => {
-    const topics = await store.getTopics(FRIEND);
+  it('are never included in records returned to a non-owner', async () => {
+    const topics = await store.getTopics(STRANGER);
     const records = [
       ...topics,
-      ...(await Promise.all(topics.map((t) => store.getPagesByTopic(FRIEND, t.id)))).flat(),
-      ...(await store.getNotes(FRIEND)),
-      ...(await store.getSnippets(FRIEND)),
-      ...(await store.getWhiteboards(FRIEND)),
-      ...(await store.getTopicProgressSummaries(FRIEND)).flatMap((s) => [s.topic, ...(s.currentPage ? [s.currentPage] : [])]),
+      ...(await Promise.all(topics.map((t) => store.getPagesByTopic(STRANGER, t.id)))).flat(),
+      ...(await store.getNotes(STRANGER)),
+      ...(await store.getSnippets(STRANGER)),
+      ...(await store.getWhiteboards(STRANGER)),
+      ...(await store.getTopicProgressSummaries(STRANGER)).flatMap((s) => [s.topic, ...(s.currentPage ? [s.currentPage] : [])]),
     ];
-    expect(records.some((r) => r.visibility === 'link')).toBe(true);
-    for (const r of records) expect(r.shareToken).toBeUndefined();
-    const linkTopic = topics.find((t) => t.visibility === 'link')!;
-    expect((await store.getTopic(FRIEND, linkTopic.id))?.shareToken).toBeUndefined();
+    // Link-only model: a signed-in non-owner sees nothing at all, tokens included.
+    expect(records).toEqual([]);
   });
 
   it('are kept for the owner', async () => {
@@ -134,74 +144,55 @@ describe('share tokens are owner-only', () => {
     expect(topics.find((t) => t.visibility === 'link')?.shareToken).toBeTruthy();
   });
 
-  it('are not handed out by a share-link lookup (including the parent topic)', async () => {
-    const page = await store.createPage(OWNER, {
-      topicId: (await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' })).id,
-      title: 'p',
-      visibility: 'link',
-    });
-    const shared = await store.getByShareToken(page.shareToken!);
-    expect(shared?.kind).toBe('page');
-    expect(shared?.item.shareToken).toBeUndefined();
-    expect(shared?.kind === 'page' ? shared.topic.shareToken : 'n/a').toBeUndefined();
-  });
-});
-
-describe('friends list', () => {
-  it('is returned only to the owner', async () => {
-    expect((await store.getFriends(OWNER)).length).toBeGreaterThan(0);
-    expect(await store.getFriends(FRIEND)).toEqual([]);
-    expect(await store.getFriends(null)).toEqual([]);
+  it('opens only topics, snippets and boards; a lookup returns the kind, never a record', async () => {
+    const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
+    expect(await store.getByShareToken(topic.shareToken!)).toBe('topic');
+    const snippet = await store.createSnippet(OWNER, { title: 's', visibility: 'link' });
+    expect(await store.getByShareToken(snippet.shareToken!)).toBe('snippet');
   });
 });
 
 describe('links to items the viewer cannot access', () => {
   it('show "Unavailable item" in search subtitles, never the hidden title', async () => {
     const hidden = readEnvelope().topics.find((t) => t.visibility === 'private')!;
-    await store.createNote(OWNER, { title: 'zeta shared note', topicId: hidden.id, visibility: 'friends' });
-    await store.createSnippet(OWNER, { title: 'zeta shared snippet', language: 'bash', topicId: hidden.id, visibility: 'friends' });
-    const board = await store.createWhiteboard(OWNER, { title: 'zeta shared board', topicId: hidden.id, visibility: 'friends' });
+    await store.createNote(OWNER, { title: 'zeta shared note', topicId: hidden.id });
+    await store.createSnippet(OWNER, { title: 'zeta shared snippet', language: 'bash', topicId: hidden.id, visibility: 'link' });
+    const board = await store.createWhiteboard(OWNER, { title: 'zeta shared board', topicId: hidden.id, visibility: 'link' });
     expect(board.topicId).toBe(hidden.id);
 
-    const results = await store.search(FRIEND, 'zeta shared');
-    expect(results.map((r) => r.type).sort()).toEqual(['note', 'snippet', 'whiteboard']);
-    for (const r of results) {
-      expect(r.subtitle).toContain('Unavailable item');
-      expect(r.subtitle).not.toContain(hidden.name);
-    }
+    expect(await store.search(STRANGER, 'zeta shared')).toEqual([]);
     const ownerResults = await store.search(OWNER, 'zeta shared');
     for (const r of ownerResults) expect(r.subtitle).toContain(hidden.name);
   });
 });
 
 describe('search on link text', () => {
-  it('matches the text a friend would see, not a hidden title behind a link', async () => {
+  it('matches the rendered link text, not a hidden title behind a link', async () => {
     const data = readEnvelope();
     const hiddenTopic = data.topics.find((t) => t.visibility === 'private')!;
-    const openTopic = data.topics.find((t) => t.visibility === 'friends')!;
+    const openTopic = data.topics.find((t) => t.visibility === 'link')!;
     await store.createNote(OWNER, {
       title: 'linkcheck note',
-      visibility: 'friends',
       contentMd: `See [Xyzzy hidden plan](/topics/${hiddenTopic.id}) and [anything](/topics/${openTopic.id}).`,
     });
 
-    expect(await store.search(FRIEND, 'Xyzzy')).toEqual([]);
+    expect(await store.search(STRANGER, 'Xyzzy')).toEqual([]);
     expect((await store.search(OWNER, 'Xyzzy')).length).toBe(0);
     expect((await store.search(OWNER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
-    expect((await store.search(FRIEND, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(false);
-    expect((await store.search(FRIEND, openTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
+    expect((await store.search(STRANGER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(false);
   });
 });
 
 describe('writes', () => {
-  it('rejects every write from friends and anonymous viewers', async () => {
+  it('rejects edits from non-owners and every write from anonymous viewers', async () => {
     const note = readEnvelope().notes[0];
-    for (const viewer of [FRIEND, null]) {
+    for (const viewer of [STRANGER, null]) {
       await expect(store.updateNote(viewer, note.id, { title: 'x' })).rejects.toThrow();
       await expect(store.deleteNote(viewer, note.id)).rejects.toThrow();
-      await expect(store.createNote(viewer, { title: 'x' })).rejects.toThrow();
-      await expect(store.resetDemoData(viewer)).rejects.toThrow();
     }
+    // Local mode has one account; creating needs a signed-in viewer (Supabase RLS covers strangers).
+    await expect(store.createNote(null, { title: 'x' })).rejects.toThrow();
+    await expect(store.resetDemoData(null)).rejects.toThrow();
     expect(readEnvelope().notes.find((n) => n.id === note.id)?.title).toBe(note.title);
   });
 
@@ -229,46 +220,22 @@ describe('writes', () => {
     expect(readEnvelope()).toEqual(data);
   });
 
-  it('clears page share tokens when their topic leaves link, so old page links stay dead', async () => {
+  it('creates pages private, also in link topics and through Markdown import', async () => {
     const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
-    const page = await store.createPage(OWNER, { topicId: topic.id, title: 'p', visibility: 'link' });
-    const oldToken = page.shareToken!;
-    expect(await store.getByShareToken(oldToken)).not.toBeNull();
-
-    await store.updateTopic(OWNER, topic.id, { visibility: 'private' });
-    expect((await store.getPage(OWNER, topic.id, page.id))?.shareToken).toBeUndefined();
-
-    await store.updateTopic(OWNER, topic.id, { visibility: 'link' });
-    expect(await store.getByShareToken(oldToken)).toBeNull();
-    const newToken = (await store.getPage(OWNER, topic.id, page.id))?.shareToken;
-    expect(newToken).toBeTruthy();
-    expect(newToken).not.toBe(oldToken);
-    expect(await store.getByShareToken(newToken!)).not.toBeNull();
-  });
-
-  it('does not revive page tokens left over from before revocation existed', async () => {
-    const data = readEnvelope();
-    const topicById = new Map(data.topics.map((t) => [t.id, t]));
-    const stale = data.pages.find((p) => p.shareToken && topicById.get(p.topicId)?.visibility === 'private');
-    expect(stale).toBeDefined();
-    await store.updateTopic(OWNER, stale!.topicId, { visibility: 'link' });
-    expect(await store.getByShareToken(stale!.shareToken!)).toBeNull();
-  });
-
-  it('leaves page tokens alone when a link topic is edited without leaving link', async () => {
-    const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
-    const page = await store.createPage(OWNER, { topicId: topic.id, title: 'p', visibility: 'link' });
-    await store.updateTopic(OWNER, topic.id, { name: 'renamed' });
-    expect(await store.getByShareToken(page.shareToken!)).not.toBeNull();
+    const page = await store.createPage(OWNER, { topicId: topic.id, title: 'p' });
+    expect(page.visibility).toBe('private');
+    expect('shareToken' in page).toBe(false);
+    const imported = await store.importMarkdownToTopic(OWNER, topic.id, {
+      mode: 'append',
+      updateDescription: false,
+      pages: [{ title: 'i', contentMd: '' }],
+    });
+    expect(imported.map((p) => p.visibility)).toEqual(['private']);
   });
 
   it('issues a share token on entering link and clears it on leaving', async () => {
     const note = await store.createNote(OWNER, { title: 'n' });
-    expect(note.shareToken).toBeUndefined();
-    const linked = await store.updateNote(OWNER, note.id, { visibility: 'link' });
-    expect(linked.shareToken).toBeTruthy();
-    expect((await store.updateNote(OWNER, note.id, { title: 'n2' })).shareToken).toBe(linked.shareToken);
-    expect((await store.updateNote(OWNER, note.id, { visibility: 'friends' })).shareToken).toBeUndefined();
+    expect('visibility' in note || 'shareToken' in note).toBe(false);
 
     const snippet = await store.createSnippet(OWNER, { title: 's', visibility: 'link' });
     expect(snippet.shareToken).toBeTruthy();
@@ -276,30 +243,23 @@ describe('writes', () => {
 
     const topic = await store.createTopic(OWNER, { name: 't', description: '', color: '', visibility: 'link' });
     expect(topic.shareToken).toBeTruthy();
-    expect((await store.updateTopic(OWNER, topic.id, { visibility: 'friends' })).shareToken).toBeUndefined();
+    expect((await store.updateTopic(OWNER, topic.id, { visibility: 'private' })).shareToken).toBeUndefined();
+    expect(await store.getByShareToken(topic.shareToken!)).toBeNull();
   });
 
   it('defaults "Save as snippet"-style creates to private', async () => {
     expect((await store.createSnippet(OWNER, { title: 's' })).visibility).toBe('private');
   });
 
-  it('refuses progress on a page the friend cannot view', async () => {
+  it('refuses progress on a page the viewer cannot view', async () => {
     const data = readEnvelope();
     const privateTopic = data.topics.find((t) => t.visibility === 'private')!;
     const hiddenPage = data.pages.find((p) => p.topicId === privateTopic.id)!;
-    await expect(store.togglePageProgress(FRIEND, hiddenPage.topicId, hiddenPage.id)).rejects.toThrow();
+    await expect(store.togglePageProgress(STRANGER, hiddenPage.topicId, hiddenPage.id)).rejects.toThrow();
   });
 });
 
 describe('share token lookup', () => {
-  it('does not open a link page inside a private topic', async () => {
-    const data = readEnvelope();
-    const topicById = new Map(data.topics.map((t) => [t.id, t]));
-    const blocked = data.pages.find((p) => p.shareToken && topicById.get(p.topicId)?.visibility !== 'link');
-    expect(blocked).toBeDefined();
-    expect(await store.getByShareToken(blocked!.shareToken!)).toBeNull();
-  });
-
   it('returns nothing for an unknown or empty token', async () => {
     expect(await store.getByShareToken('nope')).toBeNull();
     expect(await store.getByShareToken('  ')).toBeNull();
@@ -307,10 +267,10 @@ describe('share token lookup', () => {
 });
 
 describe('whiteboards', () => {
-  it('rejects board updates and deletes from friends, anonymous viewers and non-owning owners', async () => {
+  it('rejects board updates and deletes from non-owners and anonymous viewers', async () => {
     const board = await store.createWhiteboard(OWNER, { title: 'b' });
     const data = readEnvelope();
-    for (const viewer of [FRIEND, null, { ...OWNER, id: 'another-owner' }]) {
+    for (const viewer of [STRANGER, null]) {
       await expect(store.updateWhiteboard(viewer, board.id, { title: 'x', scene: {} })).rejects.toThrow();
       await expect(store.deleteWhiteboard(viewer, board.id)).rejects.toThrow();
     }
@@ -324,10 +284,10 @@ describe('whiteboards', () => {
     const linked = await store.updateWhiteboard(OWNER, board.id, { visibility: 'link' });
     expect(linked.shareToken).toBeTruthy();
     expect(await store.getByShareToken(linked.shareToken!)).not.toBeNull();
-    expect((await store.getWhiteboard(FRIEND, board.id))?.shareToken).toBeUndefined();
+    expect((await store.getWhiteboard(STRANGER, board.id))?.shareToken).toBeUndefined();
     expect((await store.updateWhiteboard(OWNER, board.id, { title: 'b2' })).shareToken).toBe(linked.shareToken);
 
-    expect((await store.updateWhiteboard(OWNER, board.id, { visibility: 'friends' })).shareToken).toBeUndefined();
+    expect((await store.updateWhiteboard(OWNER, board.id, { visibility: 'private' })).shareToken).toBeUndefined();
     expect(await store.getByShareToken(linked.shareToken!)).toBeNull();
   });
 
@@ -368,5 +328,53 @@ describe('whiteboards', () => {
     await store.deleteWhiteboard(OWNER, board.id);
     expect(await store.getWhiteboard(OWNER, board.id)).toBeNull();
     expect(await store.getByShareToken(board.shareToken!)).toBeNull();
+  });
+});
+
+describe('schema v1 → v2 (link-only)', () => {
+  const v1 = {
+    schemaVersion: 1,
+    users: [
+      { id: 'o', name: 'O', email: 'o@example.test' },
+      { id: 'f', name: 'F', email: 'f@example.test', role: 'friend' },
+    ],
+    friends: [{ id: 'f', name: 'F', email: 'f@example.test' }],
+    topics: [
+      { id: 't1', ownerId: 'o', visibility: 'friends', shareToken: 'stale', name: 'T1' },
+      { id: 't2', ownerId: 'o', visibility: 'link', shareToken: 'tok-t2', name: 'T2' },
+    ],
+    pages: [{ id: 'p1', ownerId: 'o', topicId: 't2', visibility: 'link', shareToken: 'tok-p1', title: 'P' }],
+    notes: [{ id: 'n1', ownerId: 'o', visibility: 'link', shareToken: 'tok-n1', title: 'N', tags: [] }],
+    snippets: [{ id: 's1', ownerId: 'o', visibility: 'friends', title: 'S' }],
+    whiteboards: [{ id: 'w1', ownerId: 'o', visibility: 'link', shareToken: 'tok-w1', title: 'W' }],
+    progress: [
+      { userId: 'o', pageId: 'p1', completedAt: 'x' },
+      { userId: 'f', pageId: 'p1', completedAt: 'x' },
+    ],
+  };
+
+  it('turns friends into private, keeps link tokens, drops page/note tokens and friend accounts', () => {
+    const v2 = migrateEnvelope(v1);
+    expect(v2.schemaVersion).toBe(2);
+    expect(v2.users.map((u) => u.id)).toEqual(['o']);
+    expect('friends' in v2).toBe(false);
+    expect(v2.topics).toMatchObject([
+      { id: 't1', visibility: 'private' },
+      { id: 't2', visibility: 'link', shareToken: 'tok-t2' },
+    ]);
+    expect('shareToken' in v2.topics[0]).toBe(false);
+    expect(v2.pages[0]).toMatchObject({ visibility: 'link' });
+    expect('shareToken' in v2.pages[0]).toBe(false);
+    expect('visibility' in v2.notes[0] || 'shareToken' in v2.notes[0]).toBe(false);
+    expect(v2.snippets[0].visibility).toBe('private');
+    expect(v2.whiteboards[0]).toMatchObject({ visibility: 'link', shareToken: 'tok-w1' });
+    expect(v2.progress.map((p) => p.userId)).toEqual(['o']);
+    expect(JSON.stringify(v2)).not.toContain('friends');
+  });
+
+  it('upgrades stored v1 data on read and writes it back', async () => {
+    storage.set(DATA_STORAGE_KEY, JSON.stringify(v1));
+    expect((await store.getTopics({ ...OWNER, id: 'o' })).map((t) => t.visibility)).toEqual(['private', 'link']);
+    expect(JSON.parse(storage.get(DATA_STORAGE_KEY)!).schemaVersion).toBe(2);
   });
 });

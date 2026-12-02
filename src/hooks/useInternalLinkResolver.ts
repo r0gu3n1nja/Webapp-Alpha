@@ -41,7 +41,7 @@ export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
         whiteboards: new Map(whiteboards.map((board) => [board.id, board.title])),
       };
     },
-    [viewer?.id, viewer?.role],
+    [viewer?.id],
   );
 
   return useCallback(

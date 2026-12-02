@@ -9,7 +9,6 @@ import {
   Italic,
   PenLine,
   PenTool,
-  Share2,
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,12 +18,11 @@ import { Button } from '../../components/Button';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { Modal } from '../../components/Modal';
 import { TagEditor } from '../../components/TagEditor';
-import { VisibilityBadge } from '../../components/VisibilityBadge';
-import { VisibilitySelect } from '../../components/VisibilitySelect';
 import { useToast } from '../../context/ToastContext';
+import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
-import type { Note, Page, Topic, Visibility, Whiteboard } from '../../types/models';
+import type { Note, Page, Topic, Whiteboard } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { toggleTaskAtLine } from '../../utils/markdownChecklist';
@@ -36,6 +34,7 @@ import {
 } from '../../utils/markdownToolbar';
 import type { TextEditResult } from '../../utils/markdownToolbar';
 import { normalizeSnippetLanguage } from '../../utils/snippetLanguages';
+import { onPageHide } from '../../utils/pageHide';
 import { NoteInsertImageModal } from './NoteInsertImageModal';
 import { NoteLinkWhiteboardModal } from './NoteLinkWhiteboardModal';
 import styles from './NoteEditorPane.module.css';
@@ -93,6 +92,11 @@ export function NoteEditorPane({
   const draftRef = useRef({ id: note.id, title: note.title, contentMd: note.contentMd });
   const viewerRef = useRef(effectiveViewer);
   const editableRef = useRef(editable);
+  // updatedAt of the stored note our edits build on; drafts made from an older one are stale.
+  const baseRef = useRef(note.updatedAt);
+  if (note.id === lastSavedRef.current.id && Date.parse(note.updatedAt) > Date.parse(baseRef.current)) {
+    baseRef.current = note.updatedAt; // e.g. a tag or link change saved elsewhere on this screen
+  }
 
   viewerRef.current = effectiveViewer;
   editableRef.current = editable;
@@ -113,10 +117,13 @@ export function NoteEditorPane({
 
       try {
         setStatus('saving');
-        await dataStore.updateNote(viewerRef.current, noteId, {
-          title: nextTitle,
-          contentMd: nextContent,
-        });
+        const saved = await saveWithDraft(
+          `note:${noteId}`,
+          { title: nextTitle, contentMd: nextContent },
+          baseRef.current,
+          () => dataStore.updateNote(viewerRef.current, noteId, { title: nextTitle, contentMd: nextContent }),
+        );
+        baseRef.current = saved.updatedAt;
         lastSavedRef.current = { id: noteId, title: nextTitle, contentMd: nextContent };
         setStatus('saved');
       } catch (err) {
@@ -141,10 +148,9 @@ export function NoteEditorPane({
         (prev.title !== lastSavedRef.current.title ||
           prev.contentMd !== lastSavedRef.current.contentMd)
       ) {
-        dataStore.updateNote(viewerRef.current, prev.id, {
-          title: prev.title,
-          contentMd: prev.contentMd,
-        }).catch((err: unknown) => {
+        saveWithDraft(`note:${prev.id}`, { title: prev.title, contentMd: prev.contentMd }, baseRef.current, () =>
+          dataStore.updateNote(viewerRef.current, prev.id, { title: prev.title, contentMd: prev.contentMd }),
+        ).catch((err: unknown) => {
           showToast(
             err instanceof Error ? err.message : 'Your last changes could not be saved.',
             'error',
@@ -155,9 +161,22 @@ export function NoteEditorPane({
       setContentMd(note.contentMd);
       lastSavedRef.current = { id: note.id, title: note.title, contentMd: note.contentMd };
       draftRef.current = { id: note.id, title: note.title, contentMd: note.contentMd };
+      baseRef.current = note.updatedAt;
       setStatus('saved');
     }
-  }, [note.id, note.title, note.contentMd, showToast]);
+  }, [note.id, note.title, note.contentMd, note.updatedAt, showToast]);
+
+  // Bring back edits whose save never finished (tab closed mid-save, or the save failed).
+  useEffect(() => {
+    const draft = editableRef.current
+      ? takeDraft<{ title: string; contentMd: string }>(`note:${note.id}`, baseRef.current)
+      : null;
+    if (draft) {
+      setTitle(draft.title);
+      setContentMd(draft.contentMd);
+      showToast('Restored unsaved changes from your last visit.', 'info');
+    }
+  }, [note.id, showToast]);
 
   // Debounced autosave for title and Markdown content
   useEffect(() => {
@@ -186,7 +205,7 @@ export function NoteEditorPane({
     };
   }, [contentMd, editable, note.id, persistDraft, title]);
 
-  // Flush pending autosave on beforeunload and on unmount
+  // Flush pending autosave when the page is hidden or closed, and on unmount
   useEffect(() => {
     const flushSynchronously = () => {
       if (!editableRef.current) {
@@ -203,21 +222,27 @@ export function NoteEditorPane({
           current.contentMd !== lastSavedRef.current.contentMd)
       ) {
         lastSavedRef.current = { ...current };
-        dataStore.updateNote(viewerRef.current, current.id, {
-          title: current.title,
-          contentMd: current.contentMd,
-        }).catch((err: unknown) => {
-          showToast(
-            err instanceof Error ? err.message : 'Your last changes could not be saved.',
-            'error',
-          );
-        });
+        saveWithDraft(`note:${current.id}`, { title: current.title, contentMd: current.contentMd }, baseRef.current, () =>
+          dataStore.updateNote(viewerRef.current, current.id, { title: current.title, contentMd: current.contentMd }),
+        )
+          .then((saved) => {
+            if (saved.id === lastSavedRef.current.id) {
+              baseRef.current = saved.updatedAt;
+            }
+          })
+          .catch((err: unknown) => {
+            setStatus('error'); // the draft backup keeps the text for the next visit
+            showToast(
+              err instanceof Error ? err.message : 'Your last changes could not be saved.',
+              'error',
+            );
+          });
       }
     };
 
-    window.addEventListener('beforeunload', flushSynchronously);
+    const stopListening = onPageHide(flushSynchronously);
     return () => {
-      window.removeEventListener('beforeunload', flushSynchronously);
+      stopListening();
       flushSynchronously();
     };
   }, [showToast]);
@@ -269,37 +294,6 @@ export function NoteEditorPane({
     },
     [editable, effectiveViewer, navigate, note.tags, note.topicId, showToast, title],
   );
-
-  const handleVisibilityChange = async (nextVisibility: Visibility) => {
-    try {
-      await dataStore.updateNote(effectiveViewer, note.id, { visibility: nextVisibility });
-      showToast(
-        nextVisibility === 'link'
-          ? 'Visibility set to Anyone with link.'
-          : 'Visibility updated.',
-        'success',
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update visibility.', 'error');
-    }
-  };
-
-  const handleShareClick = async () => {
-    if (note.visibility === 'link' && note.shareToken) {
-      const shareUrl = `${window.location.origin}/s/${note.shareToken}`;
-      try {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('Share link copied to clipboard.', 'success');
-      } catch {
-        showToast(`Share URL: /s/${note.shareToken}`, 'info');
-      }
-      return;
-    }
-    showToast(
-      'Set visibility to "Anyone with link" to copy a share link. Full Share dialog arrives in Phase 5.',
-      'info',
-    );
-  };
 
   const handleTagsChange = async (nextTags: string[]) => {
     try {
@@ -358,7 +352,6 @@ export function NoteEditorPane({
         <header className={styles.readHeader}>
           <div className={styles.readTitleRow}>
             <h1 className={styles.readTitle}>{note.title}</h1>
-            <VisibilityBadge visibility={note.visibility} />
           </div>
 
           <div className={styles.readMetaRow}>
@@ -441,17 +434,6 @@ export function NoteEditorPane({
               {status === 'error' && 'Save failed'}
             </span>
 
-            <VisibilitySelect
-              id={`note-visibility-${note.id}`}
-              value={note.visibility}
-              onChange={(next) => void handleVisibilityChange(next)}
-              ariaLabel="Note visibility"
-            />
-
-            <Button size="sm" variant="secondary" onClick={() => void handleShareClick()}>
-              <Share2 size={14} aria-hidden="true" />
-              <span>Share</span>
-            </Button>
 
             <Button
               size="sm"

@@ -1,43 +1,40 @@
 import { ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { Button } from '../../components/Button';
-import { useToast } from '../../context/ToastContext';
+import { dataStore } from '../../data/store';
 import styles from './SignInPage.module.css';
 
 export function SignInPage() {
-  const { users, currentUser, loading, error, signIn } = useAuth();
-  const { showToast } = useToast();
-  const navigate = useNavigate();
+  const { currentUser, loading, error, signIn } = useAuth();
+  const isLocal = dataStore.backend === 'local';
 
-  const [selectedUserId, setSelectedUserId] = useState('');
+  const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!selectedUserId && users.length > 0) {
-      setSelectedUserId(currentUser?.id ?? users[0].id);
-    }
-  }, [users, currentUser, selectedUserId]);
-
-  const selectedUser = users.find((user) => user.id === selectedUserId);
+  if (currentUser) {
+    return <Navigate to="/" replace />;
+  }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedUserId) {
-      setSubmitError('Please select a user account.');
+    const address = email.trim();
+    if (!isLocal && !address) {
+      setSubmitError('Enter your email address.');
       return;
     }
 
     try {
       setSubmitting(true);
       setSubmitError(null);
-      await signIn(selectedUserId);
-      const chosen = users.find((user) => user.id === selectedUserId);
-      showToast(`Signed in as ${chosen?.name ?? 'user'}.`, 'success');
-      navigate('/');
+      await signIn(isLocal ? undefined : address);
+      if (!isLocal) {
+        setLinkSentTo(address);
+      }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
@@ -56,48 +53,43 @@ export function SignInPage() {
         <div className={styles.intro}>
           <h1 className={styles.title}>Sign in</h1>
           <p className={styles.subtitle}>
-            Choose a local workspace profile to explore Learning Hub as the Owner or as a Friend.
+            {isLocal
+              ? 'This demo keeps its data in this browser. Continue as the demo Owner.'
+              : 'Owner sign-in. We email you a one-time sign-in link.'}
           </p>
         </div>
 
         {loading ? (
-          <p className={styles.meta}>Loading profiles…</p>
+          <p className={styles.meta}>Loading…</p>
         ) : error ? (
           <p className={styles.error} role="alert">
             {error}
           </p>
+        ) : linkSentTo ? (
+          <div className={styles.roleNote} role="status">
+            <span className={styles.roleNoteTitle}>Check your email</span>
+            <p className={styles.roleNoteText}>
+              A sign-in link was sent to {linkSentTo}. Open it in this browser to finish signing in.
+            </p>
+          </div>
         ) : (
           <form className={styles.form} onSubmit={handleSubmit}>
-            <div className={styles.field}>
-              <label htmlFor="signin-user-select" className={styles.label}>
-                Profile
-              </label>
-              <select
-                id="signin-user-select"
-                className={styles.select}
-                value={selectedUserId}
-                onChange={(event) => setSelectedUserId(event.target.value)}
-              >
-                {users.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.name} ({user.role === 'owner' ? 'Owner' : 'Friend'})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {selectedUser ? (
-              <div className={styles.roleNote}>
-                <span className={styles.roleNoteTitle}>
-                  {selectedUser.role === 'owner' ? 'Owner permissions' : 'Friend permissions'}
-                </span>
-                <p className={styles.roleNoteText}>
-                  {selectedUser.role === 'owner'
-                    ? 'Full access to create, edit, and share topics, pages, notes, snippets, and whiteboards.'
-                    : 'Read-only access to items shared with Friends or Anyone with link. Private items remain hidden.'}
-                </p>
+            {isLocal ? null : (
+              <div className={styles.field}>
+                <label htmlFor="signin-email" className={styles.label}>
+                  Email
+                </label>
+                <input
+                  id="signin-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  className={styles.select}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
               </div>
-            ) : null}
+            )}
 
             {submitError ? (
               <p className={styles.error} role="alert">
@@ -106,12 +98,15 @@ export function SignInPage() {
             ) : null}
 
             <div className={styles.actions}>
-              <Button type="submit" variant="primary" disabled={submitting || !selectedUserId}>
-                {submitting ? 'Signing in…' : 'Continue'}
+              <Button type="submit" variant="primary" disabled={submitting}>
+                {isLocal
+                  ? submitting
+                    ? 'Signing in…'
+                    : 'Continue as demo Owner'
+                  : submitting
+                    ? 'Sending…'
+                    : 'Email me a sign-in link'}
               </Button>
-              <Link to="/" className={styles.backLink}>
-                Back to workspace
-              </Link>
             </div>
           </form>
         )}

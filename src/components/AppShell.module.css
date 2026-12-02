@@ -21,23 +21,6 @@
   flex-direction: column;
 }
 
-.previewBanner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-6);
-  background-color: var(--color-callout-bg);
-  color: var(--color-callout-text);
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--text-sm);
-}
-
-.previewText {
-  font-weight: 500;
-}
-
 .main {
   flex: 1;
   padding: var(--space-8) var(--space-6);
@@ -115,9 +98,6 @@
     padding: var(--space-6) var(--space-4);
   }
 
-  .previewBanner {
-    padding: var(--space-2) var(--space-4);
-  }
 }
 
 .routeLoading {

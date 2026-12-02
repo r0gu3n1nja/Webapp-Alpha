@@ -1,6 +1,42 @@
-import type { DataEnvelope, Note, Snippet, Visibility } from '../types/models';
+import type { DataEnvelope, Note, Snippet, User, Visibility } from '../types/models';
 import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
 import { normalizeTags } from '../utils/tags';
+
+import type { CreateNoteInput, CreateSnippetInput } from './store';
+
+export function newNote(owner: User, input: CreateNoteInput): Note {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    ownerId: owner.id,
+    title: input.title.trim() || 'Untitled note',
+    contentMd: input.contentMd ?? '',
+    tags: input.tags ? normalizeTags(input.tags) : [],
+    topicId: input.topicId,
+    pageId: input.pageId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function newSnippet(owner: User, input: CreateSnippetInput): Snippet {
+  const now = new Date().toISOString();
+  const visibility = input.visibility ?? 'private';
+  return {
+    id: crypto.randomUUID(),
+    ownerId: owner.id,
+    visibility,
+    shareToken: visibility === 'link' ? crypto.randomUUID() : undefined,
+    title: input.title.trim() || 'Untitled snippet',
+    language: normalizeSnippetLanguage(input.language ?? 'plaintext'),
+    code: input.code ?? '',
+    description: input.description ?? '',
+    tags: input.tags ? normalizeTags(input.tags) : [],
+    topicId: input.topicId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
 
 export interface UpdateNotePatch {
   title?: string;
@@ -8,7 +44,6 @@ export interface UpdateNotePatch {
   tags?: string[];
   topicId?: string | null;
   pageId?: string | null;
-  visibility?: Visibility;
 }
 
 export interface UpdateSnippetPatch {
@@ -30,12 +65,6 @@ export function applyUpdateNote(
   if (!existing) {
     throw new Error('Note not found.');
   }
-
-  const nextVisibility = patch.visibility ?? existing.visibility;
-  const shareToken =
-    nextVisibility === 'link'
-      ? existing.shareToken ?? crypto.randomUUID()
-      : undefined;
 
   const nextTopicId =
     patch.topicId === null
@@ -72,8 +101,6 @@ export function applyUpdateNote(
     tags: patch.tags !== undefined ? normalizeTags(patch.tags) : existing.tags,
     topicId: nextTopicId,
     pageId: nextPageId,
-    visibility: nextVisibility,
-    shareToken,
     updatedAt: new Date().toISOString(),
   };
 

@@ -49,7 +49,7 @@ export function createSceneAutosave<E extends SceneElement>(options: AutosaveOpt
   let timer: ReturnType<typeof setTimeout> | null = null;
   let savedSig: string | null = null;
   let warned = false;
-  // viewer = who edited, so toggling "Viewing as Friend" mid-debounce still saves as the Owner
+  // viewer = who edited, so a viewer change mid-debounce still saves as the editor
   let pending: { sig: string; elements: readonly E[]; background: string; viewer: Viewer } | null = null;
 
   const flush = () => {

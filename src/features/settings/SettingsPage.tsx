@@ -1,36 +1,66 @@
-import { Check, RotateCcw } from 'lucide-react';
+import { Check, RotateCcw, Upload } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import type { ChangeEvent } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
+import { parseBackup } from '../../data/ownerImport';
+import type { ImportCounts, ImportTable } from '../../data/ownerImport';
 import { dataStore } from '../../data/store';
-import { useFriends } from '../../hooks/useFriends';
 import { THEME_OPTIONS } from '../../types/models';
-import type { Role, ThemeMode } from '../../types/models';
+import type { DataEnvelope, ThemeMode } from '../../types/models';
 import styles from './SettingsPage.module.css';
 
+const TABLES: ImportTable[] = ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress'];
+
 export function SettingsPage() {
-  const { currentUser, effectiveViewer, viewingAsRole, setViewingAsRole, refreshUsers } = useAuth();
+  const { effectiveViewer, refreshUsers } = useAuth();
   const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
-  const { data: friends, loading: friendsLoading, error: friendsError } = useFriends();
 
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  const canSwitchRole = currentUser?.role === 'owner';
-  const viewerIsOwner = isOwner(effectiveViewer);
+  const [backup, setBackup] = useState<DataEnvelope | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<ImportCounts | null>(null);
 
-  const handleRoleChange = (role: Role) => {
-    void setViewingAsRole(role);
-    showToast(
-      role === 'friend' ? 'Switched to Friend view (read-only).' : 'Switched back to Owner view.',
-      'info',
-    );
+  const viewerIsOwner = isOwner(effectiveViewer);
+  const isLocal = dataStore.backend === 'local';
+
+  const handleBackupFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setBackup(null);
+    setImportError(null);
+    setImportResult(null);
+    if (!file) {
+      return;
+    }
+    try {
+      setBackup(parseBackup(await file.text()));
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Could not read the file.');
+    }
+  };
+
+  const handleImport = async () => {
+    if (!backup) {
+      return;
+    }
+    try {
+      setImporting(true);
+      setImportError(null);
+      setImportResult(await dataStore.importBackup(effectiveViewer, backup));
+      showToast('Import finished.', 'success');
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Import failed.');
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleThemeSelect = (nextTheme: ThemeMode, label: string) => {
@@ -57,7 +87,7 @@ export function SettingsPage() {
       <header className={styles.header}>
         <h1 className={styles.heading}>Settings</h1>
         <p className={styles.subheading}>
-          Switch themes, test friend visibility, review workspace access, and manage local demo data.
+          {isLocal ? 'Switch themes and manage local demo data.' : 'Switch themes and import your local data.'}
         </p>
       </header>
 
@@ -113,96 +143,61 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <section className={styles.card} aria-labelledby="viewing-as-heading">
-        <div className={styles.cardHeader}>
-          <h2 id="viewing-as-heading" className={styles.cardTitle}>
-            Viewing as
-          </h2>
-          <p className={styles.cardDescription}>
-            Preview Learning Hub as a signed-in Friend to confirm private items and edit controls are hidden everywhere.
-          </p>
-        </div>
-
-        {canSwitchRole ? (
-          <div className={styles.segmented} role="group" aria-label="Viewing as role">
-            <button
-              type="button"
-              className={`${styles.segmentButton} ${
-                viewingAsRole === 'owner' ? styles.segmentActive : ''
-              }`}
-              aria-pressed={viewingAsRole === 'owner'}
-              onClick={() => handleRoleChange('owner')}
-            >
-              Owner ({currentUser.name})
-            </button>
-            <button
-              type="button"
-              className={`${styles.segmentButton} ${
-                viewingAsRole === 'friend' ? styles.segmentActive : ''
-              }`}
-              aria-pressed={viewingAsRole === 'friend'}
-              onClick={() => handleRoleChange('friend')}
-            >
-              Friend (read-only)
-            </button>
-          </div>
-        ) : (
-          <p className={styles.note}>
-            You are signed in with a read-only Friend profile.{' '}
-            <Link to="/signin" className={styles.inlineLink}>
-              Switch account
-            </Link>{' '}
-            to sign in as Owner.
-          </p>
-        )}
-      </section>
-
-      {viewerIsOwner ? (
-        <section className={styles.card} aria-labelledby="friends-heading">
-          <div className={styles.cardHeader}>
-            <h2 id="friends-heading" className={styles.cardTitle}>
-              Friends
-            </h2>
-            <p className={styles.cardDescription}>
-              Friends can sign in and read items marked as Friends or Anyone with link. Adding and removing friends arrives in Phase 5.
-            </p>
-          </div>
-  
-          {friendsLoading ? (
-            <p className={styles.note}>Loading friends…</p>
-          ) : friendsError ? (
-            <p className={styles.error} role="alert">
-              {friendsError}
-            </p>
-          ) : friends.length === 0 ? (
-            <p className={styles.note}>No friends configured.</p>
-          ) : (
-            <ul className={styles.list}>
-              {friends.map((friend) => (
-                <li key={friend.id} className={styles.listRow}>
-                  <div className={styles.friendInfo}>
-                    <span className={styles.friendName}>{friend.name}</span>
-                    <span className={styles.friendEmail}>{friend.email}</span>
-                  </div>
-                  <span className={styles.roleTag}>Read-only</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
-
       <section className={styles.card} aria-labelledby="data-heading">
         <div className={styles.cardHeader}>
           <h2 id="data-heading" className={styles.cardTitle}>
             Data management
           </h2>
           <p className={styles.cardDescription}>
-            JSON backup import/export and Markdown downloads are planned for Phase 5. Demo data is only seeded when local storage is empty.
+            {isLocal
+              ? 'Demo data lives in this browser and is only seeded when local storage is empty.'
+              : 'One-time import of the data you kept in the browser. Save the value of learning_hub_data as a .json file and choose it here. Items already imported are skipped, so re-running is safe; the file is never changed.'}
           </p>
         </div>
 
-        {viewerIsOwner ? (
+        {!isLocal ? (
+          <div className={styles.importBox}>
+            <label htmlFor="import-backup-file" className={styles.label}>
+              Backup file
+            </label>
+            <input
+              id="import-backup-file"
+              type="file"
+              accept=".json,application/json"
+              disabled={importing}
+              onChange={(event) => void handleBackupFile(event)}
+            />
+            {backup ? (
+              <div className={styles.actionRow}>
+                <span className={styles.note}>
+                  {TABLES.map((table) => `${backup[table].length} ${table}`).join(', ')}
+                </span>
+                <Button variant="primary" disabled={importing} onClick={() => void handleImport()}>
+                  <Upload size={15} aria-hidden="true" />
+                  <span>{importing ? 'Importing…' : 'Import'}</span>
+                </Button>
+              </div>
+            ) : null}
+            {importError ? (
+              <p className={styles.error} role="alert">
+                {importError}
+              </p>
+            ) : null}
+            {importResult ? (
+              <p className={styles.note} role="status">
+                Imported{' '}
+                {TABLES.map(
+                  (table) =>
+                    `${table}: ${importResult[table].added} of ${importResult[table].sent}` +
+                    (importResult[table].added < importResult[table].sent
+                      ? ` (${importResult[table].sent - importResult[table].added} already there)`
+                      : ''),
+                ).join('; ')}
+                .
+              </p>
+            ) : null}
+          </div>
+        ) : viewerIsOwner ? (
           <div className={styles.actionRow}>
             <Button variant="danger" onClick={() => setConfirmResetOpen(true)}>
               <RotateCcw size={15} aria-hidden="true" />

@@ -10,11 +10,13 @@ import { VisibilityBadge } from '../../components/VisibilityBadge';
 import { VisibilitySelect } from '../../components/VisibilitySelect';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
+import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import type { UpdateWhiteboardPatch } from '../../data/whiteboardMutations';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { THEME_OPTIONS } from '../../types/models';
 import type { Page, Topic, Whiteboard } from '../../types/models';
+import { onPageHide } from '../../utils/pageHide';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { createSceneAutosave, readScene } from './sceneAutosave';
 import type { SaveStatus } from './sceneAutosave';
@@ -39,7 +41,7 @@ export function WhiteboardPage() {
       board.topicId ? dataStore.getPagesByTopic(effectiveViewer, board.topicId) : Promise.resolve([]),
     ]);
     return { board, topics, pages };
-  }, [effectiveViewer?.id, effectiveViewer?.role, id]);
+  }, [effectiveViewer?.id, id]);
 
   if (authLoading || (resource.loading && !resource.data) || resource.error || !resource.data) {
     return (
@@ -65,37 +67,57 @@ function BoardScreen({ board, topics, pages }: { board: Whiteboard; topics: Topi
 
   const [title, setTitle] = useState(board.title);
   const [status, setStatus] = useState<SaveStatus>('saved');
+  // updatedAt of the stored board our edits build on; drafts made from an older one are stale.
+  const baseRef = useRef(board.updatedAt);
+  if (Date.parse(board.updatedAt) > Date.parse(baseRef.current)) {
+    baseRef.current = board.updatedAt;
+  }
+  // A scene whose save never finished (tab closed mid-save, or the save failed) comes back.
+  const [restored] = useState(() => (editable ? takeDraft<unknown>(`board:${board.id}`, board.updatedAt) : null));
   const [initialData] = useState(() => ({
-    ...readScene<OrderedExcalidrawElement>(board.scene),
+    ...readScene<OrderedExcalidrawElement>(restored ?? board.scene),
     scrollToContent: true,
   }));
 
   const apiRef = useRef<ExcalidrawApi | null>(null);
-  const [autosave] = useState(() =>
-    createSceneAutosave<OrderedExcalidrawElement>({
-      savedElements: initialData.elements,
-      savedBackground: initialData.appState.viewBackgroundColor,
-      save: (scene, viewer) => dataStore.updateWhiteboard(viewer, board.id, { scene }),
+  const [autosave] = useState(() => {
+    // Compared against the stored scene, so a restored draft counts as unsaved and is saved.
+    const stored = readScene<OrderedExcalidrawElement>(board.scene);
+    return createSceneAutosave<OrderedExcalidrawElement>({
+      savedElements: stored.elements,
+      savedBackground: stored.appState.viewBackgroundColor,
+      save: (scene, viewer) =>
+        saveWithDraft(`board:${board.id}`, scene, baseRef.current, () =>
+          dataStore.updateWhiteboard(viewer, board.id, { scene }),
+        ).then((saved) => {
+          baseRef.current = saved.updatedAt;
+        }),
       onStatus: setStatus,
       onError: (err) =>
         showToast(err instanceof Error ? err.message : 'Your last changes could not be saved.', 'error'),
       onLargeScene: () =>
         showToast('This board is over 1 MB. Very large boards may not fit in browser storage.', 'info'),
-    }),
-  );
+    });
+  });
 
-  // Flush a pending save when leaving the board or closing the tab.
   useEffect(() => {
-    window.addEventListener('beforeunload', autosave.flush);
+    if (restored) {
+      showToast('Restored unsaved changes from your last visit.', 'info');
+    }
+  }, [restored, showToast]);
+
+  // Flush a pending save when leaving the board, or when the page is hidden or closed.
+  useEffect(() => {
+    const stopListening = onPageHide(autosave.flush);
     return () => {
-      window.removeEventListener('beforeunload', autosave.flush);
+      stopListening();
       autosave.flush();
     };
   }, [autosave]);
 
   const update = async (patch: UpdateWhiteboardPatch, failure: string) => {
     try {
-      await dataStore.updateWhiteboard(effectiveViewer, board.id, patch);
+      baseRef.current = (await dataStore.updateWhiteboard(effectiveViewer, board.id, patch)).updatedAt;
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : failure, 'error');

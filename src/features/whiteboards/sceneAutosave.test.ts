@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../types/models';
 import { AUTOSAVE_DEBOUNCE_MS, createSceneAutosave, readScene } from './sceneAutosave';
 
-const OWNER: User = { id: 'owner', name: 'Owner', email: 'owner@example.test', role: 'owner' };
+const OWNER: User = { id: 'owner', name: 'Owner', email: 'owner@example.test' };
 const el = (id: string, version: number, isDeleted = false) => ({ id, version, isDeleted });
 type El = ReturnType<typeof el>;
 
@@ -85,7 +85,7 @@ describe('scene autosave', () => {
   it('saves as the viewer who made the edit, even if the flush happens later', async () => {
     const { autosave, save } = setup();
     autosave.change([el('a', 4)], '#ffffff', OWNER);
-    // e.g. the Owner toggles "Viewing as Friend" now; the page stops calling change() and the timer fires
+    // e.g. the viewer changes now; the page stops calling change() and the timer fires
     await vi.runAllTimersAsync();
     expect(save.mock.calls[0][1]).toBe(OWNER);
   });

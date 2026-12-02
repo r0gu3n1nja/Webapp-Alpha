@@ -12,10 +12,6 @@
   color: var(--color-text-muted);
 }
 
-.friends {
-  color: var(--color-accent);
-}
-
 .link {
   color: var(--color-warning);
 }

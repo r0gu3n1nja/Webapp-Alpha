@@ -1,10 +1,11 @@
-import type { DataEnvelope, SessionState, ThemeMode } from '../types/models';
+import type { DataEnvelope, SessionState, ThemeMode, Visibility } from '../types/models';
 import { CURRENT_SCHEMA_VERSION, createSeedData } from './seed';
 
 export const DATA_STORAGE_KEY = 'learning_hub_data';
 export const SESSION_STORAGE_KEY = 'learning_hub_session';
 export const PREFS_STORAGE_KEY = 'learning_hub_prefs';
 export const DATA_BACKUP_STORAGE_KEY = 'learning_hub_data_backup';
+export const DRAFTS_STORAGE_KEY = 'learning_hub_drafts';
 
 /** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
 export class StoredDataError extends Error {}
@@ -15,8 +16,22 @@ const VALID_THEMES: ReadonlySet<string> = new Set<ThemeMode>([
   'blueprint',
 ]);
 
+type Stored = Record<string, unknown>;
+
+function list(value: unknown): Stored[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** v1 → v2 (link-only): 'friends' becomes 'private', and a token survives only on a 'link' item. */
+function linkOnly<T>(item: Stored): T {
+  const visibility: Visibility = item.visibility === 'link' ? 'link' : 'private';
+  const { shareToken, ...rest } = item;
+  return { ...rest, visibility, ...(visibility === 'link' && shareToken ? { shareToken } : {}) } as T;
+}
+
 /**
  * Migrates older persisted envelopes forward to CURRENT_SCHEMA_VERSION.
+ * v2 drops friend accounts, page share tokens and note visibility/tokens.
  */
 export function migrateEnvelope(raw: unknown): DataEnvelope {
   if (typeof raw !== 'object' || raw === null) {
@@ -30,16 +45,27 @@ export function migrateEnvelope(raw: unknown): DataEnvelope {
     throw new Error(`Unsupported Learning Hub schema version (${version}).`);
   }
 
+  const stored = raw as Stored;
+  const users = list(stored.users)
+    .filter((user) => user.role !== 'friend')
+    .map(({ role: _role, ...user }) => user);
+  const ownerIds = new Set(users.map((user) => user.id));
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    users: Array.isArray(record.users) ? record.users : [],
-    friends: Array.isArray(record.friends) ? record.friends : [],
-    topics: Array.isArray(record.topics) ? record.topics : [],
-    pages: Array.isArray(record.pages) ? record.pages : [],
-    notes: Array.isArray(record.notes) ? record.notes : [],
-    snippets: Array.isArray(record.snippets) ? record.snippets : [],
-    whiteboards: Array.isArray(record.whiteboards) ? record.whiteboards : [],
-    progress: Array.isArray(record.progress) ? record.progress : [],
+    users: users as unknown as DataEnvelope['users'],
+    topics: list(stored.topics).map((item) => linkOnly(item)),
+    pages: list(stored.pages).map((item) => {
+      const { shareToken: _token, ...page } = linkOnly<Stored>(item);
+      return page as unknown as DataEnvelope['pages'][number];
+    }),
+    notes: list(stored.notes).map((item) => {
+      const { visibility: _visibility, shareToken: _token, ...note } = item;
+      return note as unknown as DataEnvelope['notes'][number];
+    }),
+    snippets: list(stored.snippets).map((item) => linkOnly(item)),
+    whiteboards: list(stored.whiteboards).map((item) => linkOnly(item)),
+    // Friends' own progress goes with their accounts.
+    progress: list(stored.progress).filter((entry) => ownerIds.has(entry.userId)) as unknown as DataEnvelope['progress'],
   };
 }
 
@@ -98,9 +124,7 @@ export function readSessionStorage(): SessionState | null {
       return null;
     }
     const candidate = parsed as Partial<SessionState>;
-    const userId = typeof candidate.userId === 'string' ? candidate.userId : null;
-    const viewingAsRole = candidate.viewingAsRole === 'friend' ? 'friend' : 'owner';
-    return { userId, viewingAsRole };
+    return { userId: typeof candidate.userId === 'string' ? candidate.userId : null };
   } catch {
     return null;
   }
@@ -133,4 +157,41 @@ export function readThemePreference(): ThemeMode {
 
 export function writeThemePreference(theme: ThemeMode): void {
   window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ theme }));
+}
+
+/** Unsaved edits kept synchronously so a tab closed mid-save loses nothing (M6). */
+export interface DraftBackup {
+  value: unknown;
+  /** updatedAt of the stored record the draft was made from. */
+  baseUpdatedAt: string;
+}
+
+function readDrafts(): Record<string, DraftBackup> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(DRAFTS_STORAGE_KEY) ?? '{}');
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, DraftBackup>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readDraft(key: string): DraftBackup | null {
+  return readDrafts()[key] ?? null;
+}
+
+/** null clears. A draft that does not fit in storage is skipped: the save itself still runs. */
+export function writeDraft(key: string, draft: DraftBackup | null): void {
+  const drafts = readDrafts();
+  if (draft) {
+    drafts[key] = draft;
+  } else if (key in drafts) {
+    delete drafts[key];
+  } else {
+    return;
+  }
+  try {
+    window.localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
+  } catch {
+    // shortcut: over quota (very large boards) means no backup for this save; upgrade to IndexedDB if that matters.
+  }
 }

@@ -1,12 +1,11 @@
 import { lazy } from 'react';
-import { Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { PhasePlaceholder } from './components/PhasePlaceholder';
 import { AuthErrorScreen } from './features/auth/AuthErrorScreen';
 import { SignInPage } from './features/auth/SignInPage';
 import { PublicSharePage } from './features/sharing/PublicSharePage';
-import { SharedPlaceholderPage } from './features/sharing/SharedPlaceholderPage';
 
 // Route-level splitting keeps Markdown, Prism and the editors out of the initial bundle.
 const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
@@ -31,8 +30,15 @@ const TopicOverviewPage = lazy(() =>
 );
 
 function AuthGate() {
-  const { error } = useAuth();
-  return error ? <AuthErrorScreen /> : <Outlet />;
+  const { error, noAccess, loading, currentUser } = useAuth();
+  const { pathname } = useLocation();
+  if (error || noAccess) {
+    return <AuthErrorScreen />;
+  }
+  if (!loading && !currentUser && pathname !== '/signin') {
+    return <Navigate to="/signin" replace />;
+  }
+  return <Outlet />;
 }
 
 function AuthenticatedRoutesLayout() {
@@ -62,7 +68,6 @@ export function AppRoutes() {
           <Route path="/snippets/:id" element={<SnippetsPage />} />
           <Route path="/boards" element={<WhiteboardsListPage />} />
           <Route path="/boards/:id" element={<WhiteboardPage />} />
-          <Route path="/shared" element={<SharedPlaceholderPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route
             path="*"
