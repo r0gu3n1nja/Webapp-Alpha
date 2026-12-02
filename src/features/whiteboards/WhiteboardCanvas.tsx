@@ -54,7 +54,11 @@ export function WhiteboardCanvas(
           textRemeasure.sceneChanged(elements);
           onChange?.(elements, appState, files);
         }}
-        UIOptions={{ tools: { image: false }, canvasActions: { loadScene: false, clearCanvas: false } }}
+        UIOptions={{
+          tools: { image: false },
+          // View mode = share pages: no image export or scene download either.
+          canvasActions: { loadScene: false, clearCanvas: false, ...(props.viewModeEnabled && { export: false, saveAsImage: false }) },
+        }}
         validateEmbeddable={false}
         aiEnabled={false}
         onPaste={(data) => {
