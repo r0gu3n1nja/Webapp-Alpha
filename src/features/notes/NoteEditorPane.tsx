@@ -1,16 +1,4 @@
-import {
-  Bold,
-  CheckSquare,
-  Code,
-  Columns2,
-  Eye,
-  Heading2,
-  Image as ImageIcon,
-  Italic,
-  PenLine,
-  PenTool,
-  Trash2,
-} from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
@@ -22,21 +10,12 @@ import { useToast } from '../../context/ToastContext';
 import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
-import type { Note, Page, Topic, Whiteboard } from '../../types/models';
+import type { Note, Page, Topic } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
-import { toggleTaskAtLine } from '../../utils/markdownChecklist';
-import {
-  applyInlineWrap,
-  applyLinePrefix,
-  insertCodeBlock,
-  insertMarkdownText,
-} from '../../utils/markdownToolbar';
-import type { TextEditResult } from '../../utils/markdownToolbar';
 import { normalizeSnippetLanguage } from '../../utils/snippetLanguages';
 import { onPageHide } from '../../utils/pageHide';
-import { NoteInsertImageModal } from './NoteInsertImageModal';
-import { NoteLinkWhiteboardModal } from './NoteLinkWhiteboardModal';
+import { MarkdownField } from '../editor/MarkdownField';
 import styles from './NoteEditorPane.module.css';
 
 interface NoteEditorPaneProps {
@@ -45,22 +24,13 @@ interface NoteEditorPaneProps {
   topicsById: Map<string, Topic>;
   pagesByTopicId: Map<string, Page[]>;
   pagesById: Map<string, Page>;
-  whiteboards: Whiteboard[];
   editable: boolean;
   onDeleted: (deletedId: string) => void;
 }
 
-type EditorViewMode = 'write' | 'split' | 'preview';
 type SaveStatus = 'saved' | 'saving' | 'error';
 
 const AUTOSAVE_DEBOUNCE_MS = 650;
-
-function getDefaultViewMode(): EditorViewMode {
-  if (typeof window !== 'undefined' && window.innerWidth >= 960) {
-    return 'split';
-  }
-  return 'write';
-}
 
 export function NoteEditorPane({
   note,
@@ -68,7 +38,6 @@ export function NoteEditorPane({
   topicsById,
   pagesByTopicId,
   pagesById,
-  whiteboards,
   editable,
   onDeleted,
 }: NoteEditorPaneProps) {
@@ -79,14 +48,10 @@ export function NoteEditorPane({
 
   const [title, setTitle] = useState(note.title);
   const [contentMd, setContentMd] = useState(note.contentMd);
-  const [viewMode, setViewMode] = useState<EditorViewMode>(getDefaultViewMode);
   const [status, setStatus] = useState<SaveStatus>('saved');
-  const [imageModalOpen, setImageModalOpen] = useState(false);
-  const [boardModalOpen, setBoardModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const timerRef = useRef<number | null>(null);
   const lastSavedRef = useRef({ id: note.id, title: note.title, contentMd: note.contentMd });
   const draftRef = useRef({ id: note.id, title: note.title, contentMd: note.contentMd });
@@ -246,25 +211,6 @@ export function NoteEditorPane({
       flushSynchronously();
     };
   }, [showToast]);
-
-  const applyTextareaEdit = (transform: (value: string, start: number, end: number) => TextEditResult) => {
-    const el = textareaRef.current;
-    const start = el ? el.selectionStart : contentMd.length;
-    const end = el ? el.selectionEnd : contentMd.length;
-    const result = transform(contentMd, start, end);
-    setContentMd(result.nextValue);
-
-    window.requestAnimationFrame(() => {
-      if (textareaRef.current) {
-        textareaRef.current.focus();
-        textareaRef.current.setSelectionRange(result.selectionStart, result.selectionEnd);
-      }
-    });
-  };
-
-  const handleToggleTaskLine = useCallback((lineNumber: number) => {
-    setContentMd((current) => toggleTaskAtLine(current, lineNumber));
-  }, []);
 
   const handleSaveAsSnippet = useCallback(
     async (code: string, rawLanguage: string) => {
@@ -493,176 +439,15 @@ export function NoteEditorPane({
         </div>
       </header>
 
-      <div className={styles.toolbarRow}>
-        <div className={styles.formatGroup} role="toolbar" aria-label="Markdown formatting">
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() =>
-              applyTextareaEdit((v, s, e) => applyLinePrefix(v, s, e, '## ', 'Section heading'))
-            }
-            aria-label="Insert heading"
-            title="Heading (## )"
-          >
-            <Heading2 size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() =>
-              applyTextareaEdit((v, s, e) => applyInlineWrap(v, s, e, '**', '**', 'bold text'))
-            }
-            aria-label="Bold"
-            title="Bold (**text**)"
-          >
-            <Bold size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() =>
-              applyTextareaEdit((v, s, e) => applyInlineWrap(v, s, e, '*', '*', 'italic text'))
-            }
-            aria-label="Italic"
-            title="Italic (*text*)"
-          >
-            <Italic size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() =>
-              applyTextareaEdit((v, s, e) => applyLinePrefix(v, s, e, '- [ ] ', 'Task item'))
-            }
-            aria-label="Checklist item"
-            title="Checklist (- [ ] )"
-          >
-            <CheckSquare size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() => applyTextareaEdit((v, s, e) => insertCodeBlock(v, s, e, 'bash'))}
-            aria-label="Code block"
-            title="Code block"
-          >
-            <Code size={15} aria-hidden="true" />
-          </button>
-          <span className={styles.toolDivider} aria-hidden="true" />
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() => setImageModalOpen(true)}
-            aria-label="Insert image by URL"
-            title="Image by URL"
-          >
-            <ImageIcon size={15} aria-hidden="true" />
-            <span className={styles.toolLabel}>Image</span>
-          </button>
-          <button
-            type="button"
-            className={styles.toolButton}
-            disabled={viewMode === 'preview'}
-            onClick={() => setBoardModalOpen(true)}
-            aria-label="Link whiteboard"
-            title="Link whiteboard"
-          >
-            <PenTool size={15} aria-hidden="true" />
-            <span className={styles.toolLabel}>Board</span>
-          </button>
-        </div>
-
-        <div className={styles.viewSwitcher} role="group" aria-label="Editor layout">
-          <button
-            type="button"
-            className={`${styles.viewButton} ${viewMode === 'write' ? styles.viewActive : ''}`}
-            onClick={() => setViewMode('write')}
-            aria-pressed={viewMode === 'write'}
-          >
-            <PenLine size={13} aria-hidden="true" />
-            <span>Write</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.viewButton} ${viewMode === 'split' ? styles.viewActive : ''}`}
-            onClick={() => setViewMode('split')}
-            aria-pressed={viewMode === 'split'}
-          >
-            <Columns2 size={13} aria-hidden="true" />
-            <span>Split</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.viewButton} ${viewMode === 'preview' ? styles.viewActive : ''}`}
-            onClick={() => setViewMode('preview')}
-            aria-pressed={viewMode === 'preview'}
-          >
-            <Eye size={13} aria-hidden="true" />
-            <span>Preview</span>
-          </button>
-        </div>
+      <div className={styles.body}>
+        <MarkdownField
+          value={contentMd}
+          onChange={setContentMd}
+          ariaLabel="Note content"
+          placeholder="Write your note… Type / for blocks, or use Markdown shortcuts like - [ ] for a checklist."
+          onSaveAsSnippet={(code, lang) => void handleSaveAsSnippet(code, lang)}
+        />
       </div>
-
-      <div
-        className={`${styles.workspace} ${
-          viewMode === 'split' ? styles.workspaceSplit : styles.workspaceSingle
-        }`}
-      >
-        {viewMode !== 'preview' ? (
-          <div className={styles.writePane}>
-            <label htmlFor={`note-md-${note.id}`} className="sr-only">
-              Note Markdown content
-            </label>
-            <textarea
-              ref={textareaRef}
-              id={`note-md-${note.id}`}
-              className={styles.textarea}
-              value={contentMd}
-              onChange={(event) => setContentMd(event.target.value)}
-              placeholder="Write your study note in Markdown… Supports checklists (- [ ]), code blocks, tables, and callouts."
-              spellCheck={false}
-            />
-          </div>
-        ) : null}
-
-        {viewMode !== 'write' ? (
-          <div className={styles.previewPane}>
-            <MarkdownRenderer
-              content={contentMd}
-              emptyPlaceholder="Start writing Markdown to see the live preview here."
-              onToggleTaskLine={handleToggleTaskLine}
-              onSaveAsSnippet={(code, lang) => void handleSaveAsSnippet(code, lang)}
-              resolveInternalLink={resolveInternalLink}
-            />
-          </div>
-        ) : null}
-      </div>
-
-      <NoteInsertImageModal
-        open={imageModalOpen}
-        onClose={() => setImageModalOpen(false)}
-        onInsert={(markdown) =>
-          applyTextareaEdit((v, s, e) => insertMarkdownText(v, s, e, markdown))
-        }
-      />
-
-      <NoteLinkWhiteboardModal
-        open={boardModalOpen}
-        whiteboards={whiteboards}
-        onClose={() => setBoardModalOpen(false)}
-        onSelect={(board) => {
-          const safeTitle = board.title.replace(/[\[\]]/g, '');
-          applyTextareaEdit((v, s, e) =>
-            insertMarkdownText(v, s, e, `[${safeTitle}](/boards/${board.id})`),
-          );
-        }}
-      />
 
       <Modal
         open={deleteModalOpen}

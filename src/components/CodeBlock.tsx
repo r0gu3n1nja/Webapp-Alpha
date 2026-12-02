@@ -1,14 +1,12 @@
 import { Check, Copy } from 'lucide-react';
 import { Highlight, Prism, themes } from 'prism-react-renderer';
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { useToast } from '../context/ToastContext';
 import styles from './CodeBlock.module.css';
 
 interface CodeBlockProps {
   code: string;
   language?: string;
-  extraAction?: ReactNode;
 }
 
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -33,7 +31,7 @@ function resolvePrismLanguage(rawLanguage: string): string | null {
   return Object.prototype.hasOwnProperty.call(Prism.languages, mapped) ? mapped : null;
 }
 
-export function CodeBlock({ code, language = 'plaintext', extraAction }: CodeBlockProps) {
+export function CodeBlock({ code, language = 'plaintext' }: CodeBlockProps) {
   const { showToast } = useToast();
   const [copied, setCopied] = useState(false);
 
@@ -56,7 +54,6 @@ export function CodeBlock({ code, language = 'plaintext', extraAction }: CodeBlo
       <div className={styles.header}>
         <span className={styles.lang}>{displayLang}</span>
         <div className={styles.headerActions}>
-          {extraAction}
           <button
             type="button"
             className={styles.copyButton}

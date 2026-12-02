@@ -232,7 +232,6 @@ export function NotesPage() {
             topicsById={data.topicsById}
             pagesByTopicId={data.pagesByTopicId}
             pagesById={data.pagesById}
-            whiteboards={data.whiteboards}
             editable={ownerMode}
             onDeleted={handleDeleted}
           />

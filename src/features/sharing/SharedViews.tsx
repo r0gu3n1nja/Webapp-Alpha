@@ -150,7 +150,6 @@ export function SharedPageRoute({ view, token }: ViewProps) {
 
       <article className={styles.stack}>
         <h1 className={styles.title}>{page.title}</h1>
-        {/* No onToggleTaskLine: checkboxes render disabled. */}
         <MarkdownRenderer content={page.contentMd} resolveInternalLink={resolve} />
         <nav className={styles.prevNext} aria-label="Previous and next page">
           {prev ? (

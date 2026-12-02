@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeftRight, BookmarkPlus, Lightbulb } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Lightbulb } from 'lucide-react';
 import { Children, createContext, isValidElement, useContext, useMemo } from 'react';
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -15,8 +15,6 @@ import styles from './MarkdownRenderer.module.css';
 interface MarkdownRendererProps {
   content: string;
   emptyPlaceholder?: string;
-  onToggleTaskLine?: (lineNumber: number) => void;
-  onSaveAsSnippet?: (code: string, language: string) => void;
   resolveInternalLink?: InternalLinkResolver;
   /** Renders snippet/board blocks; without it they show as plain links. */
   embedSource?: EmbedSource;
@@ -28,48 +26,6 @@ interface DetectedCallout {
   kind: CalloutKind;
   label: string;
   body: ReactNode;
-}
-
-/**
- * Propagates each GFM <li>'s 1-based AST start line down to its task <input type="checkbox">.
- * Nested <li> elements shadow the outer provider so nested and numbered tasks always map
- * to their exact Markdown source line.
- */
-const TaskLineContext = createContext<number | null>(null);
-
-function TaskCheckbox({
-  checked,
-  nodeLine,
-  onToggleTaskLine,
-}: {
-  checked: boolean;
-  nodeLine?: number;
-  onToggleTaskLine?: (lineNumber: number) => void;
-}) {
-  const parentLine = useContext(TaskLineContext);
-  const lineNumber = nodeLine ?? parentLine;
-
-  if (!onToggleTaskLine || lineNumber === null) {
-    return (
-      <input
-        type="checkbox"
-        className={styles.taskCheckbox}
-        checked={checked}
-        disabled
-        readOnly
-      />
-    );
-  }
-
-  return (
-    <input
-      type="checkbox"
-      className={`${styles.taskCheckbox} ${styles.taskCheckboxInteractive}`}
-      checked={checked}
-      onChange={() => onToggleTaskLine(lineNumber)}
-      aria-label={checked ? 'Mark checklist item incomplete' : 'Mark checklist item complete'}
-    />
-  );
 }
 
 const EmbedContext = createContext<{ resolve: InternalLinkResolver; source: EmbedSource } | null>(null);
@@ -172,8 +128,6 @@ function isFencedCodeChild(
 export function MarkdownRenderer({
   content,
   emptyPlaceholder = 'No content on this page yet.',
-  onToggleTaskLine,
-  onSaveAsSnippet,
   resolveInternalLink,
   embedSource,
 }: MarkdownRendererProps) {
@@ -192,17 +146,7 @@ export function MarkdownRenderer({
           const langMatch = /language-([^\s]+)/.exec(className);
           const language = langMatch ? langMatch[1] : 'plaintext';
           const codeText = extractPlainText(firstChild.props.children);
-          const extraAction = onSaveAsSnippet ? (
-            <button
-              type="button"
-              className={styles.saveSnippetButton}
-              onClick={() => onSaveAsSnippet(codeText, language)}
-            >
-              <BookmarkPlus size={13} aria-hidden="true" />
-              <span>Save as snippet</span>
-            </button>
-          ) : undefined;
-          return <CodeBlock code={codeText} language={language} extraAction={extraAction} />;
+          return <CodeBlock code={codeText} language={language} />;
         }
         return <pre className={styles.fallbackPre}>{children}</pre>;
       },
@@ -223,31 +167,22 @@ export function MarkdownRenderer({
         );
       },
 
-      li({ node, children, className, ...rest }) {
-        const startLine = node?.position?.start?.line ?? null;
+      li({ node: _node, children, className, ...rest }) {
         const isTaskItem = Boolean(className && className.includes('task-list-item'));
         const itemClass = isTaskItem
           ? `${className ?? ''} ${styles.taskListItem}`.trim()
           : className;
 
         return (
-          <TaskLineContext.Provider value={startLine}>
-            <li className={itemClass} {...rest}>
-              {children}
-            </li>
-          </TaskLineContext.Provider>
+          <li className={itemClass} {...rest}>
+            {children}
+          </li>
         );
       },
 
-      input({ node, type, checked, ...rest }) {
+      input({ node: _node, type, checked, ...rest }) {
         if (type === 'checkbox') {
-          return (
-            <TaskCheckbox
-              checked={Boolean(checked)}
-              nodeLine={node?.position?.start?.line}
-              onToggleTaskLine={onToggleTaskLine}
-            />
-          );
+          return <input type="checkbox" className={styles.taskCheckbox} checked={Boolean(checked)} disabled readOnly />;
         }
         return <input type={type} checked={checked} {...rest} />;
       },
@@ -331,7 +266,7 @@ export function MarkdownRenderer({
         );
       },
     }),
-    [onSaveAsSnippet, onToggleTaskLine, resolveInternalLink],
+    [resolveInternalLink],
   );
 
   if (!content.trim()) {
