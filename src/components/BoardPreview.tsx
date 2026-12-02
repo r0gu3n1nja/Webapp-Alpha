@@ -10,7 +10,8 @@ import styles from './ItemEmbed.module.css';
  */
 export function BoardPreview({ scene, title }: { scene: unknown; title: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
+  // Follows the latest scene: an empty new board becomes drawable once the Owner draws on it.
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const { theme } = useTheme();
   const dark = THEME_OPTIONS.find((option) => option.id === theme)?.polarity !== 'Light';
 
@@ -39,10 +40,12 @@ export function BoardPreview({ scene, title }: { scene: unknown; title: string }
         svg.removeAttribute('width');
         svg.removeAttribute('height');
         hostRef.current.replaceChildren(svg);
+        setState('ready');
       })
       .catch(() => {
         if (!cancelled) {
-          setFailed(true);
+          hostRef.current?.replaceChildren();
+          setState('failed');
         }
       });
     return () => {
@@ -50,13 +53,17 @@ export function BoardPreview({ scene, title }: { scene: unknown; title: string }
     };
   }, [scene, title, dark]);
 
-  return failed ? (
-    <p className={styles.muted}>No preview: the board is empty or could not be drawn.</p>
-  ) : (
-    <div ref={hostRef} className={styles.boardPreview}>
-      <span className={styles.muted} role="status">
-        Loading preview…
-      </span>
+  return (
+    <div className={styles.boardPreview}>
+      {state === 'loading' ? (
+        <p className={styles.muted} role="status">
+          Loading preview…
+        </p>
+      ) : state === 'failed' ? (
+        <p className={styles.muted}>No preview: the board is empty or could not be drawn.</p>
+      ) : null}
+      {/* Filled by hand with the SVG, so React renders no children here. */}
+      <div ref={hostRef} className={styles.previewHost} />
     </div>
   );
 }
