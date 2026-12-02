@@ -1,34 +1,40 @@
-import { Check } from 'lucide-react';
+import { FileUp } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { Button } from '../../components/Button';
-import { MarkdownRenderer } from '../../components/MarkdownRenderer';
+import { Modal } from '../../components/Modal';
 import { useToast } from '../../context/ToastContext';
 import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
-import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { Page } from '../../types/models';
 import { onPageHide } from '../../utils/pageHide';
-import styles from './PageSplitEditor.module.css';
+import { MarkdownField } from '../editor/MarkdownField';
+import type { MarkdownFieldHandle } from '../editor/MarkdownField';
+import styles from './PageInlineEditor.module.css';
 
-interface PageSplitEditorProps {
+interface PageInlineEditorProps {
   topicId: string;
   page: Page;
-  onDone: () => void;
+  autoFocus?: boolean;
 }
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const AUTOSAVE_DEBOUNCE_MS = 650;
+const IMPORT_MAX_BYTES = 1_000_000;
 
-export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps) {
+/** The Owner's page: title and content edited in place, autosaved. */
+export function PageInlineEditor({ topicId, page, autoFocus }: PageInlineEditorProps) {
   const { effectiveViewer } = useAuth();
   const { showToast } = useToast();
-  const resolveInternalLink = useInternalLinkResolver(effectiveViewer);
 
   const [title, setTitle] = useState(page.title);
   const [contentMd, setContentMd] = useState(page.contentMd);
   const [status, setStatus] = useState<SaveStatus>('saved');
+  const [pendingImport, setPendingImport] = useState<{ name: string; text: string } | null>(null);
+  const fieldRef = useRef<MarkdownFieldHandle>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const lastSavedRef = useRef({ title: page.title, contentMd: page.contentMd });
   const draftRef = useRef({ title: page.title, contentMd: page.contentMd });
@@ -137,12 +143,28 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
     };
   }, [page.id, topicId, showToast]);
 
-  const handleDone = async () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
     }
-    await persistNow(title, contentMd);
-    onDone();
+    if (file.size > IMPORT_MAX_BYTES) {
+      showToast('That file is larger than 1 MB.', 'error');
+      return;
+    }
+    setPendingImport({ name: file.name, text: (await file.text()).replace(/\r\n?/g, '\n') });
+  };
+
+  const applyImport = (mode: 'replace' | 'append') => {
+    if (!pendingImport) {
+      return;
+    }
+    const current = draftRef.current.contentMd.trimEnd();
+    const next = mode === 'replace' || !current ? pendingImport.text : `${current}\n\n${pendingImport.text}`;
+    fieldRef.current?.setMarkdown(next);
+    setPendingImport(null);
+    showToast(mode === 'replace' ? 'Page content replaced.' : 'File appended to the page.', 'success');
   };
 
   return (
@@ -159,60 +181,64 @@ export function PageSplitEditor({ topicId, page, onDone }: PageSplitEditorProps)
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder="Page title"
+            autoFocus={autoFocus}
           />
         </div>
 
-        <div className={styles.toolbarRight}>
-          <span
-            className={`${styles.saveStatus} ${status === 'error' ? styles.saveError : ''}`}
-            role="status"
-            aria-live="polite"
-          >
-            {status === 'saving' && 'Saving…'}
-            {status === 'saved' && 'Saved'}
-            {status === 'error' && 'Save failed'}
-          </span>
-
-          <Button variant="primary" size="sm" onClick={() => void handleDone()}>
-            <Check size={14} aria-hidden="true" />
-            <span>Done editing</span>
-          </Button>
-        </div>
+        <span
+          className={`${styles.saveStatus} ${status === 'error' ? styles.saveError : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {status === 'saving' && 'Saving…'}
+          {status === 'saved' && 'Saved'}
+          {status === 'error' && 'Save failed'}
+        </span>
       </div>
 
-      <div className={styles.splitGrid}>
-        <div className={styles.pane}>
-          <div className={styles.paneHeader}>
-            <label htmlFor="page-editor-markdown" className={styles.paneLabel}>
-              Markdown
-            </label>
-            <span className={styles.paneHint}>
-              Supports GFM tables, fenced code blocks, and Tip / Warning / Splunk analogy callouts
-            </span>
-          </div>
-          <textarea
-            id="page-editor-markdown"
-            className={styles.textarea}
-            value={contentMd}
-            onChange={(event) => setContentMd(event.target.value)}
-            placeholder="Write your study page in Markdown…"
-            spellCheck={false}
-          />
-        </div>
-
-        <div className={styles.pane}>
-          <div className={styles.paneHeader}>
-            <span className={styles.paneLabel}>Live preview</span>
-          </div>
-          <div className={styles.previewArea}>
-            <MarkdownRenderer
-              content={contentMd}
-              emptyPlaceholder="Start typing Markdown on the left to preview it here."
-              resolveInternalLink={resolveInternalLink}
+      <MarkdownField
+        ref={fieldRef}
+        value={contentMd}
+        onChange={setContentMd}
+        ariaLabel="Page content"
+        topicId={topicId}
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
+              <FileUp size={13} aria-hidden="true" />
+              <span>Import .md</span>
+            </Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".md,.markdown,.txt,text/markdown,text/plain"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => void handleFile(event)}
             />
+          </>
+        }
+      />
+
+      <Modal open={pendingImport !== null} title="Import Markdown" onClose={() => setPendingImport(null)} maxWidth="sm">
+        <div className={styles.importBody}>
+          <p className={styles.importText}>
+            Add <strong>{pendingImport?.name}</strong> to this page. Replace overwrites the current content.
+          </p>
+          <div className={styles.importActions}>
+            <Button variant="ghost" onClick={() => setPendingImport(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => applyImport('replace')}>
+              Replace content
+            </Button>
+            <Button variant="primary" onClick={() => applyImport('append')}>
+              Append
+            </Button>
           </div>
         </div>
-      </div>
+      </Modal>
     </div>
   );
 }

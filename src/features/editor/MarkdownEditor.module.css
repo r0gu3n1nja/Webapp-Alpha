@@ -1,0 +1,337 @@
+.shell {
+  position: relative;
+}
+
+.root {
+  position: relative;
+}
+
+/* Reading styles match MarkdownRenderer so the page looks the same while it is edited. */
+.prose {
+  outline: none;
+  min-height: 12rem;
+  padding-left: var(--space-6);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.prose:focus-visible {
+  outline: 2px solid var(--color-accent-border);
+  outline-offset: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.prose > *:first-child {
+  margin-top: 0;
+}
+
+.prose h1 {
+  font-family: var(--font-heading);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  margin: var(--space-6) 0 var(--space-3);
+}
+
+.prose h2 {
+  font-family: var(--font-heading);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  margin: var(--space-6) 0 var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  font-family: var(--font-heading);
+  font-size: var(--text-lg);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.prose p {
+  margin: 0 0 var(--space-3);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-6);
+}
+
+.prose li > p {
+  margin: 0 0 var(--space-1);
+}
+
+.prose hr {
+  border: none;
+  border-top: 1px solid var(--color-border);
+  margin: var(--space-6) 0;
+}
+
+.prose a {
+  color: var(--color-accent);
+}
+
+.prose img {
+  max-width: 100%;
+  border-radius: var(--radius-control);
+}
+
+.prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-subtle);
+}
+
+.prose blockquote {
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-subtle);
+  color: var(--color-text-secondary);
+}
+
+.prose blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.calloutTip,
+.calloutWarning,
+.calloutAnalogy {
+  background-color: var(--color-callout-bg) !important;
+  color: var(--color-callout-text) !important;
+}
+
+.calloutTip {
+  border-left-color: var(--color-accent) !important;
+}
+
+.calloutWarning {
+  border-left-color: var(--color-warning) !important;
+}
+
+.calloutAnalogy {
+  border-left-color: var(--color-text-secondary) !important;
+}
+
+.prose table {
+  border-collapse: collapse;
+  margin: var(--space-4) 0;
+  width: 100%;
+  display: block;
+  overflow-x: auto;
+  font-size: var(--text-sm);
+}
+
+.prose th,
+.prose td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-3);
+  min-width: 4rem;
+  vertical-align: top;
+}
+
+.prose th {
+  background-color: var(--color-subtle);
+  font-weight: 600;
+}
+
+.prose td p,
+.prose th p {
+  margin: 0;
+}
+
+.prose :global(.selectedCell) {
+  background-color: var(--color-accent-soft);
+}
+
+/* Task items: the checkbox is the li's ::before box (a click on it toggles; Ctrl/Cmd+Enter too). */
+.prose li[data-item-type='task'] {
+  list-style: none;
+  position: relative;
+}
+
+.prose li[data-item-type='task']::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--space-6));
+  top: 0.3em;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 3px;
+  background-color: var(--color-surface);
+  cursor: pointer;
+}
+
+.prose li[data-item-type='task'][data-checked='true']::before {
+  content: '✓';
+  color: var(--color-accent-contrast);
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  font-size: 0.8em;
+  line-height: 1.15em;
+  text-align: center;
+}
+
+.prose li[data-item-type='task'][data-checked='true'] > p {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  position: absolute;
+}
+
+/* Code block node view: header (language, Save as snippet) above an editable <pre>. */
+.codeBlock {
+  margin: var(--space-4) 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background-color: var(--color-code-bg);
+  overflow: hidden;
+}
+
+.codeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  background-color: var(--color-code-header);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.codeBlock pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  color: var(--color-code-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  white-space: pre;
+}
+
+.codeBlock pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.languageSelect {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-code-text);
+  background-color: var(--color-code-button-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+}
+
+.blockAction {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-code-text);
+  background-color: var(--color-code-button-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+  cursor: pointer;
+}
+
+.blockAction:hover,
+.blockAction:focus-visible {
+  background-color: var(--color-code-button-hover);
+}
+
+.itemBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.itemBlock > :first-child {
+  align-self: stretch;
+  margin-bottom: var(--space-1);
+}
+
+.itemBlock .blockAction {
+  color: var(--color-text-secondary);
+  background-color: var(--color-surface-elevated);
+}
+
+.prose :global(.ProseMirror-selectednode) > .itemBlock,
+.prose :global(.ProseMirror-selectednode).codeBlock {
+  outline: 2px solid var(--color-accent-border);
+  border-radius: var(--radius-control);
+}
+
+/* Block drag handle (Milkdown BlockProvider positions it next to the hovered block). */
+.dragHandle {
+  position: absolute;
+  z-index: 1;
+  color: var(--color-text-muted);
+  cursor: grab;
+  font-size: var(--text-sm);
+  line-height: 1;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  user-select: none;
+}
+
+.dragHandle[data-show='false'] {
+  display: none;
+}
+
+.dragHandle:hover {
+  background-color: var(--color-subtle);
+  color: var(--color-text);
+}
+
+@media (max-width: 899px) {
+  .dragHandle {
+    display: none;
+  }
+}
+
+.slashMenu {
+  position: fixed;
+  z-index: var(--z-modal);
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  min-width: 14rem;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background-color: var(--color-surface-elevated);
+  box-shadow: var(--shadow-modal);
+}
+
+.slashItem {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.slashActive {
+  background-color: var(--color-accent-soft);
+  color: var(--color-text);
+}

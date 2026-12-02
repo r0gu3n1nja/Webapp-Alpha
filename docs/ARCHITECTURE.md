@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase5c-share-page` (PR 5c). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase6-editor` (PR 6). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,8 +8,8 @@ Snapshot of the code on branch `phase5c-share-page` (PR 5c). The sections from "
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 91 tests pass, 11 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `markdownChecklist`, `internalLinks`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (11 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
-| `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; Excalidraw lazy on `/boards/:id` only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
+| `npm test` (Vitest) | 104 tests pass, 11 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (11 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 367 kB / 114 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes (see [PR 5c status](#pr-5c-status-built)). |
 
 ## Folder map
@@ -38,10 +38,11 @@ src/
     permissions.ts      all view/edit/share-token checks
     AuthContext.tsx     current Owner via DataStore, signIn / signOut, noAccess; effectiveViewer = signed-in Owner
   context/              ThemeContext, ToastContext
-  components/           shared UI (AppShell, Sidebar, MarkdownRenderer, CodeBlock, Modal, …)
+  components/           shared UI (AppShell, Sidebar, MarkdownRenderer, ItemEmbed, BoardPreview, CodeBlock, Modal, …)
   features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
-  utils/                dates, tags, markdown import/checklist/toolbar, snippet languages, study rank, Mermaid text detection
+  features/editor/      MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown, slash menu, portal node views), milkdownSetup, markdownStyle, EditorModals
+  utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection
   styles/               tokens.css (3 themes), global.css
 ```
 
@@ -58,7 +59,7 @@ src/
 | `/signin` | `SignInPage` — local: "Continue as demo Owner"; Supabase: email form for a magic link |
 | `/` | `HomePage` |
 | `/topics/:topicId` | `TopicOverviewPage` |
-| `/topics/:topicId/:pageId` | `PageReaderPage` (`?edit=1` opens split editor) |
+| `/topics/:topicId/:pageId` | `PageReaderPage`: the Owner edits in place (`PageInlineEditor`); `?edit=1` focuses the title |
 | `/notes`, `/notes/:id` | `NotesPage` |
 | `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
 | `/boards` | `WhiteboardsListPage` |
@@ -368,6 +369,7 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. |
 | D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. Scope updated 2026-12-02 (D7). |
 | D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
+| D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-open)). |
 
 ### PR 5a — schema, RLS, share functions, tests (app unchanged)
 
@@ -555,12 +557,53 @@ Rules are in `docs/SPEC.md` → "PR 6 — Notion-like editor". How it meets toda
 | Links to items | Internal Markdown links resolved by `resolveInternalHref` ("Unavailable item" when hidden) | `/snippet` and `/whiteboard` blocks store `{ id, mode: embed \| link }` in a Markdown tag; the resolver also gates embeds |
 | Board preview | Full `WhiteboardCanvas` on `/boards/:id` only | Minimized read-only preview inside a page; must stay lazy (Excalidraw is ~1 MB) and must not load on pages without a board embed |
 
-**Interactions to design in PR 6 (not decided):**
+Those interactions were settled in D8; how they were built is in [PR 6 status](#pr-6-status-built).
 
-- **Share pages (5c):** `get_shared` returns snippets and boards **of the shared topic** that are `link`. An embed of a `link` item from **another** topic is not in that bundle; showing it needs either a bundle change (a 5a-style migration + pgTAP) or rendering it as "Unavailable item". Board previews on a share page need the scene, which today comes only from `get_shared_board` for boards of that topic.
-- **Search** (`runAuthorizedSearch`) should match the embed's resolved title, not the raw tag, the same way it handles internal links (L2).
-- **Leak check / tests:** add a page embedding a private snippet and a private board; anonymous and share views must show neither title.
-- **Notes and snippet descriptions:** same editor (SPEC, confirmed 2026-12-02), with inline Markdown shortcuts; block drag only if the chosen library supports it cheaply.
+### PR 6 status (built)
+
+Branch `phase6-editor`, one commit per concern, build and tests passing after each.
+
+**Library comparison** (npm, 2026-12-02; sizes are minified / gzip for core + GFM + history + slash + drag, React external):
+
+| | Milkdown (`@milkdown/kit` 7.23.1) | TipTap 3.35.1 + `@tiptap/markdown` | BlockNote 0.57.0 |
+|---|---|---|---|
+| Markdown | remark: the same `unified` 11 / `remark-parse` 11 / `remark-gfm` 4.0.1 the reader uses | `marked` 17, a second parser | Own block model; Markdown export documented as lossy |
+| UI | Own CSS Modules | Own CSS Modules | Needs Mantine (a UI kit) or shadcn + Tailwind, both ruled out |
+| Size | 476 kB / 147 kB (about 108 kB gzip new; remark is shared) | 713 kB / 227 kB | 6.2 MB / 1.43 MB + 236 kB CSS |
+| Licence | MIT | MIT (no Pro/Cloud) | MPL-2.0 core; `xl-*` GPL-3.0 or paid |
+
+Proof of concept (scratch, jsdom + React 19 StrictMode): the five seed pages came back byte-exact once tables were written compact with `---` delimiters (`markdownStyle.ts`); table alignment, nested tasks, callouts, fenced languages and the embed node round-trip; StrictMode leaves one live editor; node views render through portals (no `@prosemirror-adapter/react`); the slash and block plugins work.
+
+| Area | Built |
+|---|---|
+| Editor | `features/editor/MarkdownEditor.tsx` (lazy): Milkdown commonmark + GFM, history, block drag handle (hidden below 900 px), own slash menu (fixed-position listbox, `aria-activedescendant` on the editor), task toggles (click the box or Ctrl/Cmd+Enter), callout styling by decoration, placeholder. Code blocks and item blocks are node views whose React parts render through portals, so router/auth/toast context works. Markdown is serialized on every doc change (no debounce), so the existing M6 flush always sees the latest text; opening never emits a change. |
+| Fidelity guard | `keepsStructure`: parse → serialize, compare mdast without positions. Content that fails opens in raw Markdown with a notice and is never rewritten; Import .md falls back the same way. |
+| Field | `MarkdownField`: editor ⇄ raw textarea over one value; remounts the editor when the value changes from outside (draft restore, another note). |
+| Pages | `PageInlineEditor` (was `PageSplitEditor`; autosave, `saveWithDraft`, `onPageHide` unchanged) in the reader's article column; "Edit page" button and split view removed. Import .md: ≤ 1 MB, replace (confirmed; one undoable step in the editor) or append. `/page`: `createPage` (private) in the same topic + inline link. |
+| Notes | Toolbar and Write/Split/Preview removed; image by URL and whiteboards are slash commands; "Save as snippet" is a button on each code block. `markdownToolbar`, `markdownChecklist`, `NoteLinkWhiteboardModal`, the notes hook's board load, and the renderer's interactive checkbox / save-as-snippet props were only used by the old editor and are removed. |
+| Snippets | Description uses `MarkdownField` (Write/Preview toggle removed). |
+| Embeds | Stored as a paragraph holding only `[snippet](/snippets/<id> "embed")` / `[whiteboard](/boards/<id> "link")` (`utils/itemBlock.ts`); link text is a fixed word, never a title. `ItemEmbed` renders them; the link resolver is the only gate. `BoardPreview` draws a static SVG with `exportToSvg` (self-hosted fonts) and imports Excalidraw only when shown. |
+| Share pages | `MarkdownRenderer` takes an `embedSource`; share views pass one built from the bundle (topic snippets; board scenes via `getSharedBoard` for boards of the topic). Private items, notes and `link` items of another topic show "Unavailable item". No SQL change. |
+| Search | Unchanged code: `resolveLinkTextForSearch` already swaps an embed's link text for the resolved title (test added). |
+
+**Verified**
+
+- Unit: `roundTrip.test.ts` (seed pages byte-exact; seed notes and snippet descriptions and an all-blocks fixture keep their mdast and are byte-stable on a second pass; only mode-titled snippet/board links become blocks; a reference-style link is flagged); mutation: dropping the table handler fails 4 tests. `itemBlock.test.ts`; search test in `internalLinks.test.ts`.
+- Leak check: new `LINK-embeds-page` with a link snippet, a private snippet, a link snippet of another topic, a private board, a drawn link board and a link-mode board; the anonymous view shows exactly three "Unavailable item", the snippet code and the board preview, links stay under `/s/:token`, and the Excalidraw chunk loads only on routes with a board. Mutation: removing the share page's embed source fails it.
+- Browser (production build, local mode, Chromium): opening a seed page, note or snippet writes nothing; slash menu, shortcuts, task toggle, Markdown toggle, reload; `/page` creates a private page in the topic; `/snippet` and `/whiteboard` insert after the cursor and save the tag; Embed ⇄ Link toggle; Import append, replace, Ctrl+Z; a reference-link import and reopen stay in raw Markdown and unchanged; notes Save as snippet (private, language kept); Cyber Blueprint (light) and iPhone 13 width with no horizontal scroll. Only console message: Excalidraw's font-subsetting worker fallback (known, see README).
+
+**Not verified here**: Supabase mode in a browser (the editor only calls existing `DataStore` methods: `getSnippet`, `getWhiteboard`, `getSnippets`, `getWhiteboards`, `createPage`, `updatePage/Note/Snippet`); screen-reader pass on the slash menu; touch drag (the handle is hidden below 900 px). No syntax highlighting inside the editor's code blocks (the reader and share pages keep Prism).
+
+### S1. Raw Markdown in the share bundle (open)
+
+**Found 2026-12-02, pre-existing (PR 5c), to fix in a small PR right after PR 6.** `get_shared` (and its local twin `buildSharedView`) returns each shared page's `contentMd` and each snippet's `description` **raw**. Link text is free text the Owner typed, so `[Private plan](/topics/<t>/<private page>)` or `[PRIVATE-in-desc](/notes/<id>)` sends that text to anonymous viewers in the JSON response. The renderer replaces it with "Unavailable item", so the DOM is clean and the leak check (which reads only the DOM) passes, but the title is in the network response. PR 6 adds nothing to this: embed tags carry a fixed word (`snippet` / `whiteboard`), never a title.
+
+The follow-up PR should propose and build one of:
+
+1. **Neutralise in `get_shared`** (preferred): before returning, rewrite every internal link whose target is not in the bundle so its text is `Unavailable item` (and drop reference definitions pointing at such targets), in SQL alongside the existing filters, mirrored in `buildSharedView`. Needs a Markdown-aware rewrite in plpgsql (inline links with nested brackets, reference links, titles); `resolveLinkTextForSearch` already shows the rules to match.
+2. **Neutralise on save**: the app rewrites internal link text to a fixed word before saving (as embeds do) and renders live titles. Simpler SQL, but it changes stored content and needs a migration of existing rows.
+
+Coverage either way: pgTAP on `get_shared` (a link page and a link snippet description linking a private page, a note, a private snippet/board and an item of another topic must return no `PRIVATE-` text anywhere in the JSON), the same in `sharedView.test.ts`, and a leak-check step that records the `get_shared` / bundle response body (local mode: the `buildSharedView` result) and fails on `PRIVATE-`, not only the DOM.
 
 ## Config checklist
 

@@ -1,4 +1,4 @@
-import { Check, Copy, Eye, PenLine, Share2, Trash2 } from 'lucide-react';
+import { Check, Copy, Share2, Trash2 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
@@ -22,6 +22,7 @@ import {
   getSnippetLanguageLabel,
   normalizeSnippetLanguage,
 } from '../../utils/snippetLanguages';
+import { MarkdownField } from '../editor/MarkdownField';
 import styles from './SnippetEditorPane.module.css';
 
 const CodeMirrorEditor = lazy(() => import('./CodeMirrorEditor'));
@@ -52,7 +53,6 @@ export function SnippetEditorPane({
   const [title, setTitle] = useState(snippet.title);
   const [code, setCode] = useState(snippet.code);
   const [description, setDescription] = useState(snippet.description);
-  const [descMode, setDescMode] = useState<'write' | 'preview'>('write');
   const [status, setStatus] = useState<SaveStatus>('saved');
   const [copied, setCopied] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -511,50 +511,13 @@ export function SnippetEditorPane({
       </section>
 
       <section className={styles.descSection} aria-label="Snippet description">
-        <div className={styles.descHeader}>
-          <label htmlFor={`snippet-desc-${snippet.id}`} className={styles.sectionHeading}>
-            Description & usage notes
-          </label>
-          <div className={styles.descToggle} role="group" aria-label="Description mode">
-            <button
-              type="button"
-              className={`${styles.toggleBtn} ${descMode === 'write' ? styles.toggleActive : ''}`}
-              onClick={() => setDescMode('write')}
-              aria-pressed={descMode === 'write'}
-            >
-              <PenLine size={13} aria-hidden="true" />
-              <span>Write</span>
-            </button>
-            <button
-              type="button"
-              className={`${styles.toggleBtn} ${descMode === 'preview' ? styles.toggleActive : ''}`}
-              onClick={() => setDescMode('preview')}
-              aria-pressed={descMode === 'preview'}
-            >
-              <Eye size={13} aria-hidden="true" />
-              <span>Preview</span>
-            </button>
-          </div>
-        </div>
-
-        {descMode === 'write' ? (
-          <textarea
-            id={`snippet-desc-${snippet.id}`}
-            className={styles.descTextarea}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Add context, prerequisites, or expected output in Markdown…"
-            rows={4}
-          />
-        ) : (
-          <div className={styles.descPreview}>
-            <MarkdownRenderer
-              content={description}
-              emptyPlaceholder="No description added yet."
-              resolveInternalLink={resolveInternalLink}
-            />
-          </div>
-        )}
+        <h2 className={styles.sectionHeading}>Description & usage notes</h2>
+        <MarkdownField
+          value={description}
+          onChange={setDescription}
+          ariaLabel="Snippet description"
+          placeholder="Add context, prerequisites, or expected output… Type / for blocks."
+        />
       </section>
 
       <Modal

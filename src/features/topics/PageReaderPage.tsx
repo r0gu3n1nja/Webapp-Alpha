@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, Pencil, Share2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Share2 } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -20,37 +20,21 @@ import { formatRelativeTime } from '../../utils/dates';
 import { PageNotesPanel } from './PageNotesPanel';
 import { PageOutlineRail } from './PageOutlineRail';
 import styles from './PageReaderPage.module.css';
-import { PageSplitEditor } from './PageSplitEditor';
+import { PageInlineEditor } from './PageInlineEditor';
 
 export function PageReaderPage() {
   const { topicId, pageId } = useParams<{ topicId: string; pageId: string }>();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const { effectiveViewer } = useAuth();
   const { data, loading, error, reload } = usePageReaderData(topicId, pageId);
   const { showToast } = useToast();
   const resolveInternalLink = useInternalLinkResolver(effectiveViewer);
 
-  const [isEditing, setIsEditing] = useState(searchParams.get('edit') === '1');
   const [togglingProgress, setTogglingProgress] = useState(false);
 
   const topic = data?.topic ?? null;
   const page = data?.page ?? null;
   const editable = Boolean(page && canEdit(effectiveViewer, page));
-
-  useEffect(() => {
-    if (!editable && isEditing) {
-      setIsEditing(false);
-    }
-  }, [editable, isEditing]);
-
-  useEffect(() => {
-    const wantsEdit = searchParams.get('edit') === '1';
-    if (wantsEdit && editable) {
-      setIsEditing(true);
-    } else if (!wantsEdit) {
-      setIsEditing(false);
-    }
-  }, [pageId, editable, searchParams]);
 
   if (loading && !data) {
     return (
@@ -103,15 +87,6 @@ export function PageReaderPage() {
 
   const effectiveVis = getEffectivePageVisibility(page, topic);
   const parentIsStricter = editable && effectiveVis !== page.visibility;
-
-  const toggleEditMode = (next: boolean) => {
-    setIsEditing(next);
-    if (next) {
-      setSearchParams({ edit: '1' }, { replace: true });
-    } else {
-      setSearchParams({}, { replace: true });
-    }
-  };
 
   const handleVisibilityChange = async (next: Visibility) => {
     try {
@@ -201,17 +176,6 @@ export function PageReaderPage() {
 
           {editable ? (
             <Button
-              variant={isEditing ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => toggleEditMode(!isEditing)}
-            >
-              <Pencil size={14} aria-hidden="true" />
-              <span>{isEditing ? 'Editing' : 'Edit page'}</span>
-            </Button>
-          ) : null}
-
-          {editable ? (
-            <Button
               variant="secondary"
               size="sm"
               onClick={() => void handleShareClick()}
@@ -223,79 +187,76 @@ export function PageReaderPage() {
         </div>
       </header>
 
-      {isEditing && editable ? (
-        <PageSplitEditor
+      <div className={styles.readerGrid}>
+        <PageOutlineRail
           topicId={topic.id}
-          page={page}
-          onDone={() => toggleEditMode(false)}
+          topicName={topic.name}
+          pages={pages}
+          currentPageId={page.id}
+          completedPageIds={completedSet}
+          isCurrentCompleted={isCompleted}
+          togglingProgress={togglingProgress}
+          onToggleComplete={() => void handleToggleComplete()}
         />
-      ) : (
-        <div className={styles.readerGrid}>
-          <PageOutlineRail
-            topicId={topic.id}
-            topicName={topic.name}
-            pages={pages}
-            currentPageId={page.id}
-            completedPageIds={completedSet}
-            isCurrentCompleted={isCompleted}
-            togglingProgress={togglingProgress}
-            onToggleComplete={() => void handleToggleComplete()}
-          />
 
-          <article className={styles.articleCard}>
-            <div className={styles.articleBody}>
+        <article className={styles.articleCard}>
+          <div className={styles.articleBody}>
+            {editable ? (
+              <PageInlineEditor
+                key={page.id}
+                topicId={topic.id}
+                page={page}
+                autoFocus={searchParams.get('edit') === '1'}
+              />
+            ) : (
               <MarkdownRenderer
                 content={page.contentMd}
-                emptyPlaceholder={
-                  editable
-                    ? 'This page is empty. Click "Edit page" to start writing in Markdown.'
-                    : 'This page has no content yet.'
-                }
+                emptyPlaceholder="This page has no content yet."
                 resolveInternalLink={resolveInternalLink}
               />
-            </div>
+            )}
+          </div>
 
-            {prevPage || nextPage ? (
-              <nav className={styles.pager} aria-label="Adjacent pages">
-                {prevPage ? (
-                  <Link
-                    to={`/topics/${topic.id}/${prevPage.id}`}
-                    className={styles.pagerCard}
-                  >
-                    <span className={styles.pagerDir}>
-                      <ArrowLeft size={13} aria-hidden="true" />
-                      <span>Previous</span>
-                    </span>
-                    <span className={styles.pagerTitle}>{prevPage.title}</span>
-                  </Link>
-                ) : (
-                  <div />
-                )}
+          {prevPage || nextPage ? (
+            <nav className={styles.pager} aria-label="Adjacent pages">
+              {prevPage ? (
+                <Link
+                  to={`/topics/${topic.id}/${prevPage.id}`}
+                  className={styles.pagerCard}
+                >
+                  <span className={styles.pagerDir}>
+                    <ArrowLeft size={13} aria-hidden="true" />
+                    <span>Previous</span>
+                  </span>
+                  <span className={styles.pagerTitle}>{prevPage.title}</span>
+                </Link>
+              ) : (
+                <div />
+              )}
 
-                {nextPage ? (
-                  <Link
-                    to={`/topics/${topic.id}/${nextPage.id}`}
-                    className={`${styles.pagerCard} ${styles.pagerNext}`}
-                  >
-                    <span className={styles.pagerDir}>
-                      <span>Next</span>
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </span>
-                    <span className={styles.pagerTitle}>{nextPage.title}</span>
-                  </Link>
-                ) : null}
-              </nav>
-            ) : null}
-          </article>
+              {nextPage ? (
+                <Link
+                  to={`/topics/${topic.id}/${nextPage.id}`}
+                  className={`${styles.pagerCard} ${styles.pagerNext}`}
+                >
+                  <span className={styles.pagerDir}>
+                    <span>Next</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </span>
+                  <span className={styles.pagerTitle}>{nextPage.title}</span>
+                </Link>
+              ) : null}
+            </nav>
+          ) : null}
+        </article>
 
-          <PageNotesPanel
-            topicId={topic.id}
-            pageId={page.id}
-            pageTitle={page.title}
-            notes={pageNotes}
-          />
-        </div>
-      )}
+        <PageNotesPanel
+          topicId={topic.id}
+          pageId={page.id}
+          pageTitle={page.title}
+          notes={pageNotes}
+        />
+      </div>
     </div>
   );
 }

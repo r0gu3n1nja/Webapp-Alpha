@@ -101,12 +101,13 @@ Pages carry `visibility` but never a `shareToken` (they are shared only through 
 | **5a** | Supabase schema + RLS + triggers + `get_shared` functions, Owner-only access, pgTAP + API tests and a CI job. **App unchanged.** Merging deploys the migrations. |
 | **5b** | *(done, merged)* Link-only model in the app (`permissions.ts`, types, seed, local migration `friends` → `private`, remove viewing-as and `/shared`, update tests and the leak check); `SupabaseStore` behind `VITE_DATA_BACKEND`; magic-link sign-in; one-time Owner import of local data; M6 (save on tab close). |
 | **5c** | *(done, PR open)* `/s/:token` share page: read-only topic view with page navigation, linked snippets/boards; single snippet/board views. |
-| **6** | Notion-like editor: inline page editing, "/" menu with page/snippet/whiteboard blocks, Markdown toggle, Import .md (library comparison first). Scope below. |
+| **6** | *(built, PR open)* Notion-like editor: inline page editing, "/" menu with page/snippet/whiteboard blocks, Markdown toggle, Import .md (library comparison first). Scope below. |
+| **6b** | Security follow-up (decided 2026-12-02): `get_shared` returns raw page Markdown and snippet descriptions, so link text naming hidden items reaches anonymous viewers in the JSON (the DOM is clean). Neutralise it (in `get_shared` or on save), with pgTAP and leak-check coverage of the response body. Details: `docs/ARCHITECTURE.md` → S1. |
 | **7** | Note images in Supabase Storage (private bucket, compressed on upload); keep-alive workflow; weekly encrypted backup. |
 | **8** | Search + Settings (full-text search, export JSON/Markdown, import JSON backup). |
 | **9** | Polish: responsive pass, state audit, accessibility in every theme, CSP in `vercel.json` (incl. `connect-src https://*.supabase.co`), README. |
 
-**PR 6 — Notion-like editor (scope decided 2026-12-02, not started)**
+**PR 6 — Notion-like editor (scope decided 2026-12-02, built in `phase6-editor`)**
 - **Inline editing in the page** (the reader becomes the editor for the Owner; the split view goes). The stored format stays **Markdown**.
 - **"/" menu**: headings, lists, checklist, code block, table, callout, divider, image, plus:
   - **/page** — creates a new **private** page in the same topic and inserts a link to it. Pages stay **flat** (no sub-pages).
@@ -114,7 +115,7 @@ Pages carry `visibility` but never a `shareToken` (they are shared only through 
   - **/whiteboard** — an embedded, minimized, **read-only preview** of the board **or** a link; toggleable per block.
 - **Markdown toggle**: switch a page to raw Markdown editing and back.
 - **Import .md** on a page: **replace** or **append** the page's content.
-- **Embeds** are saved in the Markdown as a tag carrying the item id and the mode (embed or link); the exact syntax is chosen in the comparison step, must round-trip, and must stay readable as plain Markdown. Share pages show an embed **only if that item is itself shared** (`link`); otherwise "Unavailable item", as for internal links today.
+- **Embeds** are saved in the Markdown as a tag carrying the item id and the mode (embed or link); the exact syntax is chosen in the comparison step, must round-trip, and must stay readable as plain Markdown. **Chosen (2026-12-02):** a paragraph holding only `[snippet](/snippets/<id> "embed")` or `[whiteboard](/boards/<id> "link")` — an ordinary link whose title is the mode and whose text is a fixed word, never the item's title. **Library: Milkdown** (`@milkdown/kit`, MIT). Share pages show an embed **only if that item is itself shared** (`link`); otherwise "Unavailable item", as for internal links today. An embed of a `link` item from **another topic** also shows "Unavailable item" (it is not in that topic's bundle; decided 2026-12-02, no SQL change).
 - **Library comparison first**: **Milkdown**, **TipTap + a Markdown extension** and **BlockNote** on Markdown round-trip fidelity (GFM tables, task lists, callouts, fenced code with language, internal links, the embed tag), React 19 support, bundle size (lazy chunk) and licence. **No paid add-ons** (no TipTap Pro, no TipTap Cloud / collaboration services).
 - **Also in PR 6 (confirmed 2026-12-02):** the same editor for notes and snippet descriptions; inline Markdown shortcuts (e.g. `## ` → heading); block drag **only if the chosen library supports it cheaply**.
 

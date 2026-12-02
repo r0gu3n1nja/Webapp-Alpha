@@ -4,8 +4,10 @@
 // or an edit control or app link shows on a share view, if a LINK- title the share view should
 // show is missing, if the link-only model shows a "Friends" leftover, if a v1 'friends' item
 // survives migration, or if the page talks to any host but the app origin and Google Fonts
-// (Supabase included: local mode must make no Supabase requests).
+// (Supabase included: local mode must make no Supabase requests). Snippet/board embeds on a shared
+// page show only items of the shared topic that are themselves link; Excalidraw loads only for a board embed.
 import { spawn } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const PORT = 4183;
@@ -33,7 +35,10 @@ const note = { ...base(21), title: 'PRIVATE-note', contentMd: `PRIVATE-note-body
 const linkSnippet = { ...base(31, 'link', TOK.snippet), title: 'LINK-snippet', language: 'bash', code: 'echo LINK-code', description: `See [PRIVATE-in-desc](/notes/${note.id})`, tags: ['LINK-tag'], topicId: linkTopic.id };
 const privSnippet = { ...base(32, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: 'echo PRIVATE-code', description: '', tags: [], topicId: linkTopic.id };
 const boardOnPrivPage = { ...base(41, 'link', TOK.board), title: 'LINK-board-on-private-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: privPageInLink.id };
-const boardOnLinkPage = { ...base(43, 'link'), title: 'LINK-board-on-link-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: id(11) };
+const rect = { id: 'leak-rect', type: 'rectangle', x: 0, y: 0, width: 200, height: 80, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, index: 'a0' };
+const boardOnLinkPage = { ...base(43, 'link'), title: 'LINK-board-on-link-page', scene: { elements: [rect] }, topicId: linkTopic.id, pageId: id(11) };
+// Link and with its own token, but in another topic: not in the LINK-topic bundle, so embeds of it are unavailable there.
+const crossTopicSnippet = { ...base(33, 'link', id(904)), title: 'PRIVATE-cross-topic-snippet', language: 'bash', code: 'echo PRIVATE-cross-code', description: '', tags: [], topicId: privTopic.id };
 const privBoard = { ...base(42, 'private'), title: 'PRIVATE-board', scene: { elements: [] }, topicId: linkTopic.id };
 // Link text that names private items must never show: the renderer replaces it with the resolved label.
 const linkPage = {
@@ -48,14 +53,25 @@ const linkPage = {
   ].join('\n'),
 };
 const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second', order: 2 };
+const embedsPage = {
+  ...base(15, 'link'), topicId: linkTopic.id, title: 'LINK-embeds-page', order: 3,
+  contentMd: [
+    `[snippet](/snippets/${linkSnippet.id} "embed")`,
+    `[snippet](/snippets/${privSnippet.id} "embed")`,
+    `[snippet](/snippets/${crossTopicSnippet.id} "embed")`,
+    `[whiteboard](/boards/${privBoard.id} "embed")`,
+    `[whiteboard](/boards/${boardOnLinkPage.id} "embed")`,
+    `[whiteboard](/boards/${boardOnPrivPage.id} "link")`,
+  ].join('\n\n'),
+};
 
 const V2 = {
   schemaVersion: 2,
   users: [OWNER],
   topics: [linkTopic, privTopic],
-  pages: [linkPage, privPageInLink, privPage, linkPage2],
+  pages: [linkPage, privPageInLink, privPage, linkPage2, embedsPage],
   notes: [note],
-  snippets: [linkSnippet, privSnippet],
+  snippets: [linkSnippet, privSnippet, crossTopicSnippet],
   whiteboards: [boardOnPrivPage, privBoard, boardOnLinkPage],
   progress: [{ userId: OWNER.id, pageId: linkPage.id, completedAt: T0 }],
 };
@@ -73,8 +89,8 @@ const V1 = {
   progress: [],
 };
 
-const LINK_TITLES = [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title];
-const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, note.title, privSnippet.title, privBoard.title, 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
+const LINK_TITLES = [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, embedsPage.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title];
+const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, note.title, privSnippet.title, privBoard.title, crossTopicSnippet.title, 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
 const ALL_TITLES = [...PRIVATE_TITLES, ...LINK_TITLES];
 
 const APP_ROUTES = [
@@ -89,7 +105,8 @@ const APP_ROUTES = [
 // Every share route, with what it must show: titles (positive control) or "Not available".
 const T = `/s/${TOK.topic}`;
 const SHARE_ROUTES = [
-  [T, [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title]],
+  [T, [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, embedsPage.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title]],
+  [`${T}/pages/${embedsPage.id}`, [embedsPage.title, linkSnippet.title, 'LINK-code', boardOnLinkPage.title, boardOnPrivPage.title, 'Unavailable item']],
   [`${T}/pages/${linkPage.id}`, [linkPage.title, linkPage2.title, 'LINK-page-body', 'Unavailable item']],
   [`${T}/pages/${linkPage2.id}`, [linkPage2.title]],
   [`${T}/pages/${privPageInLink.id}`, null],
@@ -108,6 +125,9 @@ const SHARE_ROUTES = [
 ];
 // The page's internal links point into the share view, never into the app.
 const SHARED_LINKS = [`${T}/snippets/${linkSnippet.id}`, `${T}/boards/${boardOnLinkPage.id}`, `${T}/pages/${linkPage2.id}`];
+const EMBED_LINKS = [`${T}/snippets/${linkSnippet.id}`, `${T}/boards/${boardOnLinkPage.id}`, `${T}/boards/${boardOnPrivPage.id}`];
+// The Excalidraw chunk: the only built script that bundles its fonts list.
+const EXCALIDRAW_CHUNKS = readdirSync('dist/assets').filter((f) => f.endsWith('.js') && readFileSync(`dist/assets/${f}`, 'utf8').includes('Excalifont'));
 
 const failures = [];
 const fail = (message) => failures.push(message);
@@ -159,8 +179,15 @@ async function run() {
     {
       const { context, page } = await newPage(browser, { envelope: V2 });
       const seenAll = new Set();
+      let scripts = [];
+      page.on('request', (request) => scripts.push(request.url()));
+      if (EXCALIDRAW_CHUNKS.length === 0) fail('could not find the Excalidraw chunk in dist/assets');
       for (const [route, expected] of SHARE_ROUTES) {
+        scripts = [];
         await page.goto(ORIGIN + route);
+        if (route === `${T}/pages/${embedsPage.id}`) {
+          await page.waitForSelector('svg[role="img"]', { timeout: 15000 }).catch(() => fail(`${route}: board embed preview never drew`));
+        }
         if (route.includes('/boards/') || route === `/s/${TOK.board}`) {
           if (expected) await page.waitForSelector('canvas', { timeout: 15000 }).catch(() => fail(`${route}: board canvas never loaded`));
         }
@@ -194,6 +221,14 @@ async function run() {
         if (route === `${T}/pages/${linkPage.id}`) {
           for (const href of SHARED_LINKS) if (!seen.includes(`href="${href}"`)) fail(`shared page link to ${href} missing`);
         }
+        if (route === `${T}/pages/${embedsPage.id}`) {
+          for (const href of EMBED_LINKS) if (!seen.includes(`href="${href}"`)) fail(`shared embed link to ${href} missing`);
+          const unavailable = (seen.match(/Unavailable item/g) ?? []).length / 2; // HTML + innerText
+          if (unavailable !== 3) fail(`shared embeds page shows ${unavailable} unavailable items, expected 3 (private snippet, other-topic snippet, private board)`);
+        }
+        const excalidraw = scripts.some((url) => EXCALIDRAW_CHUNKS.some((chunk) => url.endsWith(chunk)));
+        const needsExcalidraw = route.includes('/boards/') || route === `/s/${TOK.board}` || route === `${T}/pages/${embedsPage.id}`;
+        if (excalidraw && !needsExcalidraw && expected) fail(`anonymous ${route} loaded Excalidraw without a board`);
       }
       for (const title of LINK_TITLES) if (!seenAll.has(title)) fail(`positive control: share views never showed "${title}"`);
       await context.close();

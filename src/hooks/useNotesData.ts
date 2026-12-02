@@ -1,5 +1,5 @@
 import { dataStore } from '../data/store';
-import type { Note, Page, Topic, Viewer, Whiteboard } from '../types/models';
+import type { Note, Page, Topic, Viewer } from '../types/models';
 import { useAsyncResource } from './useAsyncResource';
 
 export interface NotesWorkspaceData {
@@ -8,17 +8,12 @@ export interface NotesWorkspaceData {
   topicsById: Map<string, Topic>;
   pagesByTopicId: Map<string, Page[]>;
   pagesById: Map<string, Page>;
-  whiteboards: Whiteboard[];
 }
 
 export function useNotesWorkspace(viewer: Viewer) {
   return useAsyncResource<NotesWorkspaceData>(
     async () => {
-      const [notes, topics, whiteboards] = await Promise.all([
-        dataStore.getNotes(viewer),
-        dataStore.getTopics(viewer),
-        dataStore.getWhiteboards(viewer),
-      ]);
+      const [notes, topics] = await Promise.all([dataStore.getNotes(viewer), dataStore.getTopics(viewer)]);
 
       const pageGroups = await Promise.all(
         topics.map(async (topic) => ({
@@ -44,7 +39,6 @@ export function useNotesWorkspace(viewer: Viewer) {
         topicsById,
         pagesByTopicId,
         pagesById,
-        whiteboards,
       };
     },
     [viewer?.id],

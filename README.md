@@ -36,7 +36,14 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 
 `npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
 
-## Current Status — PR 5c (share page)
+## Current Status — PR 6 (Notion-like editor)
+
+- **Edit in place**: for the Owner, a page, a note and a snippet description are edited where they are read (Milkdown block editor, lazy-loaded). The split view, the notes Write / Split / Preview switcher and the notes toolbar are gone. Content is still stored as Markdown; opening a page never rewrites it, and content the editor can't keep exactly (for example reference-style links) opens as raw Markdown.
+- **"/" menu**: headings, lists, checklist, code block (language picker, "Save as snippet" in notes), table, Tip / Warning / Splunk analogy callouts, divider, image by URL, **/page** (new private page in the same topic, linked), **/snippet** and **/whiteboard** (embedded, or a link; "Show as link" / "Show as embed" per block). Boards embed as a small read-only picture; Excalidraw loads only when one is on screen.
+- **Markdown shortcuts** (`## `, `- `, `1. `, `- [ ] `, `> `, ```` ``` ````, `---`, `**bold**`), **Markdown toggle** for raw editing, **Import .md** on a page (replace or append), and a drag handle for blocks (desktop).
+- **Embeds in Markdown**: a paragraph holding only `[snippet](/snippets/<id> "embed")` or `[whiteboard](/boards/<id> "link")`. Share pages show an embed only for a `link` item of the shared topic; anything else reads "Unavailable item".
+
+## PR 5c (share page)
 
 - **Share links** (`/s/:token`, no sign-in): a topic link opens a read-only topic overview (name, description, page list, `link` snippets and boards), pages (`/s/:token/pages/:id`, Markdown with disabled checkboxes, page list, prev/next), snippets (`/s/:token/snippets/:id`, Copy) and view-only boards (`/s/:token/boards/:id`). Snippet and board links open that single item. Private items and notes never show; links inside shared Markdown open only items in the share, everything else reads "Unavailable item". No edit controls, app navigation, progress or board export. `X-Robots-Tag: noindex` on `/s/*` (`vercel.json`).
 
@@ -97,12 +104,13 @@ src/
   components/
     AppShell.tsx, Sidebar.tsx, ThemeSwitcher.tsx, TopicIcon.tsx
     Button.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
-    MarkdownRenderer.tsx, CodeBlock.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
+    MarkdownRenderer.tsx, CodeBlock.tsx, ItemEmbed.tsx, BoardPreview.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
   features/
     auth/                  # SignInPage (demo button or magic link), AuthErrorScreen (recovery, No access)
     home/                  # HomePage, TopicProgressCard
-    topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageSplitEditor, EditTopicModal, MarkdownImportModal
-    notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal, NoteLinkWhiteboardModal
+    editor/                # MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown), slash menu, embed blocks
+    topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageInlineEditor, EditTopicModal, MarkdownImportModal
+    notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
     whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
     sharing/               # anonymous share views: PublicSharePage (layout, one fetch per token) + SharedViews
@@ -112,7 +120,7 @@ src/
     useAsyncResource.ts, useTopics.ts, useHomeData.ts, useTopicData.ts
     useNotesData.ts, useSnippetsData.ts, useInternalLinkResolver.ts
   utils/
-    dates.ts, pageHide.ts, studyRank.ts, markdownImport.ts, markdownChecklist.ts, markdownToolbar.ts, snippetLanguages.ts, tags.ts
+    dates.ts, pageHide.ts, studyRank.ts, markdownImport.ts, itemBlock.ts, snippetLanguages.ts, tags.ts
   styles/
     tokens.css, global.css
 ```
