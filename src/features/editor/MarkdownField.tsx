@@ -11,7 +11,7 @@ export interface MarkdownFieldHandle {
   setMarkdown(markdown: string): void;
 }
 
-interface MarkdownFieldProps extends Pick<MarkdownEditorProps, 'ariaLabel' | 'placeholder' | 'topicId' | 'onSaveAsSnippet'> {
+interface MarkdownFieldProps extends Pick<MarkdownEditorProps, 'ariaLabel' | 'placeholder' | 'topicId' | 'onSaveAsSnippet' | 'annotations'> {
   value: string;
   onChange: (markdown: string) => void;
   /** Extra buttons for the field's toolbar (e.g. Import .md). */

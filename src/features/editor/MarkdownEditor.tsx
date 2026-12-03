@@ -33,6 +33,8 @@ import type { PickerItem } from './EditorModals';
 import styles from './MarkdownEditor.module.css';
 import { createEditor, itemBlockType, keepsStructure } from './milkdownSetup';
 import type { PortalHost, SlashState } from './milkdownSetup';
+import { setNotes } from './notesPlugin';
+import type { NoteAnnotations } from './notesPlugin';
 
 const WhiteboardPage = lazy(() => import('../whiteboards/WhiteboardPage').then((m) => ({ default: m.WhiteboardPage })));
 
@@ -52,6 +54,8 @@ export interface MarkdownEditorProps {
   /** Enables /page (new private page in this topic). */
   topicId?: string;
   onSaveAsSnippet?: (code: string, language: string) => void;
+  /** Inline note highlights and their events (the Owner's page only). */
+  annotations?: NoteAnnotations;
   ref?: Ref<MarkdownEditorHandle>;
 }
 
@@ -154,6 +158,7 @@ export default function MarkdownEditor({
   placeholder = 'Type "/" for blocks, or write Markdown shortcuts like ## and - [ ]',
   topicId,
   onSaveAsSnippet,
+  annotations,
   ref,
 }: MarkdownEditorProps) {
   const { effectiveViewer } = useAuth();
@@ -175,8 +180,8 @@ export default function MarkdownEditor({
   const menuOpen = matches.length > 0;
 
   // Latest values for the editor's callbacks, which are bound once per editor.
-  const latest = useRef({ onChange, onSaveAsSnippet, matches, active, slash });
-  latest.current = { onChange, onSaveAsSnippet, matches, active, slash };
+  const latest = useRef({ onChange, onSaveAsSnippet, matches, active, slash, annotations });
+  latest.current = { onChange, onSaveAsSnippet, matches, active, slash, annotations };
 
   const source = useMemo<EmbedSource>(
     () => ({
@@ -228,6 +233,7 @@ export default function MarkdownEditor({
       placeholder,
       portals: host,
       onChange: (markdown) => latest.current.onChange(markdown),
+      annotations: () => latest.current.annotations,
       onSlash: (state) => {
         if (state && dismissedAt.current === state.from) {
           return;
@@ -282,6 +288,14 @@ export default function MarkdownEditor({
   }, []);
 
   useEffect(() => setActive(0), [slash?.query]);
+
+  // New, edited or re-anchored notes: re-match the highlights (the document is untouched).
+  const notesKeyValue = JSON.stringify(annotations?.notes ?? []);
+  useEffect(() => {
+    if (editorRef.current) {
+      setNotes(view(editorRef.current), annotations?.notes ?? []);
+    }
+  }, [notesKeyValue]);
 
   useImperativeHandle(ref, () => ({
     replaceAll: (markdown) => {

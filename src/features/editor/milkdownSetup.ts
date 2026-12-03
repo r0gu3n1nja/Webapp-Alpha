@@ -14,6 +14,8 @@ import type { Link, Nodes, Paragraph, Parent } from 'mdast';
 import { itemBlockHref, readItemBlock } from '../../utils/itemBlock';
 import type { ItemBlock } from '../../utils/itemBlock';
 import { markdownStyle } from './markdownStyle';
+import { notesPlugin } from './notesPlugin';
+import type { NoteAnnotations } from './notesPlugin';
 import styles from './MarkdownEditor.module.css';
 
 /** A node view's React content, rendered by MarkdownEditor through a portal into `dom`. */
@@ -42,6 +44,8 @@ export interface EditorSetup {
   onSlash: (state: SlashState | null) => void;
   /** Keys typed while the slash menu is open; return true to keep them from the editor. */
   onSlashKey: (event: KeyboardEvent) => boolean;
+  /** Inline note highlights (the Owner's page only); read on every event, so it may change. */
+  annotations?: () => NoteAnnotations | undefined;
 }
 
 // ---------- Snippet/board blocks ----------
@@ -319,5 +323,6 @@ export function createEditor(setup: EditorSetup): Promise<Editor> {
     .use(itemBlockView(setup.portals))
     .use(codeBlockView(setup.portals))
     .use(editingPlugin(setup))
+    .use($prose(() => notesPlugin(setup.annotations ?? (() => undefined), styles.noteMark)))
     .create();
 }

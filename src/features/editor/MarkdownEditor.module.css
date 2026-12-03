@@ -345,3 +345,11 @@
   background-color: var(--color-bg);
   overflow: auto;
 }
+
+/* Inline note highlight: a decoration only, never part of the page Markdown. */
+.noteMark {
+  background-color: var(--color-accent-soft);
+  border-bottom: 2px solid var(--color-accent-border);
+  border-radius: 2px;
+  cursor: pointer;
+}
