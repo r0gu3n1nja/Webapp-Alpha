@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase6a-fix-create-new` (PR 6a-fix). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase6b-share-sanitize` (PR 6b). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,9 +8,9 @@ Snapshot of the code on branch `phase6a-fix-create-new` (PR 6a-fix). The section
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 107 tests pass, 12 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (12 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm test` (Vitest) | 116 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
 | `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 371 kB / 115 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
-| `npm run leak-check` | Passes (see [PR 5c status](#pr-5c-status-built)). |
+| `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
 ## Folder map
 
@@ -369,7 +369,7 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D5 | PR order 5a → 5b → 5c → 6 → 7 → search/settings → polish; each PR branched fresh from `main` after the previous merges. After PR 6 the order is D9. |
 | D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. Scope updated 2026-12-02 (D7). |
 | D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
-| D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-open)). |
+| D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b)). |
 | D9 | Revised order after PR 6 (2026-12-02, replaces 6b → 7 → 8 → 9): **6a-fix** Create new in the editor pickers → **6b** security S1, before any share link is sent → **6c** layout (icon-rail sidebar, page switcher in the heading, completion icon by the title) → **6d** inline notes anchored by quote + prefix/suffix in `notes.anchor` (page Markdown never changed) → **7** images in Storage, then search and settings, then polish last. Scope of each: `docs/SPEC.md` → "Revised order after PR 6"; summary in [Roadmap after PR 6](#roadmap-after-pr-6-decided-2026-12-02). |
 
 ### PR 5a — schema, RLS, share functions, tests (app unchanged)
@@ -410,7 +410,8 @@ The delete behaviour matches `applyDeleteTopic` / `applyDeletePage`: deleting a 
 | `is_owner() returns boolean` | `sql stable security definer` | `authenticated` | `auth.uid()` is in `app_owner`. Used by policies; PR 5b calls it to show "No access". |
 | `set_updated_at()` | trigger | — | `updated_at = now()` on update. Inserts keep the supplied timestamps (the import keeps history). |
 | `manage_share_token()` | trigger, before insert/update on topics, snippets, whiteboards | — | Not `link` → token null. Insert as `link` → new token (a client-supplied value is ignored). Entering `link`, or an update setting the token to `null` while `link` (= **rotate**) → new token. Any other token change → error. |
-| `get_shared(p_token text) returns jsonb` | `plpgsql stable security definer` | `anon`, `authenticated` | Non-UUID or unknown token → `null`. **Topic token** (topic is `link`): `{kind:'topic', topic:{name, description, color, icon, updatedAt}, pages:[{id, title, contentMd, order, updatedAt}] (link pages, by order), snippets:[{id, title, language, code, description, tags, updatedAt}] (link, same topic), boards:[{id, title, pageId (only if that page is listed, else null), updatedAt}] (link, same topic)}`. **Snippet token**: `{kind:'snippet', snippet:{title, language, code, description, tags, updatedAt}}`. **Board token**: `{kind:'whiteboard', board:{title, scene, updatedAt}}`. Never: notes, owner ids, visibility, tokens, topic ids, hidden items. |
+| `get_shared(p_token text) returns jsonb` | `plpgsql stable security definer` | `anon`, `authenticated` | Non-UUID or unknown token → `null`. **Topic token** (topic is `link`): `{kind:'topic', topic:{name, description, color, icon, updatedAt}, pages:[{id, title, contentMd, order, updatedAt}] (link pages, by order), snippets:[{id, title, language, code, description, tags, updatedAt}] (link, same topic), boards:[{id, title, pageId (only if that page is listed, else null), updatedAt}] (link, same topic)}`. **Snippet token**: `{kind:'snippet', snippet:{title, language, code, description, tags, updatedAt}}`. **Board token**: `{kind:'whiteboard', board:{title, scene, updatedAt}}`. Never: notes, owner ids, visibility, tokens, topic ids, hidden items. Since PR 6b, `contentMd` and `description` pass through `share_sanitize_md`. |
+| `share_sanitize_md(md text, pages text[], snippets text[], boards text[]) returns text` | `plpgsql immutable` (invoker) | nobody (`get_shared` only) | PR 6b, [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b): rewrites internal links in `contentMd` and snippet `description` to what the share page shows. Helpers `share_md_matches`, `share_md_item`, `share_md_link`, same grants. Twin of `sanitizeSharedMarkdown` in `src/utils/internalLinks.ts`. |
 | `get_shared_board(p_token text, p_board_id uuid) returns jsonb` | same | `anon`, `authenticated` | `{title, scene, updatedAt}` for a `link` board in the `link` topic that the token opens, else `null`. Keeps scenes out of the topic bundle. |
 
 **Policies** — one `for all to authenticated` policy per table. Nothing for `anon`; anonymous reads happen only through the two functions.
@@ -602,7 +603,7 @@ PR 6 is merged (#11) and checked on production. Next PRs, in order, each branche
 | PR | Scope | How it meets today's code |
 |---|---|---|
 | 6a-fix | Create new in the `/snippet` and `/whiteboard` pickers; richer picker rows | `EditorModals` / `MarkdownEditor` only; uses existing `createSnippet`, `createWhiteboard`, `getWhiteboard`. No schema change |
-| 6b | S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-open) |
+| 6b | *(built, PR open)* S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b) and [PR 6b status](#pr-6b-status-built) |
 | 6c | Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
 | 6d | Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | Migration + `Note.anchor?`; Owner-only RLS unchanged; `get_shared` already never returns notes |
 | 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9) |
@@ -628,7 +629,59 @@ Branch `phase6a-fix-create-new`, one commit per concern.
 
 **Not verified here**: Supabase mode in a browser (the local Supabase stack could not be started in this container; the data path is covered by the contract test in CI). Focus is not trapped inside the board overlay (Excalidraw manages its own focus; Esc stays with Excalidraw, so closing is the Close button).
 
-### S1. Raw Markdown in the share bundle (open)
+### PR 6b status (built)
+
+Branch `phase6b-share-sanitize`, one commit per concern. Fixes [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b) with option 1 (neutralise in `get_shared`), decided 2026-12-03.
+
+**Rule: the share payload contains only what the share page shows.** The renderer never shows an internal link's own text or title (it shows the live title of an item in the share, or "Unavailable item"), so every internal link in page `contentMd` and snippet `description` is rewritten, kept ones too:
+
+| Link | In the payload |
+|---|---|
+| To a page, snippet or board in the bundle | `[link](/topics/shared/<page>)`, `[link](/snippets/<id>)`, `[link](/boards/<id>)`; title, query and hash dropped; no topic id |
+| To anything else (note, private item, item of another topic, a topic itself) | `[Unavailable item](/<kind>/unavailable)`: no hidden id. A single-snippet link keeps nothing |
+| Embed block (`[snippet](/snippets/<id> "embed")`) | Fixed word and mode kept, path as above |
+| Reference usage | Rewritten to the inline form above; internal definitions dropped |
+| Anything internal left after the rewrite (link text nested two levels, an image of an internal path, an unreadable definition) | The whole field becomes "This content can't be shown." (fail closed) |
+
+Stored Markdown is unchanged (the Owner keeps their own link text). The share page renders the rewritten form with no client change: the placeholder paths resolve to "Unavailable item", `/topics/shared/<page>` to that page.
+
+| Area | Built |
+|---|---|
+| TS | `sanitizeSharedMarkdown(md, keep)` in `utils/internalLinks.ts` (same link patterns as `resolveLinkTextForSearch`); `buildSharedView` applies it. |
+| SQL | Migration `20261203120000_share_sanitize.sql`: `share_sanitize_md` + helpers `share_md_matches` (positions via `regexp_instr`), `share_md_item`, `share_md_link`; `immutable`, `search_path = ''`, executable by nobody but the owner; `get_shared` re-created to pass the bundle's ids. Same patterns as the TS twin (JS `.` written as "not a line break"; the `w` flag for the multi-line definition pattern). |
+| Test cases | `src/data/shareSanitize.fixture.ts`: every link form, to every kind of hidden and kept target; `supabase/tests/35_share_sanitize.test.sql` is generated from it, so SQL and TS are held to one expected text. |
+
+**Known gap (accepted 2026-12-03):** link syntax inside code spans and code blocks is rewritten too, so a shared page shows `` `[Unavailable item](/notes/unavailable)` `` where the Owner wrote an internal link inside code. It only removes text, never adds any.
+
+**Verified**
+
+- Unit: `internalLinks.test.ts` (exact rewritten text, empty bundle, Markdown without internal links byte-identical, stable on its own output, six fail-closed cases, case-sensitive paths, the code-span gap); `sharedView.test.ts` (topic bundle and single snippet: exact text, no `PRIVATE-` and no hidden or topic id in `JSON.stringify`).
+- pgTAP (local PostgreSQL 16 + pgTAP with a stub of the Supabase roles and `auth`, since Docker is not available here; CI runs the real stack): all 6 files pass, 133 assertions (`35_share_sanitize` 14; `00_structure` unchanged, so the helpers are not executable by `anon` or `authenticated`). plpgsql_check (performance + extra warnings) reports nothing for the new functions. SQL output equals the TS output on every test case.
+- Contract (CI `supabase` job, not run here): `api-check` asserts on the raw `rpc/get_shared` HTTP body (fixture page and snippet description link a private page, a note, a private topic and a kept page; exact text, no `PRIVATE-`, no hidden or topic id); `supabaseStore.test.ts` checks SQL/TS parity on the test cases through supabase-js as anon (topic bundle and single snippet). The edited `fixture.sql` was loaded into the local database and its anon `get_shared` checked.
+- Leak check: new payload step (`buildSharedView` / `buildSharedBoard` loaded with Vite's `runnerImport`) for the three share tokens and the two shared boards; then the existing DOM checks, unchanged and passing (21 share routes, 21 app routes).
+
+**Mutation checks** (each applied alone, then reverted)
+
+| Mutation | Caught by |
+|---|---|
+| SQL: `get_shared` returns raw `content_md` / `description` | pgTAP 35: 7 assertions |
+| SQL: fail-closed guard off | pgTAP 35: 3 |
+| SQL: kept links keep the Owner's text | pgTAP 35: 2 |
+| SQL: hidden links keep their id | pgTAP 35: 4 |
+| SQL: internal definitions kept | pgTAP 35: 6 |
+| SQL: single-snippet description raw | pgTAP 35: 2 |
+| TS: `sanitizeSharedMarkdown` returns its input | Vitest: 6; leak check (payload step) |
+| TS: `buildSharedView` sends raw page Markdown | Vitest: 1; leak check |
+| TS: `buildSharedView` sends raw snippet descriptions | Vitest: 2; leak check |
+| TS: fail-closed guard off | Vitest: 2 |
+| TS: kept links keep the Owner's text | Vitest: 2 |
+| TS: hidden links keep their id | Vitest: 5 |
+
+**Not verified here**: the Supabase stack itself (PostgREST, GoTrue, Postgres 17, `supabase db lint`): CI is the gate. Non-ASCII whitespace in link syntax may match differently in JS and Postgres (`\s`); any internal link either side misses still trips the fail-closed guard.
+
+### S1. Raw Markdown in the share bundle (fixed in PR 6b)
+
+**Fixed in PR 6b** with option 1 (decided 2026-12-03), extended to kept links: see [PR 6b status](#pr-6b-status-built). The text below is the original finding.
 
 **Found 2026-12-02, pre-existing (PR 5c), to fix in PR 6b, before any share link is sent.** `get_shared` (and its local twin `buildSharedView`) returns each shared page's `contentMd` and each snippet's `description` **raw**. Link text is free text the Owner typed, so `[Private plan](/topics/<t>/<private page>)` or `[PRIVATE-in-desc](/notes/<id>)` sends that text to anonymous viewers in the JSON response. The renderer replaces it with "Unavailable item", so the DOM is clean and the leak check (which reads only the DOM) passes, but the title is in the network response. PR 6 adds nothing to this: embed tags carry a fixed word (`snippet` / `whiteboard`), never a title.
 
