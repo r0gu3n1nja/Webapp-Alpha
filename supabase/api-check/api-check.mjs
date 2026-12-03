@@ -112,7 +112,22 @@ test('anon share link returns the shared topic without private items', async () 
   assert.deepEqual(res.json.pages.map((p) => p.title), ['Shared page']);
   assert.deepEqual(res.json.snippets.map((s) => s.title), ['Shared snippet']);
   assert.deepEqual(res.json.boards.map((b) => [b.title, b.pageId]), [['Shared board', null]]);
+  // The raw response body, not only parsed fields: no link text, link title or id of a hidden item (S1).
   assert.ok(!res.text.includes(MARKER), `private marker leaked: ${res.text}`);
+  assert.equal(
+    res.json.pages[0].contentMd,
+    'Shared body [Unavailable item](/topics/unavailable/unavailable) [Unavailable item](/notes/unavailable) ' +
+      '[Unavailable item](/topics/unavailable) [link](/topics/shared/b0000000-0000-0000-0000-0000000000a1)',
+  );
+  assert.equal(res.json.snippets[0].description, 'See [Unavailable item](/notes/unavailable)');
+  for (const hiddenId of [
+    'a0000000-0000-0000-0000-00000000000a', // the topic's own id
+    'a0000000-0000-0000-0000-00000000000b',
+    'b0000000-0000-0000-0000-0000000000a2',
+    'c0000000-0000-0000-0000-0000000000a1',
+  ]) {
+    assert.ok(!res.text.includes(hiddenId), `hidden id ${hiddenId} in the response body`);
+  }
   assert.ok(!res.text.includes('11111111-1111-1111-1111-111111111111'), 'owner id leaked');
   assert.ok(!res.text.includes(shareToken), 'share token echoed');
 

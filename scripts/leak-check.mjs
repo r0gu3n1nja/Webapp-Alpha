@@ -6,9 +6,12 @@
 // survives migration, or if the page talks to any host but the app origin and Google Fonts
 // (Supabase included: local mode must make no Supabase requests). Snippet/board embeds on a shared
 // page show only items of the shared topic that are themselves link; Excalidraw loads only for a board embed.
+// It also checks the share payload itself (the JSON the share page receives), not only the DOM:
+// no PRIVATE- text and no id of the topic or of a hidden item (S1).
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { runnerImport } from 'vite';
 
 const PORT = 4183;
 const ORIGIN = `http://localhost:${PORT}`;
@@ -50,6 +53,13 @@ const linkPage = {
     `- [PRIVATE-a](/topics/${linkTopic.id}/${privPageInLink.id}) [PRIVATE-b](/notes/${note.id}) [PRIVATE-c](/topics/${linkTopic.id})`,
     `- [PRIVATE-d](/snippets/${privSnippet.id}) [PRIVATE-e](/boards/${privBoard.id}) [PRIVATE-f](/topics/${privTopic.id}/${privPage.id})`,
     `- [s](/snippets/${linkSnippet.id}) [b](/boards/${boardOnLinkPage.id}) [p](/topics/${linkTopic.id}/${id(14)})`,
+    // Reference links: no label or bracketed text may reach the payload or the screen.
+    '- Refs [PRIVATE-g][PRIVATE-gref], [PRIVATE-h][], [PRIVATE-i] and kept [PRIVATE-j].',
+    '',
+    `[PRIVATE-gref]: /notes/${id(21)}`,
+    `[PRIVATE-h]: /topics/${id(1)}/${id(12)} "PRIVATE-title"`,
+    `[PRIVATE-i]: /boards/${id(42)}`,
+    `[PRIVATE-j]: /topics/${id(1)}/${id(14)}`,
   ].join('\n'),
 };
 const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second', order: 2 };
@@ -172,7 +182,25 @@ async function newPage(browser, { envelope, session }) {
   return { context, page };
 }
 
+// 0. Share payloads. Local mode has no HTTP response: the payload is what buildSharedView /
+// buildSharedBoard return (the twins of get_shared / get_shared_board), loaded from the source.
+async function checkPayloads() {
+  const { module } = await runnerImport('./src/data/sharedView.ts', { configFile: false, logLevel: 'silent' });
+  const hiddenIds = [linkTopic.id, privTopic.id, privPageInLink.id, privPage.id, note.id, privSnippet.id, privBoard.id, crossTopicSnippet.id];
+  const payloads = [TOK.topic, TOK.snippet, TOK.board].map((token) => [`get_shared ${token}`, module.buildSharedView(V2, token)]);
+  for (const board of V2.whiteboards) {
+    payloads.push([`get_shared_board ${board.id}`, module.buildSharedBoard(V2, TOK.topic, board.id)]);
+  }
+  for (const [name, payload] of payloads) {
+    const json = JSON.stringify(payload);
+    if (json.includes('PRIVATE-')) fail(`${name} payload carries PRIVATE- text: ${json.match(/PRIVATE-[\w-]*/)[0]}`);
+    for (const hidden of hiddenIds) if (json.includes(hidden)) fail(`${name} payload carries hidden id ${hidden}`);
+  }
+  if (payloads.filter(([, payload]) => payload).length !== 5) fail('positive control: expected 3 share views and 2 shared boards');
+}
+
 async function run() {
+  await checkPayloads();
   const browser = await chromium.launch();
   try {
     // 1. Anonymous share views: never PRIVATE- text, edit controls or app links; LINK- titles where expected.
@@ -298,6 +326,6 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Leak check passed: ${SHARE_ROUTES.length} share routes (anonymous), ${APP_ROUTES.length} app routes ` +
+  `Leak check passed: share payloads, ${SHARE_ROUTES.length} share routes (anonymous), ${APP_ROUTES.length} app routes ` +
     `(signed out and Owner), v1 migration, requests only to ${[...ALLOWED_HOSTS].join(', ')}.`,
 );

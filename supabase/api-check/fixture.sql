@@ -26,13 +26,17 @@ insert into public.topics (id, owner_id, name, color, visibility) values
   ('a0000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'Shared topic', '#14B8A6', 'link'),
   ('a0000000-0000-0000-0000-00000000000b', '11111111-1111-1111-1111-111111111111', 'PRIVATE-topic', '#DC2626', 'private');
 insert into public.pages (id, owner_id, topic_id, title, content_md, visibility) values
-  ('b0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-00000000000a', 'Shared page', 'Shared body', 'link'),
+  ('b0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-00000000000a', 'Shared page',
+   -- S1: link text and titles naming hidden items must not reach the response body.
+   'Shared body [PRIVATE-page-link](/topics/a0000000-0000-0000-0000-00000000000a/b0000000-0000-0000-0000-0000000000a2 "PRIVATE-title") '
+   '[PRIVATE-note-link](/notes/c0000000-0000-0000-0000-0000000000a1) [PRIVATE-topic-link](/topics/a0000000-0000-0000-0000-00000000000b) '
+   '[PRIVATE-kept-text](/topics/a0000000-0000-0000-0000-00000000000a/b0000000-0000-0000-0000-0000000000a1)', 'link'),
   ('b0000000-0000-0000-0000-0000000000a2', '11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-00000000000a', 'PRIVATE-page', 'PRIVATE-body', 'private');
-insert into public.notes (owner_id, title, content_md, topic_id) values
-  ('11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a');
-insert into public.snippets (owner_id, title, code, topic_id, visibility) values
-  ('11111111-1111-1111-1111-111111111111', 'Shared snippet', 'echo hi', 'a0000000-0000-0000-0000-00000000000a', 'link'),
-  ('11111111-1111-1111-1111-111111111111', 'PRIVATE-snippet', 'PRIVATE-code', 'a0000000-0000-0000-0000-00000000000a', 'private');
+insert into public.notes (id, owner_id, title, content_md, topic_id) values
+  ('c0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a');
+insert into public.snippets (owner_id, title, code, description, topic_id, visibility) values
+  ('11111111-1111-1111-1111-111111111111', 'Shared snippet', 'echo hi', 'See [PRIVATE-desc-link](/notes/c0000000-0000-0000-0000-0000000000a1)', 'a0000000-0000-0000-0000-00000000000a', 'link'),
+  ('11111111-1111-1111-1111-111111111111', 'PRIVATE-snippet', 'PRIVATE-code', '', 'a0000000-0000-0000-0000-00000000000a', 'private');
 insert into public.whiteboards (owner_id, title, topic_id, page_id, visibility) values
   ('11111111-1111-1111-1111-111111111111', 'Shared board', 'a0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-0000000000a2', 'link'),
   ('11111111-1111-1111-1111-111111111111', 'PRIVATE-board', 'a0000000-0000-0000-0000-00000000000a', null, 'private');

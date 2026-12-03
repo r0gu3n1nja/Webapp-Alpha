@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { AccessibleTitleIndex } from './internalLinks';
 import type { SharedView } from '../types/models';
-import { resolveInternalHref, resolveLinkTextForSearch, resolveSharedHref } from './internalLinks';
+import type { SharedKeep } from './internalLinks';
+import {
+  SHARED_CONTENT_UNAVAILABLE,
+  resolveInternalHref,
+  resolveLinkTextForSearch,
+  resolveSharedHref,
+  sanitizeSharedMarkdown,
+} from './internalLinks';
+import {
+  FIXTURE_IDS,
+  hiddenIds,
+  sanitizeCorpus,
+  sanitizeExpected,
+  sanitizeFailClosed,
+  sanitizeReferenceCases,
+  sanitizeReferenceExpected,
+} from '../data/shareSanitize.fixture';
 
 const INDEX: AccessibleTitleIndex = {
   topics: new Map([['t1', 'Open Topic']]),
@@ -106,4 +122,70 @@ describe('resolveSharedHref', () => {
     expect(shared('https://example.test/boards/b1')).toBeNull();
     expect(shared('/settings')).toBeNull();
   });
+});
+
+describe('sanitizeSharedMarkdown', () => {
+  const ids = FIXTURE_IDS;
+  const keep: SharedKeep = {
+    pages: new Set([ids.keptPage]),
+    snippets: new Set([ids.keptSnippet]),
+    boards: new Set([ids.keptBoard]),
+  };
+  const none: SharedKeep = { pages: new Set(), snippets: new Set(), boards: new Set() };
+  const sanitize = (md: string, k: SharedKeep = keep) => sanitizeSharedMarkdown(md, k);
+
+  it('rewrites every internal link to what the share page shows', () => {
+    const out = sanitize(sanitizeCorpus(ids));
+    expect(out).toBe(sanitizeExpected(ids));
+    expect(out).not.toContain('PRIVATE-');
+    expect(out.toLowerCase()).not.toContain('private-');
+    for (const id of hiddenIds(ids)) expect(out).not.toContain(id);
+  });
+
+  it('rewrites every reference usage, so no label, bracketed text or definition is left', () => {
+    const out = sanitize(sanitizeReferenceCases(ids));
+    expect(out).toBe(sanitizeReferenceExpected(ids));
+    expect(out.toLowerCase()).not.toContain('private-');
+    expect(out).not.toContain('][');
+    expect(out).not.toMatch(/\]:/);
+  });
+
+  it('keeps nothing when the bundle is empty (single snippet view)', () => {
+    const out = sanitize(sanitizeCorpus(ids), none);
+    expect(out).not.toContain('PRIVATE-');
+    expect(out).not.toContain('[link]');
+    for (const id of Object.values(ids)) expect(out).not.toContain(id);
+  });
+
+  it('leaves Markdown without internal links byte-identical', () => {
+    const md = '# Title\n\n- [x] done\n- [ ] [External](https://example.com "t")\n\n[ref][docs]\n\n[docs]: https://example.com\n\n![img](https://example.com/a.png)';
+    expect(sanitize(md)).toBe(md);
+    expect(sanitize('')).toBe('');
+  });
+
+  it('is stable on its own output', () => {
+    const once = sanitize(sanitizeCorpus(ids));
+    expect(sanitize(once)).toBe(once);
+  });
+
+  it('fails closed when an internal link survives the rewrite', () => {
+    expect(sanitize(sanitizeFailClosed(ids))).toBe(SHARED_CONTENT_UNAVAILABLE);
+    // A full reference whose text nests too deep, an image of an internal path, an image reference,
+    // a definition the pattern can't read, and an inline link the reference pass falls back on.
+    expect(sanitize(`[PRIVATE-a [b [c]]][r]\n\n[r]: /notes/${ids.note}`)).toBe(SHARED_CONTENT_UNAVAILABLE);
+    expect(sanitize(`![PRIVATE-alt](/notes/${ids.note})`)).toBe(SHARED_CONTENT_UNAVAILABLE);
+    expect(sanitize(`![PRIVATE-alt][r]\n\n[r]: /notes/${ids.note}`)).toBe(SHARED_CONTENT_UNAVAILABLE);
+    expect(sanitize(`[r]: /notes/${ids.note} "PRIVATE-t" junk`)).toBe(SHARED_CONTENT_UNAVAILABLE);
+    expect(sanitize(`[PRIVATE-r](not a destination)\n\n[PRIVATE-r]: /notes/${ids.note}`)).toBe(SHARED_CONTENT_UNAVAILABLE);
+  });
+
+  it('is case-sensitive on paths, like the renderer', () => {
+    // Not an item link for the renderer either: it shows the text as an ordinary link.
+    expect(sanitize('[Text](/Notes/x)')).toBe('[Text](/Notes/x)');
+  });
+
+  it('also rewrites link syntax inside code (accepted gap: over-neutralises, never leaks)', () => {
+    expect(sanitize(`\`[PRIVATE-c](/notes/${ids.note})\``)).toBe('`[Unavailable item](/notes/unavailable)`');
+  });
+
 });

@@ -1,4 +1,5 @@
 import type { SharedView } from '../types/models';
+import { readItemBlock } from './itemBlock';
 import { UNAVAILABLE_ITEM_LABEL } from './unavailableItem';
 
 export interface InternalLinkResolution {
@@ -123,4 +124,86 @@ export function resolveLinkTextForSearch(
     .replace(REFERENCE_LINK, (whole, text: string, ref: string | undefined) =>
       resolveReference(ref ? ref : text) ?? whole,
     );
+}
+
+/** Item ids in a share bundle; internal links to anything else are hidden. */
+export interface SharedKeep {
+  pages: ReadonlySet<string>;
+  snippets: ReadonlySet<string>;
+  boards: ReadonlySet<string>;
+}
+
+/** Replaces a whole shared field when its links can't be rewritten safely (fail closed). */
+export const SHARED_CONTENT_UNAVAILABLE = "This content can't be shown.";
+
+// Mirrored in SQL by public.share_sanitize_md (supabase/migrations/*_share_sanitize.sql): keep in step.
+const SHARE_TITLE = String.raw`(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?`;
+const SHARE_INLINE = new RegExp(String.raw`(?<!!)\[${LINK_TEXT}\]\(\s*(<[^>]*>|[^\s)]+)${SHARE_TITLE}\s*\)`, 'g');
+const SHARE_REFERENCE = new RegExp(String.raw`(?<!!)\[${LINK_TEXT}\](?:\[([^\]]*)\])?(?!\()`, 'g');
+// What the rewrite emits; anything internal left after removing these was missed.
+const SHARE_CANONICAL = /\[(?:link|Unavailable item|snippet|whiteboard)\]\(\/(?:topics|notes|snippets|boards)\/[^\s)]*(?: "(?:embed|link)")?\)/g;
+const SHARE_MISSED_DESTINATION = /(?:\]\(\s*<?|\]:[ \t]*<?)\/(?:topics|notes|snippets|boards)\//;
+const SHARE_MISSED_FULL_REFERENCE = /\]\[(?:link|Unavailable item)\]\(/;
+
+const SHARE_PLACEHOLDER: Record<ItemKind, string> = {
+  topic: '/topics/unavailable',
+  page: '/topics/unavailable/unavailable',
+  note: '/notes/unavailable',
+  snippet: '/snippets/unavailable',
+  board: '/boards/unavailable',
+};
+
+/** The payload form of one internal link, or null when the href isn't an item link. */
+function sharedLink(href: string, title: string | null, text: string, keep: SharedKeep): string | null {
+  const item = matchInternalHref(href);
+  if (!item) {
+    return null;
+  }
+  const kept =
+    (item.kind === 'page' && keep.pages.has(item.id)) ||
+    (item.kind === 'snippet' && keep.snippets.has(item.id)) ||
+    (item.kind === 'board' && keep.boards.has(item.id));
+  const path = !kept
+    ? SHARE_PLACEHOLDER[item.kind]
+    : item.kind === 'page'
+      ? `/topics/shared/${item.id}`
+      : `/${item.kind}s/${item.id}`;
+  const block = readItemBlock(href, title, text);
+  return block ? `[${text}](${path} "${block.mode}")` : `[${kept ? 'link' : UNAVAILABLE_ITEM_LABEL}](${path})`;
+}
+
+/**
+ * Share payloads carry only what the share page shows. The renderer never shows an internal
+ * link's own text or title (it shows the live title or "Unavailable item"), so every internal
+ * link is rewritten: items in the bundle to `[link](path)`, anything else to "Unavailable item"
+ * with a placeholder path (no hidden ids). Embed blocks keep their fixed word and mode.
+ * Definitions of internal links are dropped. If any internal link survives the rewrite
+ * (e.g. deeper bracket nesting than the patterns know), the whole field is replaced.
+ * Known gap (accepted): link syntax inside code spans and code blocks is rewritten too.
+ */
+export function sanitizeSharedMarkdown(markdown: string, keep: SharedKeep): string {
+  const definitions = new Map<string, string>();
+  for (const match of markdown.matchAll(DEFINITION)) {
+    const label = normalizeLabel(match[1]);
+    if (!definitions.has(label)) definitions.set(label, unwrapHref(match[2]));
+  }
+  const internalLabels = [...definitions].filter(([, href]) => matchInternalHref(href)).map(([label]) => label);
+
+  const out = markdown
+    .replace(DEFINITION, (whole, _label: string, href: string) => (matchInternalHref(unwrapHref(href)) ? '' : whole))
+    .replace(SHARE_INLINE, (whole, text: string, href: string, title: string | undefined) =>
+      sharedLink(unwrapHref(href), title ? title.slice(1, -1) : null, text, keep) ?? whole,
+    )
+    .replace(SHARE_REFERENCE, (whole, text: string, ref: string | undefined) => {
+      const href = definitions.get(normalizeLabel(ref ? ref : text));
+      return href === undefined ? whole : sharedLink(href, null, text, keep) ?? whole;
+    });
+
+  const rest = out.replace(SHARE_CANONICAL, '');
+  const restLower = rest.toLowerCase();
+  const missed =
+    SHARE_MISSED_DESTINATION.test(rest) ||
+    SHARE_MISSED_FULL_REFERENCE.test(out) ||
+    internalLabels.some((label) => restLower.includes(`[${label}]`));
+  return missed ? SHARED_CONTENT_UNAVAILABLE : out;
 }

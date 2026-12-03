@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DataEnvelope, Visibility } from '../types/models';
+import { SHARED_CONTENT_UNAVAILABLE } from '../utils/internalLinks';
+import { FIXTURE_IDS, hiddenIds, sanitizeCorpus, sanitizeExpected, sanitizeFailClosed } from './shareSanitize.fixture';
 import { buildSharedBoard, buildSharedView } from './sharedView';
 
 const T0 = '2026-01-01T00:00:00.000Z';
@@ -83,6 +85,58 @@ describe('buildSharedView', () => {
     for (const junk of ['', '  ', 'nope', 't1', "' or 1=1 --"]) {
       expect(buildSharedView(data, junk)).toBeNull();
     }
+  });
+});
+
+describe('buildSharedView link text (S1)', () => {
+  const ids = FIXTURE_IDS;
+  const corpus = sanitizeCorpus(ids);
+  function sanitizeEnvelope(): DataEnvelope {
+    const topicToken = 'aaaaaaaa-0000-4000-8000-000000000010';
+    return {
+      schemaVersion: 2,
+      users: [],
+      topics: [
+        { ...base(ids.topic, 'link', topicToken), name: 'LINK-topic', description: '', color: '#14B8A6', order: 0 },
+        { ...base(ids.otherTopic, 'link', 'aaaaaaaa-0000-4000-8000-000000000011'), name: 'Other', description: '', color: '#14B8A6', order: 1 },
+      ],
+      pages: [
+        { ...base(ids.keptPage, 'link'), topicId: ids.topic, title: 'LINK-page', contentMd: corpus, order: 0 },
+        { ...base('fail-page', 'link'), topicId: ids.topic, title: 'LINK-fail', contentMd: sanitizeFailClosed(ids), order: 1 },
+        { ...base(ids.privPage, 'private'), topicId: ids.topic, title: 'PRIVATE-page', contentMd: '', order: 2 },
+        { ...base(ids.otherPage, 'link'), topicId: ids.otherTopic, title: 'Other page', contentMd: '', order: 0 },
+      ],
+      notes: [{ ...stamps(ids.note), title: 'PRIVATE-note', contentMd: '', tags: [] }],
+      snippets: [
+        { ...base(ids.keptSnippet, 'link', 'aaaaaaaa-0000-4000-8000-000000000012'), title: 'LINK-snippet', language: 'bash', code: '', description: corpus, tags: [], topicId: ids.topic },
+        { ...base(ids.privSnippet, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: '', description: '', tags: [], topicId: ids.topic },
+        { ...base(ids.otherSnippet, 'link'), title: 'Other snippet', language: 'bash', code: '', description: '', tags: [], topicId: ids.otherTopic },
+      ],
+      whiteboards: [
+        { ...base(ids.keptBoard, 'link'), title: 'LINK-board', scene: {}, topicId: ids.topic },
+        { ...base(ids.privBoard, 'private'), title: 'PRIVATE-board', scene: {}, topicId: ids.topic },
+      ],
+      progress: [],
+    };
+  }
+
+  it('topic bundle: page Markdown and snippet descriptions carry no link text and no hidden ids', () => {
+    const view = buildSharedView(sanitizeEnvelope(), 'aaaaaaaa-0000-4000-8000-000000000010');
+    if (view?.kind !== 'topic') throw new Error('expected a topic view');
+    expect(view.pages.map((p) => p.contentMd)).toEqual([sanitizeExpected(ids), SHARED_CONTENT_UNAVAILABLE]);
+    expect(view.snippets[0].description).toBe(sanitizeExpected(ids));
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('PRIVATE-');
+    for (const id of hiddenIds(ids)) expect(json).not.toContain(id);
+  });
+
+  it('single snippet: nothing is kept, so every internal link is unavailable', () => {
+    const view = buildSharedView(sanitizeEnvelope(), 'aaaaaaaa-0000-4000-8000-000000000012');
+    if (view?.kind !== 'snippet') throw new Error('expected a snippet view');
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('PRIVATE-');
+    expect(view.snippet.description).not.toContain('[link]');
+    for (const id of Object.values(ids)) expect(json).not.toContain(id);
   });
 });
 

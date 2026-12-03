@@ -43,6 +43,11 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 - **Markdown shortcuts** (`## `, `- `, `1. `, `- [ ] `, `> `, ```` ``` ````, `---`, `**bold**`), **Markdown toggle** for raw editing, **Import .md** on a page (replace or append), and a drag handle for blocks (desktop).
 - **Embeds in Markdown**: a paragraph holding only `[snippet](/snippets/<id> "embed")` or `[whiteboard](/boards/<id> "link")`. Share pages show an embed only for a `link` item of the shared topic; anything else reads "Unavailable item".
 
+## PR 6b (share payload)
+
+- **Share payloads carry only what the share page shows.** `get_shared` (and its local twin `buildSharedView`) rewrites every internal link in page Markdown and snippet descriptions: items in the share become `[link](…)` (the page shows their live title), anything else `[Unavailable item](/<kind>/unavailable)` with no hidden id; embeds keep their fixed word and mode; internal reference definitions are dropped. If a link can't be rewritten safely, the whole field reads "This content can't be shown." Stored Markdown is never changed.
+- **Leak check** also inspects the payload JSON for every share token, not only the page; `api-check` inspects the raw `rpc/get_shared` HTTP body.
+
 ## PR 5c (share page)
 
 - **Share links** (`/s/:token`, no sign-in): a topic link opens a read-only topic overview (name, description, page list, `link` snippets and boards), pages (`/s/:token/pages/:id`, Markdown with disabled checkboxes, page list, prev/next), snippets (`/s/:token/snippets/:id`, Copy) and view-only boards (`/s/:token/boards/:id`). Snippet and board links open that single item. Private items and notes never show; links inside shared Markdown open only items in the share, everything else reads "Unavailable item". No edit controls, app navigation, progress or board export. `X-Robots-Tag: noindex` on `/s/*` (`vercel.json`).
