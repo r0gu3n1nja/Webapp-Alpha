@@ -401,3 +401,59 @@ describe('device prefs', () => {
     expect(await store.getSidebarCollapsed()).toBe(true);
   });
 });
+
+describe('note anchors', () => {
+  const anchor = { quote: 'quoted', prefix: 'before ', suffix: ' after' };
+
+  it('stores an anchor on create and keeps it through other edits', async () => {
+    const page = readEnvelope().pages[0];
+    const note = await store.createNote(OWNER, { title: 'n', topicId: page.topicId, pageId: page.id, anchor });
+    expect(note.anchor).toEqual(anchor);
+    expect((await store.updateNote(OWNER, note.id, { contentMd: 'body' })).anchor).toEqual(anchor);
+    expect(readEnvelope().notes.find((n) => n.id === note.id)?.anchor).toEqual(anchor);
+  });
+
+  it('re-captures and clears an anchor', async () => {
+    const page = readEnvelope().pages[0];
+    const note = await store.createNote(OWNER, { title: 'n', topicId: page.topicId, pageId: page.id });
+    expect(note.anchor).toBeUndefined();
+    expect((await store.updateNote(OWNER, note.id, { anchor })).anchor).toEqual(anchor);
+    expect((await store.updateNote(OWNER, note.id, { anchor: null })).anchor).toBeUndefined();
+  });
+
+  it('drops the anchor when the note moves to another page or loses its page', async () => {
+    const data = readEnvelope();
+    const page = data.pages[0];
+    const other = data.pages.find((p) => p.topicId === page.topicId && p.id !== page.id)!;
+    const note = await store.createNote(OWNER, { title: 'n', topicId: page.topicId, pageId: page.id, anchor });
+    expect((await store.updateNote(OWNER, note.id, { pageId: other.id })).anchor).toBeUndefined();
+    const again = await store.updateNote(OWNER, note.id, { pageId: page.id, anchor });
+    expect((await store.updateNote(OWNER, again.id, { pageId: null })).anchor).toBeUndefined();
+  });
+
+  it('refuses malformed anchors (the database constraint, mirrored)', async () => {
+    const bad = [
+      { ...anchor, quote: '' },
+      { ...anchor, quote: 'q'.repeat(1001) },
+      { ...anchor, prefix: 'p'.repeat(65) },
+      { ...anchor, extra: 'x' },
+      { quote: 'q', prefix: '' },
+      { ...anchor, suffix: 1 },
+    ] as unknown as (typeof anchor)[];
+    for (const value of bad) {
+      await expect(store.createNote(OWNER, { title: 'n', anchor: value })).rejects.toThrow();
+    }
+    const note = await store.createNote(OWNER, { title: 'ok', anchor: { quote: 'q'.repeat(1000), prefix: 'p'.repeat(64), suffix: '' } });
+    for (const value of bad) await expect(store.updateNote(OWNER, note.id, { anchor: value })).rejects.toThrow();
+    expect(readEnvelope().notes.find((n) => n.id === note.id)?.anchor?.quote).toHaveLength(1000);
+  });
+
+  it('drops a malformed stored anchor but keeps the note', () => {
+    const data = readEnvelope();
+    const raw = { ...data, notes: [{ ...data.notes[0], anchor: { quote: '' } }, { ...data.notes[1], anchor }] };
+    const migrated = migrateEnvelope(JSON.parse(JSON.stringify(raw)));
+    expect(migrated.notes[0].id).toBe(data.notes[0].id);
+    expect('anchor' in migrated.notes[0]).toBe(false);
+    expect(migrated.notes[1].anchor).toEqual(anchor);
+  });
+});

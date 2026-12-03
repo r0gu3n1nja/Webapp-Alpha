@@ -1,8 +1,35 @@
-import type { DataEnvelope, Note, Snippet, User, Visibility } from '../types/models';
+import type { DataEnvelope, Note, NoteAnchor, Snippet, User, Visibility } from '../types/models';
 import { normalizeSnippetLanguage } from '../utils/snippetLanguages';
 import { normalizeTags } from '../utils/tags';
 
 import type { CreateNoteInput, CreateSnippetInput } from './store';
+
+export const NOTE_ANCHOR_MAX_QUOTE = 1000;
+export const NOTE_ANCHOR_MAX_CONTEXT = 64;
+
+/** Twin of the notes_anchor_shape check constraint (migration 20261203150000). */
+export function isNoteAnchor(value: unknown): value is NoteAnchor {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const keys = Object.keys(value).sort();
+  const { quote, prefix, suffix } = value as Record<string, unknown>;
+  return (
+    keys.join() === 'prefix,quote,suffix' &&
+    typeof quote === 'string' &&
+    typeof prefix === 'string' &&
+    typeof suffix === 'string' &&
+    [...quote].length >= 1 &&
+    [...quote].length <= NOTE_ANCHOR_MAX_QUOTE &&
+    [...prefix].length <= NOTE_ANCHOR_MAX_CONTEXT &&
+    [...suffix].length <= NOTE_ANCHOR_MAX_CONTEXT
+  );
+}
+
+function checkedAnchor(anchor: NoteAnchor): NoteAnchor {
+  if (!isNoteAnchor(anchor)) {
+    throw new Error('That selection cannot be used for a note (select up to 1000 characters).');
+  }
+  return { quote: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix };
+}
 
 export function newNote(owner: User, input: CreateNoteInput): Note {
   const now = new Date().toISOString();
@@ -14,6 +41,7 @@ export function newNote(owner: User, input: CreateNoteInput): Note {
     tags: input.tags ? normalizeTags(input.tags) : [],
     topicId: input.topicId,
     pageId: input.pageId,
+    anchor: input.anchor ? checkedAnchor(input.anchor) : undefined,
     createdAt: now,
     updatedAt: now,
   };
@@ -44,6 +72,8 @@ export interface UpdateNotePatch {
   tags?: string[];
   topicId?: string | null;
   pageId?: string | null;
+  /** null clears it. Cleared automatically when the note moves to another page. */
+  anchor?: NoteAnchor | null;
 }
 
 export interface UpdateSnippetPatch {
@@ -94,6 +124,16 @@ export function applyUpdateNote(
     }
   }
 
+  // An anchor points into one page's text; it means nothing on another page.
+  const nextAnchor =
+    patch.anchor === null
+      ? undefined
+      : patch.anchor !== undefined
+        ? checkedAnchor(patch.anchor)
+        : nextPageId === existing.pageId
+          ? existing.anchor
+          : undefined;
+
   const updated: Note = {
     ...existing,
     title: patch.title !== undefined ? patch.title.trim() || 'Untitled note' : existing.title,
@@ -101,6 +141,7 @@ export function applyUpdateNote(
     tags: patch.tags !== undefined ? normalizeTags(patch.tags) : existing.tags,
     topicId: nextTopicId,
     pageId: nextPageId,
+    anchor: nextAnchor,
     updatedAt: new Date().toISOString(),
   };
 

@@ -42,12 +42,21 @@ export interface Page extends Omit<Base, 'shareToken'> {
 }
 
 /** Notes are never shared: no visibility, no share token. */
+/** Where an inline note sits in its page's text: the quoted text and the text just around it. */
+export interface NoteAnchor {
+  quote: string;
+  prefix: string;
+  suffix: string;
+}
+
 export interface Note extends Omit<Base, 'visibility' | 'shareToken'> {
   title: string;
   contentMd: string;
   tags: string[];
   topicId?: string;
   pageId?: string;
+  /** Only meaningful with pageId; the page Markdown itself never changes. */
+  anchor?: NoteAnchor;
 }
 
 export interface Snippet extends Base {

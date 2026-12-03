@@ -9,6 +9,7 @@ import type {
   Base,
   DataEnvelope,
   Note,
+  NoteAnchor,
   Page,
   Progress,
   SearchResult,
@@ -101,6 +102,7 @@ export interface CreateNoteInput {
   tags?: string[];
   topicId?: string;
   pageId?: string;
+  anchor?: NoteAnchor;
 }
 
 export interface CreateSnippetInput {

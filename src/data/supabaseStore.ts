@@ -9,6 +9,7 @@ import {
 import type {
   DataEnvelope,
   Note,
+  NoteAnchor,
   Page,
   Progress,
   SearchResult,
@@ -81,6 +82,7 @@ interface NoteRow extends Stamped {
   tags: string[];
   topic_id: string | null;
   page_id: string | null;
+  anchor: NoteAnchor | null;
 }
 interface SnippetRow extends Stamped {
   title: string;
@@ -138,6 +140,7 @@ export const fromRow = {
     tags: r.tags,
     topicId: opt(r.topic_id),
     pageId: opt(r.page_id),
+    anchor: r.anchor ?? undefined,
   }),
   snippet: (r: SnippetRow): Snippet => ({
     ...base(r),
@@ -194,6 +197,7 @@ export const toRow = {
     tags: n.tags,
     topic_id: n.topicId ?? null,
     page_id: n.pageId ?? null,
+    anchor: n.anchor ?? null,
     created_at: n.createdAt,
     updated_at: n.updatedAt,
   }),

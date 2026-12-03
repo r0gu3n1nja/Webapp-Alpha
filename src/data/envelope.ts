@@ -1,4 +1,5 @@
 import type { DataEnvelope, SessionState, ThemeMode, Visibility } from '../types/models';
+import { isNoteAnchor } from './noteSnippetMutations';
 import { CURRENT_SCHEMA_VERSION, createSeedData } from './seed';
 
 export const DATA_STORAGE_KEY = 'learning_hub_data';
@@ -59,7 +60,8 @@ export function migrateEnvelope(raw: unknown): DataEnvelope {
       return page as unknown as DataEnvelope['pages'][number];
     }),
     notes: list(stored.notes).map((item) => {
-      const { visibility: _visibility, shareToken: _token, ...note } = item;
+      const { visibility: _visibility, shareToken: _token, anchor, ...note } = item;
+      if (isNoteAnchor(anchor)) note.anchor = anchor; // a malformed anchor is dropped, the note kept
       return note as unknown as DataEnvelope['notes'][number];
     }),
     snippets: list(stored.snippets).map((item) => linkOnly(item)),

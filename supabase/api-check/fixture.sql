@@ -32,8 +32,10 @@ insert into public.pages (id, owner_id, topic_id, title, content_md, visibility)
    '[PRIVATE-note-link](/notes/c0000000-0000-0000-0000-0000000000a1) [PRIVATE-topic-link](/topics/a0000000-0000-0000-0000-00000000000b) '
    '[PRIVATE-kept-text](/topics/a0000000-0000-0000-0000-00000000000a/b0000000-0000-0000-0000-0000000000a1)', 'link'),
   ('b0000000-0000-0000-0000-0000000000a2', '11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-00000000000a', 'PRIVATE-page', 'PRIVATE-body', 'private');
-insert into public.notes (id, owner_id, title, content_md, topic_id) values
-  ('c0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a');
+-- An inline note anchored on the shared page (PR 6d): never in get_shared.
+insert into public.notes (id, owner_id, title, content_md, topic_id, page_id, anchor) values
+  ('c0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a',
+   'b0000000-0000-0000-0000-0000000000a1', '{"quote":"Shared body","prefix":"PRIVATE-anchor-prefix","suffix":""}');
 insert into public.snippets (owner_id, title, code, description, topic_id, visibility) values
   ('11111111-1111-1111-1111-111111111111', 'Shared snippet', 'echo hi', 'See [PRIVATE-desc-link](/notes/c0000000-0000-0000-0000-0000000000a1)', 'a0000000-0000-0000-0000-00000000000a', 'link'),
   ('11111111-1111-1111-1111-111111111111', 'PRIVATE-snippet', 'PRIVATE-code', '', 'a0000000-0000-0000-0000-00000000000a', 'private');
