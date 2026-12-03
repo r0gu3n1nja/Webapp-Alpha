@@ -137,3 +137,77 @@ test('anon share link returns the shared topic without private items', async () 
   assert.equal(junk.status, 200, junk.text);
   assert.equal(junk.json, null);
 });
+
+// ---------- Storage (PR 7): bucket `media` ----------
+
+async function storage(path, { token = anonKey, method = 'GET', body, type, headers = {} } = {}) {
+  const res = await fetch(`${url}/storage/v1/${path}`, {
+    method,
+    headers: { apikey: anonKey, Authorization: `Bearer ${token}`, ...(type && { 'Content-Type': type }), ...headers },
+    body: body === undefined ? undefined : type === 'application/json' ? JSON.stringify(body) : body,
+  });
+  const text = await res.text();
+  return { status: res.status, text, json: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null };
+}
+
+test('media: private bucket; owner-only writes; anon reads only what something shared references', async () => {
+  const SHARED = '0000a000-0000-4000-8000-0000000000f1.webp';
+  const HIDDEN = '0000a000-0000-4000-8000-0000000000f2.webp';
+  const bytes = (n) => new Uint8Array(n);
+  const upload = (name, { token = owner, type = 'image/webp', body = bytes(100), upsert = false } = {}) =>
+    storage(`object/media/${name}`, { token, method: 'POST', body, type, headers: upsert ? { 'x-upsert': 'true' } : {} });
+  const sign = (paths, token = anonKey) => storage('object/sign/media', { token, method: 'POST', type: 'application/json', body: { paths, expiresIn: 60 } });
+  const signed = async (paths, token) => {
+    const res = await sign(paths, token);
+    assert.equal(res.status, 200, res.text);
+    return res.json.filter((item) => item.signedURL && !item.error).map((item) => item.path);
+  };
+
+  // Uploads: the Owner only, a <uuid>.webp|jpg name at the root, WebP/JPEG, at most 2 MB, no overwrite.
+  for (const name of [SHARED, HIDDEN]) assert.equal((await upload(name)).status, 200, `owner upload ${name}`);
+  assert.notEqual((await upload('0000a000-0000-4000-8000-0000000000f3.webp', { token: anonKey })).status, 200, 'anon upload');
+  assert.notEqual((await upload('0000a000-0000-4000-8000-0000000000f4.webp', { token: stranger })).status, 200, 'stranger upload');
+  assert.notEqual((await upload('0000a000-0000-4000-8000-0000000000f5.webp', { type: 'image/png' })).status, 200, 'png refused');
+  assert.notEqual((await upload('0000a000-0000-4000-8000-0000000000f6.webp', { type: 'image/svg+xml' })).status, 200, 'svg refused');
+  assert.notEqual((await upload('0000a000-0000-4000-8000-0000000000f7.webp', { body: bytes(2 * 1024 * 1024 + 1) })).status, 200, 'over 2 MB refused');
+  assert.notEqual((await upload('photo.webp')).status, 200, 'non-uuid name refused');
+  assert.notEqual((await upload(`11111111-1111-1111-1111-111111111111/${SHARED}`)).status, 200, 'folders refused');
+  assert.notEqual((await upload(SHARED, { upsert: true })).status, 200, 'overwrite refused');
+
+  // Nothing is shared yet: anon and the stranger get nothing; the bucket has no public URLs.
+  assert.deepEqual(await signed([SHARED, HIDDEN]), [], 'anon signed an unshared file');
+  assert.deepEqual(await signed([SHARED, HIDDEN], stranger), [], 'stranger signed the owner\'s files');
+  assert.notEqual((await storage(`object/public/media/${SHARED}`)).status, 200, 'public URL works');
+  assert.notEqual((await storage(`object/authenticated/media/${SHARED}`)).status, 200, 'anon downloaded an unshared file');
+  assert.deepEqual((await signed([SHARED, HIDDEN], owner)).sort(), [SHARED, HIDDEN].sort(), 'owner signs both (positive control)');
+
+  // Reference SHARED from a link page in the link topic, HIDDEN only from a note and a private page.
+  const page = await api('pages', { token: owner, method: 'POST', body: {
+    topic_id: 'a0000000-0000-0000-0000-00000000000a', title: 'Media page', content_md: `![a](media:${SHARED})`, visibility: 'link' } });
+  assert.equal(page.status, 201, page.text);
+  const privPage = await api('pages', { token: owner, method: 'POST', body: {
+    topic_id: 'a0000000-0000-0000-0000-00000000000a', title: 'PRIVATE-media-page', content_md: `![b](media:${HIDDEN})` } });
+  const note = await api('notes', { token: owner, method: 'POST', body: { title: 'PRIVATE-media-note', content_md: `![c](media:${HIDDEN})` } });
+  assert.equal(privPage.status, 201, privPage.text);
+  assert.equal(note.status, 201, note.text);
+
+  assert.deepEqual(await signed([SHARED, HIDDEN]), [SHARED], 'anon: only the shared image');
+  const one = (await sign([SHARED])).json[0];
+  assert.equal((await fetch(`${url}/storage/v1${one.signedURL}`)).status, 200, 'signed URL downloads');
+  const listing = await storage('object/list/media', { method: 'POST', type: 'application/json', body: { prefix: '' } });
+  assert.deepEqual((listing.json ?? []).map((o) => o.name), [SHARED], `anon listing: ${listing.text}`);
+
+  // The stranger cannot delete; unsharing the page ends anonymous access.
+  await storage('object/media', { token: stranger, method: 'DELETE', type: 'application/json', body: { prefixes: [SHARED, HIDDEN] } });
+  assert.deepEqual((await signed([SHARED, HIDDEN], owner)).sort(), [SHARED, HIDDEN].sort(), 'stranger deleted a file');
+  await api(`pages?id=eq.${page.json[0].id}`, { token: owner, method: 'PATCH', body: { visibility: 'private' } });
+  assert.deepEqual(await signed([SHARED, HIDDEN]), [], 'anon still signs after the page went private');
+
+  // The Owner deletes through the API: the files are gone.
+  const removed = await storage('object/media', { token: owner, method: 'DELETE', type: 'application/json', body: { prefixes: [SHARED, HIDDEN] } });
+  assert.equal(removed.status, 200, removed.text);
+  assert.deepEqual(await signed([SHARED, HIDDEN], owner), [], 'files survived delete');
+  for (const [table, res] of [['pages', page], ['pages', privPage], ['notes', note]]) {
+    await api(`${table}?id=eq.${res.json[0].id}`, { token: owner, method: 'DELETE' });
+  }
+});

@@ -43,6 +43,15 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 - **Markdown shortcuts** (`## `, `- `, `1. `, `- [ ] `, `> `, ```` ``` ````, `---`, `**bold**`), **Markdown toggle** for raw editing, **Import .md** on a page (replace or append), and a drag handle for blocks (desktop).
 - **Embeds in Markdown**: a paragraph holding only `[snippet](/snippets/<id> "embed")` or `[whiteboard](/boards/<id> "link")`. Share pages show an embed only for a `link` item of the shared topic; anything else reads "Unavailable item".
 
+## PR 7 (images in Supabase Storage)
+
+- **Upload, paste or drop images** in any editor (pages, notes, snippet descriptions): `/image` → Upload (file or drop, alt text) or By URL; pasting or dropping an image file into the text uploads it too. Every image is re-encoded in the browser (no library): WebP (JPEG on white where the browser can't encode WebP, e.g. Safari), at most 1600px on the longer side and 2 MB; this also strips EXIF data such as GPS position. SVG is refused; GIFs keep their first frame.
+- **Stored privately**: Supabase Storage bucket `media` (private, 2 MB, WebP/JPEG only), files named `<uuid>.webp|jpg` with no owner id in the path. The Markdown holds `![alt](media:<uuid>.webp)`. Only the Owner uploads and deletes; nobody overwrites.
+- **Shown through signed URLs** that expire after 1 hour. On share pages an image shows only while something currently shared references it (a `link` page in a `link` topic, or a `link` snippet's description); notes never count. Storage policies enforce this (`private.media_is_shared`); `get_shared` is unchanged. Rotating a share link does not revoke images whose names an old viewer kept while the page stays shared (accepted: names are random UUIDs); making the page private or removing the image does.
+- **Settings → Image storage**: usage against the 1 GB free tier, and **Delete unused** for images no page, note or snippet uses that are over a day old (after a confirmation).
+- **Local demo**: images live in this browser (`learning_hub_media`, data URLs, about 3 MB of storage).
+- **Line breaks**: Shift+Enter is saved as backslash-newline; stored `<br>` / `<br />` now render as line breaks (raw HTML stays off) and the editor writes them back as backslash-newline.
+
 ## PR 6d (inline notes)
 
 - **Notes on selected text**: on the Owner's page, select text and press **Add note** (the button appears below the selection) or **Ctrl/Cmd+Alt+M**. The text gets a subtle highlight; hovering it (mouse) shows the note, and a click or tap opens it to edit (plain text, "Open in full editor") or delete.
@@ -163,7 +172,7 @@ Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates 
 - **Unreadable saved data**: if `learning_hub_data` can't be parsed or has an unknown schema version, the app offers "Back up and reset"; the raw value is kept under `learning_hub_data_backup` in the same browser.
 
 - **Local mode is a demo**: data stays in the browser and "Continue as demo Owner" is a mock sign-in. Production runs on Supabase with magic-link sign-in.
-- **Images in Notes (local image upload → Supabase Storage)**: Note images currently accept external `http://` / `https://` URLs only; local image uploads and binary attachments will be backed by Supabase Storage rather than `data:` URLs in `localStorage`.
+- **Images**: the weekly database backup does not include image files (an "export images" option is planned for PR 8). The 1 GB quota is checked in the browser only. Whiteboard images stay off.
 - **Remaining planned screens**: JSON/Markdown export and backup import (PR 8). Share-link viewers have no progress (deferred).
 - **Local mode storage is `localStorage` (~5 MB)**: boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
 - **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
