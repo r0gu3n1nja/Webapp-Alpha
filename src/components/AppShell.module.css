@@ -32,6 +32,10 @@
   margin: 0 auto;
 }
 
+.contentFull {
+  max-width: none;
+}
+
 .drawerBackdrop {
   position: fixed;
   inset: 0;

@@ -94,15 +94,14 @@
   align-items: start;
 }
 
+/* The document sits on the page background, centred in its column. */
 .articleCard {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  padding: var(--space-8);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-surface);
-  box-shadow: var(--shadow-card);
+  width: 100%;
+  max-width: 80ch;
+  justify-self: center;
   min-width: 0;
 }
 
@@ -125,10 +124,6 @@
 .completeDone,
 .completeDone:hover:not(:disabled) {
   color: var(--color-accent);
-}
-
-.articleBody {
-  max-width: 72ch;
 }
 
 .pager {
@@ -182,19 +177,11 @@
   .readerGrid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .articleCard {
-    padding: var(--space-6);
-  }
 }
 
 @media (max-width: 640px) {
   .topLeft {
     width: 100%;
-  }
-
-  .articleCard {
-    padding: var(--space-4);
   }
 
   .pager {

@@ -1,6 +1,6 @@
 import { Menu, Search, ShieldCheck } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Link, Outlet, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useMatch, useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
 import { dataStore } from '../data/store';
 import { QuickSearchModal } from '../features/search/QuickSearchModal';
@@ -10,6 +10,8 @@ import styles from './AppShell.module.css';
 
 export function AppShell() {
   const navigate = useNavigate();
+  // Only the page reader runs full width; other screens keep the content cap.
+  const fullWidth = useMatch('/topics/:topicId/:pageId') !== null;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -111,7 +113,7 @@ export function AppShell() {
       <div className={styles.workspace}>
 
         <main className={styles.main}>
-          <div className={styles.content}>
+          <div className={`${styles.content} ${fullWidth ? styles.contentFull : ''}`}>
             <Suspense
               fallback={
                 <div className={styles.routeLoading} role="status">

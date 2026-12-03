@@ -194,7 +194,7 @@ export function PageReaderPage() {
 
       <div className={styles.readerGrid}>
         <article className={styles.articleCard}>
-          <div className={styles.articleBody}>
+          <div>
             {editable ? (
               <PageInlineEditor
                 key={page.id}
