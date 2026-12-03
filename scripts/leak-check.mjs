@@ -8,6 +8,8 @@
 // page show only items of the shared topic that are themselves link; Excalidraw loads only for a board embed.
 // It also checks the share payload itself (the JSON the share page receives), not only the DOM:
 // no PRIVATE- text and no id of the topic or of a hidden item (S1).
+// Inline notes (PR 6d): a note anchored on a shared page shows as a highlight for the Owner only;
+// share views and payloads carry no highlight, anchor or note.
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -35,6 +37,9 @@ const privTopic = { ...base(2, 'private'), name: 'PRIVATE-topic', description: '
 const privPageInLink = { ...base(12, 'private'), topicId: linkTopic.id, title: 'PRIVATE-page-in-link-topic', contentMd: 'PRIVATE-body', order: 1 };
 const privPage = { ...base(13, 'link'), topicId: privTopic.id, title: 'PRIVATE-page-in-private-topic', contentMd: 'PRIVATE-body-2', order: 0 };
 const note = { ...base(21), title: 'PRIVATE-note', contentMd: `PRIVATE-note-body [x](/topics/${privTopic.id})`, tags: ['PRIVATE-tag'], topicId: linkTopic.id, pageId: id(11) };
+// Anchored on LINK-page-2's text: the Owner sees a highlight, a share view sees nothing of it.
+// (LINK-page has reference links, so it opens in raw Markdown, where there are no highlights.)
+const inlineNote = { ...base(22), title: 'PRIVATE-inline-note', contentMd: 'PRIVATE-inline-body', tags: [], topicId: linkTopic.id, pageId: id(14), anchor: { quote: 'second', prefix: '', suffix: '' } };
 const linkSnippet = { ...base(31, 'link', TOK.snippet), title: 'LINK-snippet', language: 'bash', code: 'echo LINK-code', description: `See [PRIVATE-in-desc](/notes/${note.id})`, tags: ['LINK-tag'], topicId: linkTopic.id };
 const privSnippet = { ...base(32, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: 'echo PRIVATE-code', description: '', tags: [], topicId: linkTopic.id };
 const boardOnPrivPage = { ...base(41, 'link', TOK.board), title: 'LINK-board-on-private-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: privPageInLink.id };
@@ -80,7 +85,7 @@ const V2 = {
   users: [OWNER],
   topics: [linkTopic, privTopic],
   pages: [linkPage, privPageInLink, privPage, linkPage2, embedsPage],
-  notes: [note],
+  notes: [note, inlineNote],
   snippets: [linkSnippet, privSnippet, crossTopicSnippet],
   whiteboards: [boardOnPrivPage, privBoard, boardOnLinkPage],
   progress: [{ userId: OWNER.id, pageId: linkPage.id, completedAt: T0 }],
@@ -100,7 +105,7 @@ const V1 = {
 };
 
 const LINK_TITLES = [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, embedsPage.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title];
-const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, note.title, privSnippet.title, privBoard.title, crossTopicSnippet.title, 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
+const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, note.title, inlineNote.title, inlineNote.contentMd, privSnippet.title, privBoard.title, crossTopicSnippet.title, 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
 const ALL_TITLES = [...PRIVATE_TITLES, ...LINK_TITLES];
 
 const APP_ROUTES = [
@@ -186,7 +191,7 @@ async function newPage(browser, { envelope, session }) {
 // buildSharedBoard return (the twins of get_shared / get_shared_board), loaded from the source.
 async function checkPayloads() {
   const { module } = await runnerImport('./src/data/sharedView.ts', { configFile: false, logLevel: 'silent' });
-  const hiddenIds = [linkTopic.id, privTopic.id, privPageInLink.id, privPage.id, note.id, privSnippet.id, privBoard.id, crossTopicSnippet.id];
+  const hiddenIds = [linkTopic.id, privTopic.id, privPageInLink.id, privPage.id, note.id, inlineNote.id, privSnippet.id, privBoard.id, crossTopicSnippet.id];
   const payloads = [TOK.topic, TOK.snippet, TOK.board].map((token) => [`get_shared ${token}`, module.buildSharedView(V2, token)]);
   for (const board of V2.whiteboards) {
     payloads.push([`get_shared_board ${board.id}`, module.buildSharedBoard(V2, TOK.topic, board.id)]);
@@ -195,6 +200,7 @@ async function checkPayloads() {
     const json = JSON.stringify(payload);
     if (json.includes('PRIVATE-')) fail(`${name} payload carries PRIVATE- text: ${json.match(/PRIVATE-[\w-]*/)[0]}`);
     for (const hidden of hiddenIds) if (json.includes(hidden)) fail(`${name} payload carries hidden id ${hidden}`);
+    if (/"(anchor|quote|notes)"/.test(json)) fail(`${name} payload carries a note or anchor`);
   }
   if (payloads.filter(([, payload]) => payload).length !== 5) fail('positive control: expected 3 share views and 2 shared boards');
 }
@@ -228,6 +234,7 @@ async function run() {
           await page.keyboard.press('Escape');
         }
         if (seen.includes('PRIVATE-')) fail(`anonymous ${route} shows PRIVATE- text: ${seen.match(/PRIVATE-[\w-]*/)[0]}`);
+        if (/data-note-id|page-notes-drawer|Add note/.test(seen)) fail(`anonymous ${route} shows inline-note UI`);
         for (const title of expected ?? []) if (!seen.includes(title)) fail(`anonymous ${route} is missing "${title}"`);
         if (!expected && !seen.includes('Not available')) fail(`anonymous ${route} does not say "Not available"`);
         if (!expected) for (const title of LINK_TITLES) if (seen.includes(title)) fail(`anonymous ${route} shows "${title}"`);
@@ -280,6 +287,11 @@ async function run() {
       let everything = '';
       for (const route of APP_ROUTES) {
         await page.goto(ORIGIN + route);
+        if (route === `/topics/${linkTopic.id}/${linkPage2.id}`) {
+          const mark = page.locator(`[data-note-id="${inlineNote.id}"]`);
+          await mark.waitFor({ timeout: 15000 }).catch(() => fail('positive control: owner page shows no inline-note highlight'));
+          if ((await mark.count()) && (await mark.innerText()) !== 'second') fail(`owner highlight covers "${await mark.innerText()}"`);
+        }
         const seen = await snapshot(page);
         everything += seen;
         if (/\bFriends?\b/.test(await page.evaluate(() => document.body.innerText))) fail(`owner ${route} still mentions Friend(s)`);
