@@ -10,6 +10,10 @@
 // no PRIVATE- text and no id of the topic or of a hidden item (S1).
 // Inline notes (PR 6d): a note anchored on a shared page shows as a highlight for the Owner only;
 // share views and payloads carry no highlight, anchor or note.
+// Security headers (PR 9a): `vite preview` sends vercel.json's headers (vite.config.ts), so every
+// route runs under the production CSP; any CSP violation fails, except Excalidraw's esm.sh font
+// fallbacks (blocked before they leave; any esm.sh request the CSP did not block fails) and its
+// skipped glyph subsetting (accepted, see README).
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -54,7 +58,9 @@ const linkSnippet = { ...base(31, 'link', TOK.snippet), title: 'LINK-snippet', l
 const privSnippet = { ...base(32, 'private'), title: 'PRIVATE-snippet', language: 'bash', code: 'echo PRIVATE-code', description: '', tags: [], topicId: linkTopic.id };
 const boardOnPrivPage = { ...base(41, 'link', TOK.board), title: 'LINK-board-on-private-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: privPageInLink.id };
 const rect = { id: 'leak-rect', type: 'rectangle', x: 0, y: 0, width: 200, height: 80, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, index: 'a0' };
-const boardOnLinkPage = { ...base(43, 'link'), title: 'LINK-board-on-link-page', scene: { elements: [rect] }, topicId: linkTopic.id, pageId: id(11) };
+// Text makes the embed preview embed fonts as data: URLs (font-src data:).
+const label = { ...rect, id: 'leak-text', type: 'text', y: 100, width: 120, height: 25, index: 'a1', text: 'Board text', originalText: 'Board text', fontSize: 20, fontFamily: 5, textAlign: 'left', verticalAlign: 'top', containerId: null, autoResize: true, lineHeight: 1.25 };
+const boardOnLinkPage = { ...base(43, 'link'), title: 'LINK-board-on-link-page', scene: { elements: [rect, label] }, topicId: linkTopic.id, pageId: id(11) };
 // Link and with its own token, but in another topic: not in the LINK-topic bundle, so embeds of it are unavailable there.
 const crossTopicSnippet = { ...base(33, 'link', id(904)), title: 'PRIVATE-cross-topic-snippet', language: 'bash', code: 'echo PRIVATE-cross-code', description: '', tags: [], topicId: privTopic.id };
 const privBoard = { ...base(42, 'private'), title: 'PRIVATE-board', scene: { elements: [] }, topicId: linkTopic.id };
@@ -192,11 +198,23 @@ async function newPage(browser, { envelope, session }) {
     [envelope, session, MEDIA],
   );
   const page = await context.newPage();
+  const host = (request) => new URL(request.url()).hostname;
   page.on('request', (request) => {
-    const host = new URL(request.url()).hostname;
-    if (!ALLOWED_HOSTS.has(host)) fail(`unexpected request to ${host}: ${request.url()}`);
+    // Excalidraw lists esm.sh as each font's last fallback; the CSP stops those before they leave (checked below).
+    if (!ALLOWED_HOSTS.has(host(request)) && host(request) !== 'esm.sh') fail(`unexpected request to ${host(request)}: ${request.url()}`);
+  });
+  page.on('requestfinished', (request) => host(request) === 'esm.sh' && fail(`request left for esm.sh: ${request.url()}`));
+  page.on('requestfailed', (request) => {
+    if (host(request) === 'esm.sh' && request.failure()?.errorText !== 'csp') fail(`esm.sh request not blocked by the CSP: ${request.url()}`);
   });
   page.on('pageerror', (error) => fail(`page error: ${error.message}`));
+  page.on('console', (message) => {
+    const text = message.text();
+    // Accepted: esm.sh font fallbacks, and glyph subsetting skipped for want of 'unsafe-eval' (full fonts are embedded instead).
+    if (text.includes('Content Security Policy') && !text.includes('https://esm.sh/') && !text.startsWith('Skipped glyph subsetting')) {
+      fail(`CSP violation on ${page.url()}: ${text}`);
+    }
+  });
   return { context, page };
 }
 
@@ -221,6 +239,7 @@ async function checkPayloads() {
 
 async function run() {
   await checkPayloads();
+  if (!(await fetch(ORIGIN)).headers.get('content-security-policy')?.includes("default-src 'self'")) fail('vite preview sends no CSP (vite.config.ts preview.headers)');
   const browser = await chromium.launch();
   try {
     // 1. Anonymous share views: never PRIVATE- text, edit controls or app links; LINK- titles where expected.
