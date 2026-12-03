@@ -45,6 +45,13 @@ describe('local search (twin of search_workspace)', () => {
     expect(full.excerpt).toContain(`${MATCH_START}sourcetype${MATCH_END}`);
   });
 
+  it('marks the matching word, not an earlier substring of another word', async () => {
+    const snippet = await store.createSnippet(OWNER, { title: 'x', description: 'grouped by sourcetype then type=Usage' });
+    const [hit] = (await store.search(OWNER, 'type')).filter((r) => r.id === snippet.id);
+    expect(hit.partial).toBe(false);
+    expect(hit.excerpt).toContain(`sourcetype then ${MATCH_START}type${MATCH_END}=Usage`);
+  });
+
   it('ranks a title match above a body match', async () => {
     const order = (await store.search(OWNER, 'count')).map((r) => r.id).filter((id) => id === ids.snippet || id === ids.basics);
     expect(order).toEqual([ids.snippet, ids.basics]);

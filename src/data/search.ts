@@ -51,12 +51,14 @@ export function boardText(scene: unknown): string {
 /** About 120 characters around the first case-insensitive occurrence of `needle`, marked. */
 export function searchExcerpt(body: string, needle: string): string {
   const text = body.replace(MARKERS, '');
-  const pos = text.toLowerCase().indexOf(needle.toLowerCase());
+  return excerptAt(text, text.toLowerCase().indexOf(needle.toLowerCase()), needle.length);
+}
+
+function excerptAt(text: string, pos: number, length: number): string {
   if (pos < 0) return text.slice(0, 120);
-  const start = Math.max(pos - 50, 0);
   return (
-    text.slice(start, pos) + MATCH_START + text.slice(pos, pos + needle.length) + MATCH_END +
-    text.slice(pos + needle.length, pos + needle.length + 60)
+    text.slice(Math.max(pos - 50, 0), pos) + MATCH_START + text.slice(pos, pos + length) + MATCH_END +
+    text.slice(pos + length, pos + length + 60)
   );
 }
 
@@ -64,21 +66,19 @@ export function searchExcerpt(body: string, needle: string): string {
 function wordExcerpt(body: string, queryWords: string[]): string {
   const text = body.replace(MARKERS, '');
   const lower = text.toLowerCase();
-  let best: { pos: number; end: number } | null = null;
   for (const match of lower.matchAll(/[^\x01-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F]+/g)) {
     if (queryWords.some((w) => match[0].startsWith(w))) {
-      best = { pos: match.index, end: match.index + match[0].length };
-      break;
+      return excerptAt(text, match.index, match[0].length);
     }
   }
-  if (!best) return text.slice(0, 120);
-  return searchExcerpt(text, text.slice(best.pos, best.end));
+  return text.slice(0, 120);
 }
 
 interface Candidate {
   row: Omit<SearchRow, 'excerpt' | 'partial'>;
   title: string;
-  body: string; // excerpt source for a full-text match (as in search_workspace)
+  body: string; // indexed body text (as in the search_doc index)
+  excerptBody?: string; // excerpt source for a full-text match when it differs from body (ts_headline input)
   partialBody: string; // excerpt source for a partial match
   fields: string[]; // fields a partial match looks in, each on its own (ILIKE per column)
 }
@@ -116,6 +116,7 @@ function candidates(data: DataEnvelope): Candidate[] {
       row: { ...base('note', n), topic_id: n.topicId ?? null, title: n.title, topic_name: topicName(n.topicId), language: null, visibility: null },
       title: n.title,
       body: `${tags(n.tags)} ${n.contentMd}`,
+      excerptBody: n.contentMd,
       partialBody: `${n.title}\n${tags(n.tags)}\n${n.contentMd}`,
       fields: [n.title, n.contentMd, tags(n.tags)],
     })),
@@ -123,6 +124,7 @@ function candidates(data: DataEnvelope): Candidate[] {
       row: { ...base('snippet', s), topic_id: s.topicId ?? null, title: s.title, topic_name: topicName(s.topicId), language: s.language, visibility: s.visibility },
       title: s.title,
       body: `${s.language} ${tags(s.tags)} ${s.description}\n${s.code}`,
+      excerptBody: `${s.description}\n${s.code}`,
       partialBody: `${s.title}\n${s.description}\n${s.code}`,
       fields: [s.title, s.description, s.code, s.language, tags(s.tags)],
     })),
@@ -172,7 +174,7 @@ export function runOwnerSearch(data: DataEnvelope, viewer: Viewer, query: string
     .sort((a, b) => b.titleHits - a.titleHits || byUpdated(a, b))
     .slice(0, MAX_RESULTS);
 
-  const rows: SearchRow[] = full.map((c) => ({ ...c.row, excerpt: wordExcerpt(c.body, queryWords), partial: false }));
+  const rows: SearchRow[] = full.map((c) => ({ ...c.row, excerpt: wordExcerpt(c.excerptBody ?? c.body, queryWords), partial: false }));
   if (rows.length >= PARTIAL_BELOW || text.length < 2) return rows;
 
   const found = new Set(full.map((c) => `${c.row.kind}:${c.row.id}`));

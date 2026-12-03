@@ -15,6 +15,7 @@ const NotesPage = lazy(() => import('./features/notes/NotesPage').then((m) => ({
 const PageReaderPage = lazy(() =>
   import('./features/topics/PageReaderPage').then((m) => ({ default: m.PageReaderPage })),
 );
+const SearchPage = lazy(() => import('./features/search/SearchPage').then((m) => ({ default: m.SearchPage })));
 const SettingsPage = lazy(() =>
   import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
@@ -77,6 +78,7 @@ export function AppRoutes() {
           <Route path="/snippets/:id" element={<SnippetsPage />} />
           <Route path="/boards" element={<WhiteboardsListPage />} />
           <Route path="/boards/:id" element={<WhiteboardPage />} />
+          <Route path="/search" element={<SearchPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route
             path="*"
