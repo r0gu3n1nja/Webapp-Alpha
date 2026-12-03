@@ -11,6 +11,7 @@ import type { Page } from '../../types/models';
 import { onPageHide } from '../../utils/pageHide';
 import { MarkdownField } from '../editor/MarkdownField';
 import type { MarkdownFieldHandle } from '../editor/MarkdownField';
+import type { NoteAnnotations } from '../editor/notesPlugin';
 import styles from './PageInlineEditor.module.css';
 
 interface PageInlineEditorProps {
@@ -19,6 +20,8 @@ interface PageInlineEditorProps {
   autoFocus?: boolean;
   /** Shown before the title field (the page's completion toggle). */
   titleAdornment?: ReactNode;
+  /** Inline note highlights in the content. */
+  annotations?: NoteAnnotations;
 }
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -27,7 +30,7 @@ const AUTOSAVE_DEBOUNCE_MS = 650;
 const IMPORT_MAX_BYTES = 1_000_000;
 
 /** The Owner's page: title and content edited in place, autosaved. */
-export function PageInlineEditor({ topicId, page, autoFocus, titleAdornment }: PageInlineEditorProps) {
+export function PageInlineEditor({ topicId, page, autoFocus, titleAdornment, annotations }: PageInlineEditorProps) {
   const { effectiveViewer } = useAuth();
   const { showToast } = useToast();
 
@@ -205,6 +208,7 @@ export function PageInlineEditor({ topicId, page, autoFocus, titleAdornment }: P
         onChange={setContentMd}
         ariaLabel="Page content"
         topicId={topicId}
+        annotations={annotations}
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>

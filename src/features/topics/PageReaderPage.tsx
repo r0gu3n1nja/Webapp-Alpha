@@ -17,6 +17,7 @@ import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import { usePageReaderData } from '../../hooks/useTopicData';
 import type { Visibility } from '../../types/models';
 import { formatRelativeTime } from '../../utils/dates';
+import { useInlineNotes } from './InlineNotes';
 import { PageNotesPanel } from './PageNotesPanel';
 import { PageSwitcher } from './PageSwitcher';
 import styles from './PageReaderPage.module.css';
@@ -35,6 +36,12 @@ export function PageReaderPage() {
   const topic = data?.topic ?? null;
   const page = data?.page ?? null;
   const editable = Boolean(page && canEdit(effectiveViewer, page));
+  const inlineNotes = useInlineNotes({
+    topicId: topic?.id ?? '',
+    pageId: page?.id ?? '',
+    pageTitle: page?.title ?? '',
+    notes: data?.pageNotes ?? [],
+  });
 
   if (loading && !data) {
     return (
@@ -201,6 +208,7 @@ export function PageReaderPage() {
                 topicId={topic.id}
                 page={page}
                 autoFocus={searchParams.get('edit') === '1'}
+                annotations={inlineNotes.annotations}
                 titleAdornment={
                   <button
                     type="button"
@@ -268,6 +276,7 @@ export function PageReaderPage() {
           notes={pageNotes}
         />
       </div>
+      {editable ? inlineNotes.layer : null}
     </div>
   );
 }

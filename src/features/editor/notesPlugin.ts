@@ -43,6 +43,8 @@ export interface NoteAnnotationsHandle {
   selectionAnchor(): SelectionAnchor;
   /** Selects and scrolls to a note's quote; false if it isn't in the page. */
   reveal(noteId: string): boolean;
+  /** Returns focus to the editor, keeping its selection. */
+  focus(): void;
 }
 
 interface NotesState {
@@ -149,6 +151,7 @@ export function notesPlugin(getAnnotations: () => NoteAnnotations | undefined, c
           view.focus();
           return true;
         },
+        focus: () => view.focus(),
       });
       return {
         update: () => {
