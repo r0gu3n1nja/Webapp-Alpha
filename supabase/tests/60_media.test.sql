@@ -1,8 +1,9 @@
 -- PR 7: the private `media` bucket and its storage.objects policies.
--- Rows are inserted straight into storage.objects (no files): these tests check who may see,
--- add and remove rows; the Storage API applies the same policies over HTTP (api-check.mjs).
+-- Rows are inserted straight into storage.objects (no files): these tests check who may see and
+-- add rows. Storage refuses direct SQL deletes, so deleting is tested through the Storage API
+-- (supabaseStore.test.ts, api-check.mjs).
 begin;
-select plan(26);
+select plan(25);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'owner@test.local', 'authenticated', 'authenticated'),
@@ -69,7 +70,6 @@ select is((select count(*)::int from storage.objects where name like '%0006%'), 
 select is((select count(*)::int from storage.objects where name like '%0007%'), 0, 'anon: not an unreferenced file');
 select throws_ok($$insert into storage.objects (bucket_id, name) values ('media', '00000000-0000-4000-8000-0000000000a1.webp')$$,
   '42501', null, 'anon cannot upload');
-delete from storage.objects;
 select throws_ok($$select public.list_media()$$, '42501', null, 'anon cannot run list_media');
 
 -- ---------- Signed-in stranger ----------
@@ -82,13 +82,12 @@ select is(
 );
 select throws_ok($$insert into storage.objects (bucket_id, name, owner_id) values ('media', '00000000-0000-4000-8000-0000000000a2.webp', '22222222-2222-2222-2222-222222222222')$$,
   '42501', null, 'stranger cannot upload');
-delete from storage.objects;
-update storage.objects set name = name;
+update storage.objects set name = name || 'x';
 select is((select count(*)::int from public.list_media()), 0, 'stranger: list_media is empty (shared files are not theirs)');
 
 -- ---------- Owner ----------
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
-select is((select count(*)::int from storage.objects), 7, 'nothing was deleted by anon or the stranger; the Owner sees every file');
+select is((select count(*)::int from storage.objects where name like '%x'), 0, 'the stranger renamed nothing; the Owner sees every file');
 select is(
   (select array_agg(size order by name) from public.list_media()),
   array[1000, 2000, 3000, 4000, 5000, 6000, 7000]::bigint[],
@@ -106,8 +105,6 @@ select throws_ok($$insert into storage.objects (bucket_id, name, owner_id) value
   '42501', null, 'owner: only the media bucket');
 update storage.objects set metadata = '{"size": 1}' where name = '00000000-0000-4000-8000-000000000007.webp';
 select is((select metadata->>'size' from storage.objects where name = '00000000-0000-4000-8000-000000000007.webp'), '7000', 'owner: no overwrite (no update policy)');
-delete from storage.objects where name = '00000000-0000-4000-8000-000000000007.webp';
-select is((select count(*)::int from storage.objects where name = '00000000-0000-4000-8000-000000000007.webp'), 0, 'owner deletes a file');
 
 -- ---------- Sharing follows the content ----------
 reset role;

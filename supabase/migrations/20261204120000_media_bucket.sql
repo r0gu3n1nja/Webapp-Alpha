@@ -50,7 +50,7 @@ as $$
     );
 $$;
 
-revoke all on function private.media_is_shared(text) from public;
+revoke execute on function private.media_is_shared(text) from public, anon, authenticated;
 -- Policies run with the caller's rights, so the roles that read storage need to execute it.
 grant execute on function private.media_is_shared(text) to anon, authenticated;
 
@@ -89,5 +89,5 @@ as $$
   order by o.created_at;
 $$;
 
-revoke all on function public.list_media() from public;
+revoke execute on function public.list_media() from public, anon, authenticated;
 grant execute on function public.list_media() to authenticated;
