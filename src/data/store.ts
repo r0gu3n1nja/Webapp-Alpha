@@ -28,11 +28,13 @@ import type {
 import {
   backUpAndReseed,
   readEnvelope,
+  readLocalMedia,
   readSessionStorage,
   readNotesDrawerOpen,
   readSidebarCollapsed,
   readThemePreference,
   writeEnvelope,
+  writeLocalMedia,
   writeSessionStorage,
   StoredDataError,
   writeNotesDrawerOpen,
@@ -40,6 +42,9 @@ import {
   writeThemePreference,
 } from './envelope';
 import type { ImportCounts } from './ownerImport';
+import { isMediaShared, MediaError } from './media';
+import type { MediaFile } from './media';
+import type { CompressedImage } from '../utils/imageCompress';
 import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
 import { createSeedData } from './seed';
 import { buildSharedBoard, buildSharedView } from './sharedView';
@@ -190,6 +195,16 @@ export interface DataStore {
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
   getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]>;
 
+  /** Owner: stores an already compressed image and returns its file name (`<uuid>.webp|jpg`). */
+  uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string>;
+  /** Owner: displayable URLs for their images (signed for 1 hour, or data URLs locally); unknown names are left out. */
+  getMediaUrls(viewer: Viewer, names: string[]): Promise<Record<string, string>>;
+  /** Anyone: URLs for images that something currently shared references; the rest are left out. */
+  getSharedMediaUrls(names: string[]): Promise<Record<string, string>>;
+  /** Owner: their images with size and upload time. */
+  listMedia(viewer: Viewer): Promise<MediaFile[]>;
+  deleteMedia(viewer: Viewer, names: string[]): Promise<void>;
+
   /** Anonymous: what a share link opens (display fields only), or null. */
   getShared(token: string): Promise<SharedView | null>;
   /** Anonymous: a link board's scene inside the link topic this token opens, or null. */
@@ -201,6 +216,18 @@ export interface DataStore {
   /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
   recoverUnreadableData(): Promise<void>;
   subscribe(listener: () => void): () => void;
+}
+
+/** Local demo cap on stored image data (data-URL characters), so the demo stays inside localStorage. */
+const LOCAL_MEDIA_CAP_CHARS = 3_000_000;
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return `data:${blob.type};base64,${btoa(binary)}`;
 }
 
 function assertOwner(viewer: Viewer): User {
@@ -578,6 +605,49 @@ export class LocalStorageStore implements DataStore {
       topic: forViewer(viewer, summary.topic),
       currentPage: summary.currentPage ? forViewer(viewer, summary.currentPage) : null,
     }));
+  }
+
+  async uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string> {
+    assertOwner(viewer);
+    const dataUrl = await blobToDataUrl(image.blob);
+    const media = readLocalMedia();
+    const used = Object.values(media).reduce((sum, entry) => sum + entry.dataUrl.length, 0);
+    if (used + dataUrl.length > LOCAL_MEDIA_CAP_CHARS) {
+      throw new MediaError('The local demo keeps about 3 MB of images. Delete unused images in Settings, or use the Supabase backend.');
+    }
+    const name = `${crypto.randomUUID()}.${image.ext}`;
+    try {
+      writeLocalMedia({ ...media, [name]: { dataUrl, size: image.blob.size, createdAt: new Date().toISOString() } });
+    } catch {
+      throw new MediaError('Browser storage is full; the image was not saved.');
+    }
+    this.notify();
+    return name;
+  }
+
+  async getMediaUrls(viewer: Viewer, names: string[]): Promise<Record<string, string>> {
+    assertOwner(viewer);
+    const media = readLocalMedia();
+    return Object.fromEntries(names.filter((name) => media[name]).map((name) => [name, media[name].dataUrl]));
+  }
+
+  async getSharedMediaUrls(names: string[]): Promise<Record<string, string>> {
+    const media = readLocalMedia();
+    const envelope = readEnvelope();
+    return Object.fromEntries(names.filter((name) => media[name] && isMediaShared(name, envelope)).map((name) => [name, media[name].dataUrl]));
+  }
+
+  async listMedia(viewer: Viewer): Promise<MediaFile[]> {
+    assertOwner(viewer);
+    return Object.entries(readLocalMedia()).map(([name, entry]) => ({ name, size: entry.size, createdAt: entry.createdAt }));
+  }
+
+  async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {
+    assertOwner(viewer);
+    const media = readLocalMedia();
+    names.forEach((name) => delete media[name]);
+    writeLocalMedia(media);
+    this.notify();
   }
 
   async getShared(token: string): Promise<SharedView | null> {

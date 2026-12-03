@@ -7,6 +7,7 @@ import { NotOwnerError } from '../auth/permissions';
 import { createEmbeddedItem } from '../features/editor/createItem';
 import type { User } from '../types/models';
 import { sanitizeSharedMarkdown } from '../utils/internalLinks';
+import { MEDIA_NAME, MediaError } from './media';
 import { parseBackup } from './ownerImport';
 import { createSeedData } from './seed';
 import { hiddenIds, sanitizeCorpus, sanitizeExpected, type SanitizeIds } from './shareSanitize.fixture';
@@ -308,6 +309,56 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await store.deleteNote(owner, note.id);
     await store.deleteTopic(owner, topic.id);
     await store.deleteTopic(owner, otherTopic.id);
+  });
+
+  it('stores images privately: the Owner signs them, anon only while something shared references them', async () => {
+    const image = (bytes: number, type = 'image/webp') => ({ blob: new Blob([new Uint8Array(bytes)], { type }), ext: 'webp' as const });
+    const name = await store.uploadMedia(owner, image(1000));
+    expect(name).toMatch(MEDIA_NAME);
+    expect((await store.listMedia(owner)).find((f) => f.name === name)).toMatchObject({ size: 1000 });
+    const ownerUrl = (await store.getMediaUrls(owner, [name]))[name];
+    expect(ownerUrl).toContain('/storage/v1/object/sign/media/');
+    expect((await fetch(ownerUrl)).status).toBe(200);
+    expect((await fetch(`${url}/storage/v1/object/public/media/${name}`)).ok).toBe(false); // no public URLs
+
+    // Bucket and policy limits, through the Owner's own client.
+    await expect(store.uploadMedia(owner, image(1000, 'image/png'))).rejects.toBeInstanceOf(MediaError);
+    await expect(store.uploadMedia(owner, image(2 * 1024 * 1024 + 1))).rejects.toThrow('2 MB');
+    const db = await (store as unknown as { db(): Promise<SupabaseClient> }).db();
+    const bucket = db.storage.from('media');
+    expect((await bucket.upload(`${crypto.randomUUID()}.webp`, image(2 * 1024 * 1024 + 1).blob, { contentType: 'image/webp' })).error).toBeTruthy();
+    expect((await bucket.upload(name, image(10).blob, { contentType: 'image/webp', upsert: true })).error).toBeTruthy(); // no overwrite
+    expect((await bucket.upload(`x/${crypto.randomUUID()}.webp`, image(10).blob, { contentType: 'image/webp' })).error).toBeTruthy();
+
+    const topic = await store.createTopic(owner, { name: `${run} media`, description: '', color: '#14B8A6', visibility: 'link' });
+    const page = await store.createPage(owner, { topicId: topic.id, title: 'LINK-media', contentMd: `![a](media:${name})`, visibility: 'link' });
+    const anonUrls = await new SupabaseStore('supabase').getSharedMediaUrls([name]);
+    expect(Object.keys(anonUrls)).toEqual([name]);
+    expect((await fetch(anonUrls[name])).status).toBe(200);
+    const view = JSON.stringify(await new SupabaseStore('supabase').getShared(topic.shareToken!));
+    expect(view).toContain(`media:${name}`);
+    expect(view).not.toContain(OWNER_ID); // no owner id in paths
+
+    await store.updatePage(owner, topic.id, page.id, { visibility: 'private' });
+    expect(await new SupabaseStore('supabase').getSharedMediaUrls([name])).toEqual({});
+    const note = await store.createNote(owner, { title: 'PRIVATE-note', contentMd: `![a](media:${name})` });
+    expect(await new SupabaseStore('supabase').getSharedMediaUrls([name])).toEqual({}); // notes never share
+
+    const strangerStore = new SupabaseStore('supabase');
+    await signInWithPassword(strangerStore, 'stranger@test.local', 'local-only-stranger-password');
+    const stranger: User = { id: '22222222-2222-2222-2222-222222222222', name: 's', email: 's@test.local' };
+    await expect(strangerStore.uploadMedia(stranger, image(10))).rejects.toThrow();
+    expect(await strangerStore.getMediaUrls(stranger, [name])).toEqual({});
+    expect(await strangerStore.listMedia(stranger)).toEqual([]);
+    await strangerStore.deleteMedia(stranger, [name]);
+    expect((await store.listMedia(owner)).some((f) => f.name === name)).toBe(true);
+    await strangerStore.signOut();
+
+    await store.deleteMedia(owner, [name]);
+    expect((await store.listMedia(owner)).some((f) => f.name === name)).toBe(false);
+    expect((await fetch(ownerUrl)).ok).toBe(false); // the file is gone, not just its row
+    await store.deleteNote(owner, note.id);
+    await store.deleteTopic(owner, topic.id);
   });
 
   it('lets an anonymous visitor resolve share tokens but read no tables', async () => {
