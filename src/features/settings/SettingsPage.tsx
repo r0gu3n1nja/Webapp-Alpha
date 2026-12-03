@@ -12,6 +12,7 @@ import type { ImportCounts, ImportTable } from '../../data/ownerImport';
 import { dataStore } from '../../data/store';
 import { THEME_OPTIONS } from '../../types/models';
 import type { DataEnvelope, ThemeMode } from '../../types/models';
+import { MediaStorageCard } from './MediaStorageCard';
 import styles from './SettingsPage.module.css';
 
 const TABLES: ImportTable[] = ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress'];
@@ -210,6 +211,8 @@ export function SettingsPage() {
           </p>
         )}
       </section>
+
+      {viewerIsOwner ? <MediaStorageCard /> : null}
 
       <Modal
         open={confirmResetOpen}
