@@ -167,19 +167,16 @@ describe('links to items the viewer cannot access', () => {
 });
 
 describe('search on link text', () => {
-  it('matches the rendered link text, not a hidden title behind a link', async () => {
+  it('is Owner-only and matches link text as written (no other viewer can search)', async () => {
     const data = readEnvelope();
     const hiddenTopic = data.topics.find((t) => t.visibility === 'private')!;
-    const openTopic = data.topics.find((t) => t.visibility === 'link')!;
     await store.createNote(OWNER, {
       title: 'linkcheck note',
-      contentMd: `See [Xyzzy hidden plan](/topics/${hiddenTopic.id}) and [anything](/topics/${openTopic.id}).`,
+      contentMd: `See [Xyzzy hidden plan](/topics/${hiddenTopic.id}).`,
     });
 
     expect(await store.search(STRANGER, 'Xyzzy')).toEqual([]);
-    expect((await store.search(OWNER, 'Xyzzy')).length).toBe(0);
-    expect((await store.search(OWNER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
-    expect((await store.search(STRANGER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(false);
+    expect((await store.search(OWNER, 'Xyzzy')).map((r) => r.title)).toEqual(['linkcheck note']);
   });
 });
 

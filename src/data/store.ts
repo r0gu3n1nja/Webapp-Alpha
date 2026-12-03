@@ -45,7 +45,8 @@ import type { ImportCounts } from './ownerImport';
 import { isMediaShared, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
-import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
+import { buildTopicProgressSummaries } from './queries';
+import { runOwnerSearch, searchRowToResult } from './search';
 import { createSeedData } from './seed';
 import { buildSharedBoard, buildSharedView } from './sharedView';
 import {
@@ -209,7 +210,10 @@ export interface DataStore {
   getShared(token: string): Promise<SharedView | null>;
   /** Anonymous: a link board's scene inside the link topic this token opens, or null. */
   getSharedBoard(token: string, boardId: string): Promise<SharedBoard | null>;
+  /** Owner-only search (full-text prefix matches, then partial substring matches); others get []. */
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
+  /** Owner: size of the whole database in bytes (Supabase); null locally or for anyone else. */
+  getDatabaseSize(viewer: Viewer): Promise<number | null>;
   /** One-time Owner import of a local backup (Supabase only). Safe to re-run: existing ids are skipped. */
   importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts>;
   resetDemoData(viewer: Viewer): Promise<void>;
@@ -659,7 +663,11 @@ export class LocalStorageStore implements DataStore {
   }
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
-    return runAuthorizedSearch(readEnvelope(), viewer, query);
+    return runOwnerSearch(readEnvelope(), viewer, query).map(searchRowToResult);
+  }
+
+  async getDatabaseSize(): Promise<number | null> {
+    return null;
   }
 
   async importBackup(): Promise<ImportCounts> {

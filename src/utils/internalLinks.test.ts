@@ -5,7 +5,6 @@ import type { SharedKeep } from './internalLinks';
 import {
   SHARED_CONTENT_UNAVAILABLE,
   resolveInternalHref,
-  resolveLinkTextForSearch,
   resolveSharedHref,
   sanitizeSharedMarkdown,
 } from './internalLinks';
@@ -27,7 +26,6 @@ const INDEX: AccessibleTitleIndex = {
   whiteboards: new Map([['b1', 'Open Board']]),
 };
 const resolve = (href: string) => resolveInternalHref(href, INDEX);
-const search = (md: string) => resolveLinkTextForSearch(md, resolve);
 
 describe('resolveInternalHref', () => {
   it('resolves every internal item path, ignoring query and hash', () => {
@@ -46,47 +44,6 @@ describe('resolveInternalHref', () => {
   it('ignores external and non-item links', () => {
     expect(resolve('https://example.test/boards/b1')).toBeNull();
     expect(resolve('/settings')).toBeNull();
-  });
-});
-
-describe('resolveLinkTextForSearch', () => {
-  it('searches snippet/board blocks by the resolved title, never a hidden one', () => {
-    expect(search('[snippet](/snippets/s1 "embed")\n\n[whiteboard](/boards/hidden "link")')).toBe(
-      'Open Snippet\n\nUnavailable item',
-    );
-  });
-
-  it('replaces inline link text with the resolved label', () => {
-    expect(search('See [Secret plan](/boards/hidden) and [x](/topics/t1).')).toBe(
-      'See Unavailable item and Open Topic.',
-    );
-  });
-
-  it('handles link titles, angle-bracket hrefs and nested brackets', () => {
-    expect(search('[a [Secret] b](/boards/hidden "Secret title")')).toBe('Unavailable item');
-    expect(search("[Secret](</notes/hidden> 'Secret')")).toBe('Unavailable item');
-  });
-
-  it('handles full, collapsed and shortcut reference links and drops their definitions', () => {
-    const md = [
-      'Full [Secret one][ref], collapsed [Secret Two][], shortcut [secret two].',
-      '',
-      '[ref]: /boards/hidden "Secret title"',
-      '[Secret two]: /snippets/s1',
-    ].join('\n');
-    const out = search(md);
-    expect(out).not.toMatch(/Secret|secret/);
-    expect(out).toContain('Full Unavailable item, collapsed Open Snippet, shortcut Open Snippet.');
-  });
-
-  it('leaves external links, images and unknown references alone', () => {
-    const md = '[docs](https://example.test) ![diagram](/boards/b1) [not a ref] [x](/settings)';
-    expect(search(md)).toBe(md);
-  });
-
-  it('keeps definitions for external links', () => {
-    const md = '[site][s]\n\n[s]: https://example.test';
-    expect(search(md)).toBe(md);
   });
 });
 

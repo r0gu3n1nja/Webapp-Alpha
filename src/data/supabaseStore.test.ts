@@ -10,6 +10,7 @@ import { sanitizeSharedMarkdown } from '../utils/internalLinks';
 import { MEDIA_NAME, MediaError } from './media';
 import { parseBackup } from './ownerImport';
 import { createSeedData } from './seed';
+import { createParityItems, parityCases, parityOutcome } from './searchParity.fixture';
 import { hiddenIds, sanitizeCorpus, sanitizeExpected, type SanitizeIds } from './shareSanitize.fixture';
 import { SupabaseStore } from './supabaseStore';
 
@@ -147,6 +148,24 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect(await store.getWhiteboard(owner, board.id)).toBeNull();
   });
 
+  it('searches with search_workspace exactly like the local twin (parity cases)', async () => {
+    const ids = await createParityItems(store, owner, run);
+    for (const c of parityCases(ids)) {
+      expect(parityOutcome(await store.search(owner, c.q), ids), c.q).toEqual({ full: [...c.full].sort(), partial: [...c.partial].sort() });
+    }
+    const [hit] = (await store.search(owner, 'sourcet')).filter((r) => r.id === ids.basics);
+    expect(hit).toMatchObject({ type: 'page', title: 'Search basics', subtitle: `${run} Parity`, href: `/topics/${ids.topic}/${ids.basics}`, visibility: 'private' });
+    expect(hit.excerpt).toContain('\u0002sourcetype\u0003');
+    await store.deleteSnippet(owner, ids.snippet);
+    await store.deleteWhiteboard(owner, ids.board);
+    await store.deleteNote(owner, ids.note);
+    await store.deleteTopic(owner, ids.topic);
+  });
+
+  it('reports the database size to the Owner only', async () => {
+    expect(await store.getDatabaseSize(owner)).toBeGreaterThan(0);
+  });
+
   it('creates private, topic-linked items for editor embeds (createEmbeddedItem)', async () => {
     const topic = await store.createTopic(owner, { name: `${run} embeds`, description: '', color: '#14B8A6', visibility: 'link' });
     const snippetBlock = await createEmbeddedItem(store, owner, { kind: 'snippet', title: `${run} new snippet`, language: 'yml', code: 'a: 1' }, topic.id);
@@ -209,6 +228,8 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     const stranger: User = { id: '22222222-2222-2222-2222-222222222222', name: 's', email: 's@test.local' };
     expect(await strangerStore.getTopics(stranger)).toEqual([]);
     expect(await strangerStore.getNotes(stranger)).toEqual([]);
+    expect(await strangerStore.search(stranger, run)).toEqual([]);
+    expect(await strangerStore.getDatabaseSize(stranger)).toBeNull();
     await expect(strangerStore.createTopic(stranger, { name: 'x', description: '', color: '#000000', visibility: 'private' })).rejects.toThrow();
     const ownerTopic = (await store.getTopics(owner))[0];
     await expect(strangerStore.updateTopic(stranger, ownerTopic.id, { name: 'hijack' })).rejects.toThrow('Topic not found.');
@@ -368,6 +389,10 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect((await anon.getShared(topic.shareToken!))?.kind ?? null).toBe('topic');
     expect((await anon.getShared('00000000-0000-0000-0000-000000000000'))?.kind ?? null).toBeNull();
     expect(await anon.getTopics(null)).toEqual([]);
+    expect(await anon.search(null, run)).toEqual([]);
+    const anonDb = await (anon as unknown as { db(): Promise<SupabaseClient> }).db();
+    expect((await anonDb.rpc('search_workspace', { q: run })).error?.code).toBe('42501');
+    expect((await anonDb.rpc('database_size')).error?.code).toBe('42501');
     await store.deleteTopic(owner, topic.id);
   });
 });

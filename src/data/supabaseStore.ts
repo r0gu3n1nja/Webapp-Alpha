@@ -40,7 +40,9 @@ import { validateBackup } from './ownerImport';
 import type { ImportCounts, ImportTable } from './ownerImport';
 import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
 import type { UpdateNotePatch, UpdateSnippetPatch } from './noteSnippetMutations';
-import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
+import { buildTopicProgressSummaries } from './queries';
+import { searchRowToResult } from './search';
+import type { SearchRow } from './search';
 import { CURRENT_SCHEMA_VERSION } from './seed';
 import type {
   CreateNoteInput,
@@ -425,7 +427,7 @@ export class SupabaseStore implements DataStore {
     return row ? [fromRow.page(row)] : [];
   }
 
-  /** Everything except board scenes, for search and progress summaries. */
+  /** Everything except board scenes, for progress summaries. */
   private async loadEnvelope(): Promise<DataEnvelope> {
     const db = await this.db();
     const [topics, pages, notes, snippets, whiteboards, progress] = await Promise.all([
@@ -808,7 +810,20 @@ export class SupabaseStore implements DataStore {
   }
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
-    return viewer && query.trim() ? runAuthorizedSearch(await this.loadEnvelope(), viewer, query) : [];
+    if (!viewer || !query.trim()) {
+      return [];
+    }
+    const db = await this.db();
+    return check<SearchRow[]>(await db.rpc('search_workspace', { q: query })).map(searchRowToResult);
+  }
+
+  async getDatabaseSize(viewer: Viewer): Promise<number | null> {
+    if (!viewer) {
+      return null;
+    }
+    const db = await this.db();
+    const size = check<number | string | null>(await db.rpc('database_size'));
+    return size === null ? null : Number(size); // bigint may arrive as a string
   }
 
   // --- Media (Storage bucket `media`; policies in the media migration are the real gate)

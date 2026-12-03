@@ -150,6 +150,8 @@ export interface SearchResult {
   href: string;
   visibility?: Visibility; // notes have none
   updatedAt: string;
+  excerpt?: string; // matches between \u0002 and \u0003
+  partial?: boolean; // substring match, listed below full-text matches
 }
 
 export const TOPIC_COLOR_PALETTE: ReadonlyArray<{ label: string; value: string }> = [
