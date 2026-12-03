@@ -33,6 +33,9 @@ import {
   writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
+import { MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
+import type { MediaFile } from './media';
+import type { CompressedImage } from '../utils/imageCompress';
 import { validateBackup } from './ownerImport';
 import type { ImportCounts, ImportTable } from './ownerImport';
 import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
@@ -286,6 +289,8 @@ export class SupabaseStore implements DataStore {
   readonly backend = 'supabase';
   private listeners = new Set<() => void>();
   private client: Promise<SupabaseClient> | undefined;
+  /** Signed image URLs by `<scope>:<name>`, reused until 5 minutes before they expire. */
+  private signed = new Map<string, { url: string; expires: number }>();
 
   /** flag = VITE_DATA_BACKEND; anything but 'supabase' (or missing keys) fails every call. */
   constructor(private readonly flag: string) {}
@@ -804,6 +809,93 @@ export class SupabaseStore implements DataStore {
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
     return viewer && query.trim() ? runAuthorizedSearch(await this.loadEnvelope(), viewer, query) : [];
+  }
+
+  // --- Media (Storage bucket `media`; policies in the media migration are the real gate)
+
+  async uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string> {
+    requireViewer(viewer);
+    if (image.blob.size > MEDIA_MAX_BYTES) {
+      throw new MediaError('Images are limited to 2 MB.');
+    }
+    const used = (await this.listMedia(viewer)).reduce((sum, file) => sum + file.size, 0);
+    // shortcut: the 1 GB free-tier quota is checked here only (a storage policy can't see file sizes).
+    if (used + image.blob.size > MEDIA_UPLOAD_LIMIT_BYTES) {
+      throw new MediaError('Image storage is nearly full (1 GB free tier). Delete unused images in Settings.');
+    }
+    const name = `${crypto.randomUUID()}.${image.ext}`;
+    const db = await this.db();
+    const { error } = await db.storage.from('media').upload(name, image.blob, { contentType: image.blob.type, upsert: false, cacheControl: '3600' });
+    if (error) {
+      throw new MediaError(`The image could not be uploaded: ${error.message}`);
+    }
+    this.notify();
+    return name;
+  }
+
+  async getMediaUrls(viewer: Viewer, names: string[]): Promise<Record<string, string>> {
+    requireViewer(viewer);
+    return this.signMedia('owner', names);
+  }
+
+  async getSharedMediaUrls(names: string[]): Promise<Record<string, string>> {
+    return this.signMedia('shared', names);
+  }
+
+  /** Signed URLs for the names Storage lets this session read; refused names are left out. */
+  private async signMedia(scope: string, names: string[]): Promise<Record<string, string>> {
+    const valid = [...new Set(names)].filter((name) => MEDIA_NAME.test(name));
+    const now = Date.now();
+    const urls: Record<string, string> = {};
+    const missing: string[] = [];
+    for (const name of valid) {
+      const cached = this.signed.get(`${scope}:${name}`);
+      if (cached && cached.expires - now > 5 * 60 * 1000) {
+        urls[name] = cached.url;
+      } else {
+        missing.push(name);
+      }
+    }
+    if (missing.length > 0) {
+      const db = await this.db();
+      const { data, error } = await db.storage.from('media').createSignedUrls(missing, MEDIA_URL_SECONDS);
+      if (error) {
+        throw new Error(error.message);
+      }
+      for (const item of data ?? []) {
+        if (item.path && item.signedUrl && !item.error) {
+          urls[item.path] = item.signedUrl;
+          this.signed.set(`${scope}:${item.path}`, { url: item.signedUrl, expires: now + MEDIA_URL_SECONDS * 1000 });
+        }
+      }
+    }
+    return urls;
+  }
+
+  async listMedia(viewer: Viewer): Promise<MediaFile[]> {
+    requireViewer(viewer);
+    const db = await this.db();
+    const rows = check<Array<{ name: string; size: number; created_at: string }>>(await db.rpc('list_media'));
+    return rows.map((row) => ({ name: row.name, size: Number(row.size), createdAt: row.created_at }));
+  }
+
+  async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {
+    requireViewer(viewer);
+    const valid = names.filter((name) => MEDIA_NAME.test(name));
+    if (valid.length === 0) {
+      return;
+    }
+    const db = await this.db();
+    // Through the Storage API, which removes the file too; deleting rows in SQL would leave the files behind.
+    const { error } = await db.storage.from('media').remove(valid);
+    if (error) {
+      throw new Error(error.message);
+    }
+    valid.forEach((name) => {
+      this.signed.delete(`owner:${name}`);
+      this.signed.delete(`shared:${name}`);
+    });
+    this.notify();
   }
 
   async getShared(token: string): Promise<SharedView | null> {

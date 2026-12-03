@@ -7,6 +7,7 @@ export const SESSION_STORAGE_KEY = 'learning_hub_session';
 export const PREFS_STORAGE_KEY = 'learning_hub_prefs';
 export const DATA_BACKUP_STORAGE_KEY = 'learning_hub_data_backup';
 export const DRAFTS_STORAGE_KEY = 'learning_hub_drafts';
+export const MEDIA_STORAGE_KEY = 'learning_hub_media';
 
 /** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
 export class StoredDataError extends Error {}
@@ -210,4 +211,25 @@ export function writeDraft(key: string, draft: DraftBackup | null): void {
   } catch {
     // shortcut: over quota (very large boards) means no backup for this save; upgrade to IndexedDB if that matters.
   }
+}
+
+/** Local demo images: name → { dataUrl, size, createdAt }. Unreadable data reads as empty. */
+export interface LocalMediaEntry {
+  dataUrl: string;
+  size: number;
+  createdAt: string;
+}
+
+export function readLocalMedia(): Record<string, LocalMediaEntry> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(MEDIA_STORAGE_KEY) ?? '{}');
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, LocalMediaEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Throws when the browser's storage is full; the caller reports it. */
+export function writeLocalMedia(media: Record<string, LocalMediaEntry>): void {
+  window.localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify(media));
 }

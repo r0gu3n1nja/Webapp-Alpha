@@ -462,3 +462,44 @@ describe('note anchors', () => {
     expect(migrated.notes[1].anchor).toEqual(anchor);
   });
 });
+
+describe('local media (demo)', () => {
+  const N = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}.webp`;
+  const webp = (size: number) => ({ blob: new Blob([new Uint8Array(size)], { type: 'image/webp' }), ext: 'webp' as const });
+
+  it('stores, lists, serves and deletes the Owner\'s images', async () => {
+    const name = await store.uploadMedia(OWNER, webp(10));
+    expect(name).toMatch(/^[0-9a-f-]{36}\.webp$/);
+    expect(await store.listMedia(OWNER)).toEqual([{ name, size: 10, createdAt: expect.any(String) }]);
+    const urls = await store.getMediaUrls(OWNER, [name, N(99)]);
+    expect(Object.keys(urls)).toEqual([name]);
+    expect(urls[name]).toBe(`data:image/webp;base64,${btoa('\0'.repeat(10))}`);
+    await store.deleteMedia(OWNER, [name]);
+    expect(await store.listMedia(OWNER)).toEqual([]);
+  });
+
+  it('refuses a signed-out viewer (Supabase RLS also refuses strangers)', async () => {
+    await expect(store.uploadMedia(null, webp(10))).rejects.toThrow();
+    await expect(store.listMedia(null)).rejects.toThrow();
+    await expect(store.getMediaUrls(null, [])).rejects.toThrow();
+    await expect(store.deleteMedia(null, [])).rejects.toThrow();
+  });
+
+  it('serves anonymous viewers only images that something shared references', async () => {
+    const shared = await store.uploadMedia(OWNER, webp(10));
+    const hidden = await store.uploadMedia(OWNER, webp(10));
+    const topic = await store.createTopic(OWNER, { name: 'T', description: '', color: '#14B8A6', visibility: 'link' });
+    const page = await store.createPage(OWNER, { topicId: topic.id, title: 'P', contentMd: `![a](media:${shared})` });
+    await store.updatePage(OWNER, topic.id, page.id, { visibility: 'link' });
+    await store.createNote(OWNER, { title: 'n', contentMd: `![b](media:${hidden})` });
+    expect(Object.keys(await store.getSharedMediaUrls([shared, hidden]))).toEqual([shared]);
+    await store.updatePage(OWNER, topic.id, page.id, { visibility: 'private' });
+    expect(await store.getSharedMediaUrls([shared, hidden])).toEqual({});
+  });
+
+  it('keeps the demo under about 3 MB of image data', async () => {
+    await store.uploadMedia(OWNER, webp(1_500_000)); // ≈ 2 M data-URL characters
+    await expect(store.uploadMedia(OWNER, webp(1_500_000))).rejects.toThrow('about 3 MB');
+    expect(await store.listMedia(OWNER)).toHaveLength(1);
+  });
+});

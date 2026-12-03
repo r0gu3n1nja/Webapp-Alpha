@@ -1,12 +1,14 @@
 import { AlertTriangle, ArrowLeftRight, Lightbulb } from 'lucide-react';
-import { Children, createContext, isValidElement, useContext, useMemo } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import type { Components, ExtraProps } from 'react-markdown';
 import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { InternalLinkResolver } from '../hooks/useInternalLinkResolver';
+import { readMediaSrc } from '../data/media';
 import { readItemBlock } from '../utils/itemBlock';
+import { remarkBrToBreak } from '../utils/markdownBreaks';
 import { CodeBlock } from './CodeBlock';
 import { ItemEmbed } from './ItemEmbed';
 import type { EmbedSource } from './ItemEmbed';
@@ -18,6 +20,31 @@ interface MarkdownRendererProps {
   resolveInternalLink?: InternalLinkResolver;
   /** Renders snippet/board blocks; without it they show as plain links. */
   embedSource?: EmbedSource;
+  /** URLs for stored images (`media:<name>`); without it, or when it gives nothing, they show as unavailable. */
+  mediaSource?: (name: string) => Promise<string | undefined>;
+}
+
+/** react-markdown drops unknown schemes; let well-formed `media:` references through to the img component. */
+const urlTransform = (url: string) => (readMediaSrc(url) ? url : defaultUrlTransform(url));
+
+function MediaImage({ name, alt, source }: { name: string; alt: string; source?: (name: string) => Promise<string | undefined> }) {
+  const [url, setUrl] = useState<string | null | undefined>(source ? undefined : null);
+  useEffect(() => {
+    let live = true;
+    setUrl(source ? undefined : null);
+    void source?.(name).then((next) => live && setUrl(next ?? null));
+    return () => {
+      live = false;
+    };
+  }, [name, source]);
+  if (url) {
+    return <img src={url} alt={alt} className={styles.image} loading="lazy" />;
+  }
+  return (
+    <span className={styles.imagePlaceholder} role="img" aria-label={alt || 'Image'} aria-busy={url === undefined}>
+      {url === undefined ? 'Loading image…' : `Image unavailable${alt ? `: ${alt}` : ''}`}
+    </span>
+  );
 }
 
 type CalloutKind = 'tip' | 'warning' | 'analogy';
@@ -130,6 +157,7 @@ export function MarkdownRenderer({
   emptyPlaceholder = 'No content on this page yet.',
   resolveInternalLink,
   embedSource,
+  mediaSource,
 }: MarkdownRendererProps) {
   const embeds = useMemo(
     () => (resolveInternalLink && embedSource ? { resolve: resolveInternalLink, source: embedSource } : null),
@@ -222,6 +250,10 @@ export function MarkdownRenderer({
       },
 
       img({ src, alt, ...rest }) {
+        const media = readMediaSrc(typeof src === 'string' ? src : undefined);
+        if (media) {
+          return <MediaImage name={media} alt={alt ?? ''} source={mediaSource} />;
+        }
         return (
           <img
             src={src}
@@ -266,7 +298,7 @@ export function MarkdownRenderer({
         );
       },
     }),
-    [resolveInternalLink],
+    [resolveInternalLink, mediaSource],
   );
 
   if (!content.trim()) {
@@ -276,7 +308,7 @@ export function MarkdownRenderer({
   return (
     <div className={styles.markdown}>
       <EmbedContext.Provider value={embeds}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBrToBreak]} components={components} urlTransform={urlTransform}>
           {content}
         </ReactMarkdown>
       </EmbedContext.Provider>

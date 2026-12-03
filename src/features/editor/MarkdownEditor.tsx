@@ -21,7 +21,9 @@ import { useAuth } from '../../auth/AuthContext';
 import { ItemEmbed } from '../../components/ItemEmbed';
 import type { EmbedSource } from '../../components/ItemEmbed';
 import { useToast } from '../../context/ToastContext';
+import { batchMediaUrls, mediaSrc } from '../../data/media';
 import { dataStore } from '../../data/store';
+import { compressImage } from '../../utils/imageCompress';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { InternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { ItemBlock, ItemBlockKind } from '../../utils/itemBlock';
@@ -134,7 +136,7 @@ function slashCommands(topicId: string | undefined): SlashCommand[] {
     { id: 'warning', label: 'Warning callout', keywords: 'callout caution', run: (e) => insertCallout(e, 'Warning:') },
     { id: 'analogy', label: 'Splunk analogy callout', keywords: 'callout', run: (e) => insertCallout(e, 'Splunk analogy:') },
     { id: 'divider', label: 'Divider', keywords: 'hr rule line', run: (e) => void call(e, insertHrCommand.key) },
-    { id: 'image', label: 'Image by URL', keywords: 'picture img', run: (_e, pos) => ({ type: 'image', pos }) },
+    { id: 'image', label: 'Image', keywords: 'picture img upload photo screenshot url', run: (_e, pos) => ({ type: 'image', pos }) },
     ...(topicId ? [{ id: 'page', label: 'Page', keywords: 'new subpage link', run: (_e: Editor, pos: number) => ({ type: 'page' as const, pos }) }] : []),
     { id: 'snippet', label: 'Snippet', keywords: 'embed code', run: (_e, pos) => ({ type: 'pick', kind: 'snippet', pos }) },
     { id: 'whiteboard', label: 'Whiteboard', keywords: 'board embed drawing', run: (_e, pos) => ({ type: 'pick', kind: 'whiteboard', pos }) },
@@ -179,9 +181,30 @@ export default function MarkdownEditor({
   const matches = slash ? filterCommands(commands, slash.query) : [];
   const menuOpen = matches.length > 0;
 
+  const mediaUrl = useMemo(() => batchMediaUrls((names) => dataStore.getMediaUrls(effectiveViewer, names)), [effectiveViewer]);
+
+  /** Compresses and stores the image, then inserts `![alt](media:<name>)` at `pos`. */
+  const uploadImage = async (file: File, alt: string, pos: number) => {
+    const name = await dataStore.uploadMedia(effectiveViewer, await compressImage(file));
+    insertMarkdownAt(pos, `![${alt || 'Image'}](${mediaSrc(name)})`, false);
+  };
+
+  // shortcut: pasted/dropped images go where the caret or drop point was when they arrived; text typed
+  // meanwhile can shift that spot. Track the position through transactions if that matters.
+  const uploadDropped = async (files: File[], pos: number) => {
+    for (const file of files) {
+      showToast('Uploading image…', 'info');
+      try {
+        await uploadImage(file, file.name.replace(/\.[^.]*$/, '').replace(/[[\]\\]/g, '').trim() || 'Image', pos);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'The image could not be uploaded.', 'error');
+      }
+    }
+  };
+
   // Latest values for the editor's callbacks, which are bound once per editor.
-  const latest = useRef({ onChange, onSaveAsSnippet, matches, active, slash, annotations });
-  latest.current = { onChange, onSaveAsSnippet, matches, active, slash, annotations };
+  const latest = useRef({ onChange, onSaveAsSnippet, matches, active, slash, annotations, mediaUrl, uploadDropped });
+  latest.current = { onChange, onSaveAsSnippet, matches, active, slash, annotations, mediaUrl, uploadDropped };
 
   const source = useMemo<EmbedSource>(
     () => ({
@@ -234,6 +257,8 @@ export default function MarkdownEditor({
       portals: host,
       onChange: (markdown) => latest.current.onChange(markdown),
       annotations: () => latest.current.annotations,
+      mediaUrl: (name) => latest.current.mediaUrl(name),
+      onImageFiles: (files, pos) => void latest.current.uploadDropped(files, pos),
       onSlash: (state) => {
         if (state && dismissedAt.current === state.from) {
           return;
@@ -435,6 +460,11 @@ export default function MarkdownEditor({
         open={modal?.type === 'image'}
         onClose={closeModal}
         onInsert={(markdown) => modal && insertMarkdownAt(modal.pos, markdown, false)}
+        onUpload={async (file, alt) => {
+          if (modal) {
+            await uploadImage(file, alt, modal.pos);
+          }
+        }}
       />
       <PageTitleModal
         open={modal?.type === 'page'}

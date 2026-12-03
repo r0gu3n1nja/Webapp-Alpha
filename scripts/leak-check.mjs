@@ -34,9 +34,19 @@ const base = (n, visibility, shareToken) => ({
 const TOK = { topic: id(901), snippet: id(902), board: id(903) };
 const linkTopic = { ...base(1, 'link', TOK.topic), name: 'LINK-topic', description: 'LINK-topic-description', color: '#14B8A6', icon: 'shield', order: 0 };
 const privTopic = { ...base(2, 'private'), name: 'PRIVATE-topic', description: 'PRIVATE-topic-description', color: '#DC2626', icon: 'lock', order: 1 };
-const privPageInLink = { ...base(12, 'private'), topicId: linkTopic.id, title: 'PRIVATE-page-in-link-topic', contentMd: 'PRIVATE-body', order: 1 };
+// Stored images (local demo: data URLs in learning_hub_media). SHARED is on a link page; HIDDEN only on a
+// private page and in a note, so no anonymous view may ever carry its bytes.
+const MEDIA_SHARED = '0000a000-0000-4000-8000-00000000f001.webp';
+const MEDIA_HIDDEN = '0000a000-0000-4000-8000-00000000f002.webp';
+const MEDIA_SHARED_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAIAAAB2XpiaAAAADUlEQVR4nGMQ2bEMjgAjWQXJKor6ZgAAAABJRU5ErkJggg==';
+const MEDIA_HIDDEN_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAIAAAB2XpiaAAAADUlEQVR4nGN47+ICRwAozwXdPKVQgAAAAABJRU5ErkJggg==';
+const MEDIA = {
+  [MEDIA_SHARED]: { dataUrl: MEDIA_SHARED_URL, size: 70, createdAt: '2026-01-01T00:00:00.000Z' },
+  [MEDIA_HIDDEN]: { dataUrl: MEDIA_HIDDEN_URL, size: 70, createdAt: '2026-01-01T00:00:00.000Z' },
+};
+const privPageInLink = { ...base(12, 'private'), topicId: linkTopic.id, title: 'PRIVATE-page-in-link-topic', contentMd: `PRIVATE-body\n\n![PRIVATE-img](media:${MEDIA_HIDDEN})`, order: 1 };
 const privPage = { ...base(13, 'link'), topicId: privTopic.id, title: 'PRIVATE-page-in-private-topic', contentMd: 'PRIVATE-body-2', order: 0 };
-const note = { ...base(21), title: 'PRIVATE-note', contentMd: `PRIVATE-note-body [x](/topics/${privTopic.id})`, tags: ['PRIVATE-tag'], topicId: linkTopic.id, pageId: id(11) };
+const note = { ...base(21), title: 'PRIVATE-note', contentMd: `PRIVATE-note-body [x](/topics/${privTopic.id}) ![PRIVATE-note-img](media:${MEDIA_HIDDEN})`, tags: ['PRIVATE-tag'], topicId: linkTopic.id, pageId: id(11) };
 // Anchored on LINK-page-2's text: the Owner sees a highlight, a share view sees nothing of it.
 // (LINK-page has reference links, so it opens in raw Markdown, where there are no highlights.)
 const inlineNote = { ...base(22), title: 'PRIVATE-inline-note', contentMd: 'PRIVATE-inline-body', tags: [], topicId: linkTopic.id, pageId: id(14), anchor: { quote: 'second', prefix: '', suffix: '' } };
@@ -67,7 +77,8 @@ const linkPage = {
     `[PRIVATE-j]: /topics/${id(1)}/${id(14)}`,
   ].join('\n'),
 };
-const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second', order: 2 };
+// Stored HTML line breaks (older editor output) must render as breaks, never as literal "<br />" text.
+const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: `second<br />LINK-after-br<br>more\n\n<br />\n\nlast\n\n![LINK-img](media:${MEDIA_SHARED})`, order: 2 };
 const embedsPage = {
   ...base(15, 'link'), topicId: linkTopic.id, title: 'LINK-embeds-page', order: 3,
   contentMd: [
@@ -123,7 +134,7 @@ const SHARE_ROUTES = [
   [T, [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, embedsPage.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title]],
   [`${T}/pages/${embedsPage.id}`, [embedsPage.title, linkSnippet.title, 'LINK-code', boardOnLinkPage.title, boardOnPrivPage.title, 'Unavailable item']],
   [`${T}/pages/${linkPage.id}`, [linkPage.title, linkPage2.title, 'LINK-page-body', 'Unavailable item']],
-  [`${T}/pages/${linkPage2.id}`, [linkPage2.title]],
+  [`${T}/pages/${linkPage2.id}`, [linkPage2.title, 'LINK-after-br']],
   [`${T}/pages/${privPageInLink.id}`, null],
   [`${T}/pages/${privPage.id}`, null],
   [`${T}/snippets/${linkSnippet.id}`, [linkSnippet.title, 'LINK-code', 'Unavailable item']],
@@ -169,14 +180,15 @@ async function snapshot(page) {
 async function newPage(browser, { envelope, session }) {
   const context = await browser.newContext();
   await context.addInitScript(
-    ([data, sess]) => {
+    ([data, sess, media]) => {
       if (sessionStorage.getItem('leak-seeded')) return; // seed once per tab, then let the app own storage
       sessionStorage.setItem('leak-seeded', '1');
       localStorage.clear();
       localStorage.setItem('learning_hub_data', JSON.stringify(data));
+      localStorage.setItem('learning_hub_media', JSON.stringify(media));
       if (sess !== undefined) localStorage.setItem('learning_hub_session', JSON.stringify(sess));
     },
-    [envelope, session],
+    [envelope, session, MEDIA],
   );
   const page = await context.newPage();
   page.on('request', (request) => {
@@ -201,6 +213,7 @@ async function checkPayloads() {
     if (json.includes('PRIVATE-')) fail(`${name} payload carries PRIVATE- text: ${json.match(/PRIVATE-[\w-]*/)[0]}`);
     for (const hidden of hiddenIds) if (json.includes(hidden)) fail(`${name} payload carries hidden id ${hidden}`);
     if (/"(anchor|quote|notes)"/.test(json)) fail(`${name} payload carries a note or anchor`);
+    if (json.includes(MEDIA_HIDDEN)) fail(`${name} payload names an image that only private items use`);
   }
   if (payloads.filter(([, payload]) => payload).length !== 5) fail('positive control: expected 3 share views and 2 shared boards');
 }
@@ -234,6 +247,7 @@ async function run() {
           await page.keyboard.press('Escape');
         }
         if (seen.includes('PRIVATE-')) fail(`anonymous ${route} shows PRIVATE- text: ${seen.match(/PRIVATE-[\w-]*/)[0]}`);
+        if (seen.includes(MEDIA_HIDDEN_URL) || seen.includes(MEDIA_HIDDEN)) fail(`anonymous ${route} carries the private image`);
         if (/data-note-id|page-notes-drawer|Add note/.test(seen)) fail(`anonymous ${route} shows inline-note UI`);
         for (const title of expected ?? []) if (!seen.includes(title)) fail(`anonymous ${route} is missing "${title}"`);
         if (!expected && !seen.includes('Not available')) fail(`anonymous ${route} does not say "Not available"`);
@@ -253,6 +267,13 @@ async function run() {
         const extra = controls.buttons.filter((text) => !/^(Copy|Copied)$/.test(text));
         if (extra.length) fail(`anonymous ${route} has buttons besides Copy: ${extra.join(', ')}`);
         if (controls.appLinks.length) fail(`anonymous ${route} links into the app: ${controls.appLinks.join(', ')}`);
+        if (route === `${T}/pages/${linkPage2.id}`) {
+          const shown = await page.$$eval('article img', (imgs) => imgs.map((img) => [img.getAttribute('src'), img.naturalWidth]));
+          if (!shown.some(([src, width]) => src === MEDIA_SHARED_URL && width > 0)) fail(`${route}: the shared image did not render (${JSON.stringify(shown)})`);
+          const text = await page.evaluate(() => document.body.innerText);
+          if (/<br/i.test(text)) fail(`${route} shows a literal <br> tag`);
+          if ((await page.locator('article br').count()) < 3) fail(`${route}: stored <br> did not render as line breaks`);
+        }
         if (route === `${T}/pages/${linkPage.id}`) {
           for (const href of SHARED_LINKS) if (!seen.includes(`href="${href}"`)) fail(`shared page link to ${href} missing`);
         }
@@ -287,6 +308,11 @@ async function run() {
       let everything = '';
       for (const route of APP_ROUTES) {
         await page.goto(ORIGIN + route);
+        if (route === `/topics/${linkTopic.id}/${privPageInLink.id}`) {
+          const img = page.locator(`img[data-media="${MEDIA_HIDDEN}"]`);
+          await img.waitFor({ timeout: 15000 }).catch(() => {});
+          if ((await img.getAttribute('src').catch(() => null)) !== MEDIA_HIDDEN_URL) fail('positive control: the Owner does not see the private image in the editor');
+        }
         if (route === `/topics/${linkTopic.id}/${linkPage2.id}`) {
           const mark = page.locator(`[data-note-id="${inlineNote.id}"]`);
           await mark.waitFor({ timeout: 15000 }).catch(() => fail('positive control: owner page shows no inline-note highlight'));

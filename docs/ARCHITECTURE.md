@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase6d-inline-notes` (PR 6d). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase7-images` (PR 7). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,8 +8,8 @@ Snapshot of the code on branch `phase6d-inline-notes` (PR 6d). The sections from
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 159 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
-| `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 371 kB / 115 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
+| `npm test` (Vitest) | 205 tests pass, 14 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom). `supabaseStore.test.ts` (14 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm run build` | Passes. Main chunk 335 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 379 kB / 118 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
 ## Folder map
@@ -26,7 +26,8 @@ src/
   data/
     store.ts            DataStore interface, LocalStorageStore, backend selection (VITE_DATA_BACKEND)
     supabaseStore.ts    SupabaseStore: row mapping, queries, import (supabase-js via import())
-    envelope.ts         localStorage read/write, schema v1→v2 migration, session, prefs, draft backups
+    envelope.ts         localStorage read/write, schema v1→v2 migration, session, prefs, draft backups, local demo images
+    media.ts            media: references, limits, isMediaShared (twin of the storage policy), unused files, batched URL lookups
     drafts.ts           saveWithDraft / takeDraft (M6)
     ownerImport.ts      backup file parsing + validation for the one-time Owner import
     queries.ts          read-side helpers: progress summaries, authorized search
@@ -42,7 +43,7 @@ src/
   features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
   features/editor/      MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown, slash menu, portal node views), milkdownSetup, markdownStyle, EditorModals
-  utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection
+  utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection, imageCompress (browser re-encode), markdownBreaks (<br> → line break)
   styles/               tokens.css (3 themes), global.css
 ```
 
@@ -82,12 +83,13 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
 | Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard`, `updateWhiteboard`, `deleteWhiteboard` |
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
+| Media (PR 7) | `uploadMedia(viewer, compressed)` → file name; `getMediaUrls(viewer, names)` (Owner; signed 1 h or data URLs); `getSharedMediaUrls(names)` (anyone; only images something currently shared references); `listMedia`; `deleteMedia` |
 | Share (anonymous) | `getShared(token)` → `SharedView \| null`; `getSharedBoard(token, boardId)` → `SharedBoard \| null` |
 | Other | `search`, `importBackup` (Supabase only), `resetDemoData` and `recoverUnreadableData` (local only), `subscribe` |
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
-**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, sidebarCollapsed, notesDrawerOpen }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
+**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, sidebarCollapsed, notesDrawerOpen }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends), `learning_hub_media` (local demo images: `{ name: { dataUrl, size, createdAt } }`, capped at 3,000,000 data-URL characters). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
 
 `localStorage` is referenced only in `src/data/envelope.ts` (and inside supabase-js). UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
 
@@ -371,6 +373,7 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D6 | PR 6 Notion-like editor: Markdown stays the stored format; compare Milkdown, TipTap + Markdown extension, BlockNote (round-trip, React 19, bundle, licence); no paid add-ons. Scope updated 2026-12-02 (D7). |
 | D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
 | D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b)). |
+| D10 | PR 7 decisions (2026-12-03): images follow "currently shared", not the share token (after a rotation an old viewer who kept a file name can still sign it while the page stays shared; names are random UUIDs; unsharing the page or removing the image ends it). Signed URLs live 1 hour. The local demo keeps images in a separate key, capped at about 3 MB. The weekly backup holds no image files (accepted); **export images** joins PR 8. |
 | D9 | Revised order after PR 6 (2026-12-02, replaces 6b → 7 → 8 → 9): **6a-fix** Create new in the editor pickers → **6b** security S1, before any share link is sent → **6c** layout (icon-rail sidebar, page switcher in the heading, completion icon by the title) → **6d** inline notes anchored by quote + prefix/suffix in `notes.anchor` (page Markdown never changed) → **7** images in Storage, then search and settings, then polish last. Scope of each: `docs/SPEC.md` → "Revised order after PR 6"; summary in [Roadmap after PR 6](#roadmap-after-pr-6-decided-2026-12-02). |
 
 ### PR 5a — schema, RLS, share functions, tests (app unchanged)
@@ -606,8 +609,8 @@ PR 6 is merged (#11) and checked on production. Next PRs, in order, each branche
 | 6a-fix | Create new in the `/snippet` and `/whiteboard` pickers; richer picker rows | `EditorModals` / `MarkdownEditor` only; uses existing `createSnippet`, `createWhiteboard`, `getWhiteboard`. No schema change |
 | 6b | *(built, PR open)* S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b) and [PR 6b status](#pr-6b-status-built) |
 | 6c | *(built, PR open)* Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
-| 6d | *(built, PR open)* Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | See [PR 6d status](#pr-6d-status-built) |
-| 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9). Polish (9) also gets: reuse `PageSwitcher` on the share page (shared pages only, no badges/checks/+ New page); the one-frame flash of the saved sidebar state and theme on load (both prefs are read async after first paint; accepted in 6c); the share page shows a page's title twice (the page heading plus the content's own first heading, pre-existing). |
+| 6d | *(merged, #15)* Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | See [PR 6d status](#pr-6d-status-built) |
+| 7 | *(built, PR open)* Images in Storage, see [PR 7 status](#pr-7-status-built); then search and settings (+ export images); then polish last | Unchanged from the earlier plan (PRs 7, 8, 9). Polish (9) also gets: reuse `PageSwitcher` on the share page (shared pages only, no badges/checks/+ New page); the one-frame flash of the saved sidebar state and theme on load (both prefs are read async after first paint; accepted in 6c); the share page shows a page's title twice (the page heading plus the content's own first heading, pre-existing). From 6d: on a phone the quote stays selected after adding a note, so a tap on it opens the OS selection menu instead of the note (clear the selection after adding); the "Add note" bubble and the hover card hide on scroll instead of following the text (`shortcut:` comment in `InlineNotes.tsx`). |
 
 ### PR 6a-fix status (built)
 
@@ -734,6 +737,50 @@ Branch `phase6d-inline-notes`, one commit per concern. Decisions (2026-12-03): e
 
 **Not verified here**: Supabase mode in a browser (no local stack; the new code only calls existing `createNote` / `updateNote` / `deleteNote` with the mapped column). Real long-press selection handles on a phone (emulation sets the selection by script; check on a device). Screen-reader pass. The bubble and hover card hide on scroll instead of following the text (`shortcut:` comment). Highlights are not shown in raw Markdown mode. A tap on text that is still selected (right after adding a note) goes to the phone's selection menu, not the note.
 
+### PR 7 status (built)
+
+Branch `phase7-images`, one commit per concern. Decisions: [D10](#owner-decisions).
+
+| Area | Built |
+|---|---|
+| Line breaks (first code commit) | Shift+Enter inside a line was already written as backslash-newline. The literal `<br />` on share pages came from stored HTML breaks (older content and Milkdown's empty-line placeholder), which react-markdown shows as text because raw HTML is off. `utils/markdownBreaks.ts` `brToBreak` turns `<br>` / `<br />` HTML nodes into mdast breaks: the renderer converts all of them (a lone one becomes an empty paragraph, i.e. a blank line); the editor converts inline ones on load, so they are written back as backslash-newline, and leaves its own empty-line placeholder and table cells alone (a GFM row can't hold a backslash break); `keepsStructure` applies the same transform so such content doesn't drop to raw Markdown |
+| Schema | Migration `20261204120000_media_bucket.sql`: bucket `media` (private, 2097152 bytes, WebP/JPEG). Policies on `storage.objects`: `media_owner_insert` (Owner, name `<uuid>.(webp\|jpg)` at the root), `media_owner_select` / `media_owner_delete` (Owner's own files), `media_shared_select` (`anon`, `authenticated`: `private.media_is_shared(name)`); no update policy (no overwrite). `private.media_is_shared` (security definer, `search_path = ''`) is in a schema the Data API doesn't expose; `anon`/`authenticated` may execute it only because the policy runs as them. `public.list_media()` (invoker, so RLS applies; Owner's files with size) for Settings; `anon` has no execute (Supabase grants new public functions to `anon` by default, so it is revoked explicitly). CI's `supabase` job now starts `storage-api` |
+| Files | `<uuid>.webp\|jpg` at the bucket root, no owner id (paths appear in shared Markdown). Markdown: `![alt](media:<name>)` |
+| Compression | `utils/imageCompress.ts`: PNG/JPEG/WebP/GIF in (≤ 40 MB), `createImageBitmap` with EXIF orientation, ≤ 1600px, WebP 0.82 → 0.7 → 0.6, then 75 % and 50 % size, until ≤ 2 MB; JPEG on white where the browser returns PNG for WebP (Safari). Always re-encoded (drops EXIF/GPS) |
+| Store | `uploadMedia` (Supabase: 1 GB quota checked from `list_media` first; `upsert: false`), `getMediaUrls` / `getSharedMediaUrls` (`createSignedUrls`, 1 h, cached until 5 minutes before expiry; names Storage refuses are left out), `listMedia`, `deleteMedia` (Storage API, never SQL: Storage refuses direct deletes and would keep the file). Local demo: data URLs in `learning_hub_media`; shared lookups follow `isMediaShared` |
+| Editor | `/image` → Upload (file or drop, alt) or By URL (`NoteInsertImageModal`). Pasted/dropped image files → compress → upload → `![<file name>](media:…)` after the current block (`shortcut:` the position is taken when the file arrives). Image node view: `media:` sources load through `getMediaUrls` (one batched request per tick, `batchMediaUrls`), never the raw `media:` src; refused ones show "(unavailable)" in the alt |
+| Renderer | `MarkdownRenderer` `mediaSource`: a `urlTransform` lets only well-formed `media:` sources through react-markdown's filter; `MediaImage` shows the signed URL, or "Image unavailable: <alt>" (no source, or refused). Share pages pass `getSharedMediaUrls`. The unreachable non-owner branches (note, snippet, page readers) pass none and show the placeholder |
+| Settings | `MediaStorageCard`: themed `<meter>` against 1 GB (local: ≈ 2 MB of images), count, unused images (no page, note or snippet description refers to them, older than 24 h) with a confirmed "Delete unused" |
+
+**Verified**
+
+- Unit (Vitest): `roundTrip` (Shift+Enter → backslash-newline; stored `<br>` variants load as hard breaks and are written as backslash-newline; empty-line placeholder, a `<br>` in a table cell and other HTML kept; `media:` byte-exact; node view uses the resolved URL and never the `media:` src; paste/drop hand image files to the host and insert nothing); `MarkdownRenderer` (`<br>` forms render as breaks, never tag text; raw HTML stays off; `media:` via the source, refused → placeholder, no source → placeholder with no request; malformed `media:` and `javascript:` blocked); `media` (reference parsing, `isMediaShared` cases, unused files with the 24 h grace, batching); `imageCompress` (fit, step order, give-up, refused types); `store` (local media: store/list/serve/delete, signed-out refused, shared lookups follow sharing, the 3 MB cap).
+- pgTAP (local PostgreSQL 16 + pgTAP with a stub of the Supabase roles, `auth`, `storage`, the default `anon` function grant and Storage's delete guard; CI runs the real stack): 8 files, 187 assertions. New `60_media` (25): bucket settings, exactly four policies, anon and stranger see only files referenced by a link page in a link topic or a link snippet (not a private page, a private topic, a note, a private snippet or an unreferenced file), no anon/stranger upload, `list_media` empty for the stranger and refused to anon, Owner upload rules (uuid names, no folders, media bucket only), no overwrite, unsharing/removing ends access and sharing a topic opens its link pages, `media_is_shared` refuses malformed names. `00_structure` (+1): `private` holds only `media_is_shared`, security definer with `search_path` pinned; `list_media` is the only new function `authenticated` may run.
+- Contract (CI): upload, list with size, Owner signed URL downloads, no public URL, PNG/over-2 MB/overwrite/folder refused, anon signs only while a link page references the file (not after it goes private, not from a note), stranger can't upload, sign, list or delete, Owner delete removes the file, no owner id in the `get_shared` body.
+- API check (CI, raw HTTP to Storage): the same rules through `/storage/v1` (upload, sign, public, authenticated download, list, delete) for anon, stranger and Owner.
+- Leak check: a shared image renders on the anonymous share page; an image used only by a private page and a note never appears in a payload or an anonymous page (name or bytes); the Owner's editor shows it (positive control); a stored-`<br>` page shows breaks and no tag text. Passes (21 share routes, 22 app routes).
+- Browser (production build, local mode, Chromium): `/image` upload of a 3000×2000 PNG (18 MB) → 1600×1067 WebP, 1.0 MB, about 0.8 s; paste of a PNG; both shown after reload; Settings usage, unused detection (an over-a-day-old unused file listed, a fresh one not) and Delete unused; Cyber Lab and Cyber Blueprint. Requests only to the app origin and Google Fonts; no console errors.
+
+**Mutation checks** (each applied alone, then reverted)
+
+| Mutation | Caught by |
+|---|---|
+| SQL: shared policy ignores the topic's visibility | pgTAP 60: 3 |
+| SQL: notes count as shared | pgTAP 60: 4 |
+| SQL: insert policy without the name pattern | pgTAP 60: 4 |
+| SQL: an update policy added | pgTAP 60: 2 |
+| SQL: bucket public | pgTAP 60: 1 |
+| SQL: `list_media` left executable by anon (Supabase's default grant) | pgTAP 00: 1, 60: 1 (and CI caught it on the first push) |
+| TS: renderer without `brToBreak` | Vitest `MarkdownRenderer`: 4; leak check: 2 |
+| TS: editor without the `<br>` plugin | Vitest `roundTrip`: 4 |
+| TS: `isMediaShared` ignores the topic's visibility | Vitest `media`: 1 |
+| TS: `findUnusedMedia` without the 24 h grace | Vitest `media`: 1 |
+| TS: share page passes no media source | Leak check: 1 |
+| TS: renderer without the `media:` URL filter | Vitest `MarkdownRenderer`: 2 |
+| TS: local `getSharedMediaUrls` ignores sharing | Vitest `store`: 1 |
+
+**Not verified here**: Supabase mode in a browser (no local stack in this container; the data path is covered by the contract test and API check in CI). Safari's JPEG fallback (needs a real Safari). Real phone paste/drop. The 1 GB quota is a client-side check only (`shortcut:` comment); a policy can't see a file's size. A CSP (PR 9) must allow `img-src` for the Supabase host and `data:` (local demo). Signed URLs already handed out keep working until they expire (up to 1 hour) after a page is unshared. `media_is_shared` reads the raw stored Markdown, so an image on a shared page whose text fails `get_shared`'s sanitizer closed is still signable (its name only appears in that page).
+
 ### S1. Raw Markdown in the share bundle (fixed in PR 6b)
 
 **Fixed in PR 6b** with option 1 (decided 2026-12-03), extended to kept links: see [PR 6b status](#pr-6b-status-built). The text below is the original finding.
@@ -772,7 +819,7 @@ Every external setting the code depends on. **No secret values here.** "Done" = 
 | First Owner sign-in | The app on Production, after the flag redeploy (step 5) | Magic link to the Owner's email, opened in the same browser | 5b | Later |
 | Project URL + anon (or publishable) key | Project Settings → API Keys | `https://<ref>.supabase.co`; public key | 5b, 7 | Done (in Vercel) |
 | Session pooler connection string | Connect → Session pooler | `postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres` (IPv4) | 7 | Later |
-| Storage bucket `media` | Storage | Created by a PR 7 migration: private, 2 MB, image types | 7 | Later |
+| Storage bucket `media` | Storage → Buckets | Created by the PR 7 migration on merge: private, 2 MB, `image/webp` + `image/jpeg`; four policies on `storage.objects` (`media_owner_insert/select/delete`, `media_shared_select`). Nothing to set by hand; check it is listed as private after merge | 7 | After merge |
 | Usage | Organization → Usage | Watch DB (500 MB), Storage (1 GB), egress (5 GB) | ongoing | — |
 | **Never** | — | Don't use the `service_role` key anywhere; don't run `supabase config push` against production (`config.toml` is local-only) | all | — |
 
