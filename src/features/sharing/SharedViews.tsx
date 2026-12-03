@@ -8,6 +8,7 @@ import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { PhasePlaceholder } from '../../components/PhasePlaceholder';
 import { TopicIcon } from '../../components/TopicIcon';
 import { useTheme } from '../../context/ThemeContext';
+import { batchMediaUrls } from '../../data/media';
 import { dataStore } from '../../data/store';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import type { InternalLinkResolver } from '../../hooks/useInternalLinkResolver';
@@ -46,6 +47,11 @@ function useSharedEmbeds(view: SharedView, token: string): EmbedSource {
     }),
     [view, token],
   );
+}
+
+/** Images in shared content: Storage signs only those that something currently shared references. */
+function useSharedMedia() {
+  return useMemo(() => batchMediaUrls((names) => dataStore.getSharedMediaUrls(names)), []);
 }
 
 const base = (token: string) => `/s/${encodeURIComponent(token)}`;
@@ -137,6 +143,7 @@ export function SharedPageRoute({ view, token }: ViewProps) {
   const { id } = useParams<{ id: string }>();
   const resolve = useSharedResolver(view, token);
   const embeds = useSharedEmbeds(view, token);
+  const media = useSharedMedia();
   const index = view.kind === 'topic' ? view.pages.findIndex((page) => page.id === id) : -1;
   if (view.kind !== 'topic' || index < 0) {
     return <NotAvailable />;
@@ -164,7 +171,7 @@ export function SharedPageRoute({ view, token }: ViewProps) {
 
       <article className={styles.stack}>
         <h1 className={styles.title}>{page.title}</h1>
-        <MarkdownRenderer content={page.contentMd} resolveInternalLink={resolve} embedSource={embeds} />
+        <MarkdownRenderer content={page.contentMd} resolveInternalLink={resolve} embedSource={embeds} mediaSource={media} />
         <nav className={styles.prevNext} aria-label="Previous and next page">
           {prev ? (
             <Link to={`${base(token)}/pages/${prev.id}`} className={styles.itemLink}>
@@ -194,12 +201,13 @@ export function SharedSnippetRoute({ view, token }: ViewProps) {
 function SnippetBody({ snippet, view, token }: ViewProps & { snippet: SharedSnippet }) {
   const resolve = useSharedResolver(view, token);
   const embeds = useSharedEmbeds(view, token);
+  const media = useSharedMedia();
   return (
     <article className={styles.stack}>
       <h1 className={styles.title}>{snippet.title}</h1>
       {snippet.tags.length > 0 && <p className={styles.meta}>{snippet.tags.map((tag) => `#${tag}`).join(' ')}</p>}
       <CodeBlock code={snippet.code} language={snippet.language} />
-      {snippet.description.trim() && <MarkdownRenderer content={snippet.description} resolveInternalLink={resolve} embedSource={embeds} />}
+      {snippet.description.trim() && <MarkdownRenderer content={snippet.description} resolveInternalLink={resolve} embedSource={embeds} mediaSource={media} />}
     </article>
   );
 }
