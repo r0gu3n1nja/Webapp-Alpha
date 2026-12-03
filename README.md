@@ -32,7 +32,7 @@ supabase test db          # pgTAP: RLS, grants, share tokens, get_shared
 
 `supabase/api-check/` holds an HTTP check against the local stack, and `src/data/supabaseStore.test.ts` runs `SupabaseStore` against it (skipped unless `SUPABASE_URL` points at a local stack; see the CI `supabase` job for the exact commands). `supabase/config.toml` is for the local stack only; never push it to the hosted project.
 
-Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file.
+Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `vercel.json` (SPA rewrite to `/index.html`) is the only host-specific file and also sets the security headers on every path: a Content Security Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and USB. The CSP allows only the app origin, Google Fonts, the Supabase project `pbafojwddacdyovrllxy.supabase.co` (API and Storage), `data:` images and fonts, and `https:` images (images by URL). If the Supabase project changes, update `connect-src` and `img-src` in `vercel.json`. `vite preview` sends the same headers (`vite.config.ts`), so `npm run leak-check` runs every route under the CSP and fails on any violation it does not expect.
 
 `npm run dev` and `npm run build` first copy Excalidraw's fonts into `public/excalidraw-assets/` (git-ignored, `scripts/copy-excalidraw-assets.mjs`); `npm run build` then fails if any font is missing from `dist/excalidraw-assets/` (`scripts/check-excalidraw-assets.mjs`).
 
@@ -184,5 +184,6 @@ Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates 
 - **Images**: the weekly database backup does not include image files; use Settings → Export → Images. The 1 GB quota is checked in the browser only. Whiteboard images stay off.
 - **Share-link viewers have no progress** (deferred).
 - **Local mode storage is `localStorage` (~5 MB)**: boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
-- **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
-- **No Content Security Policy yet**: a full CSP comes later as Vercel security headers in `vercel.json` (Phase 7).
+- **Board limits**: the board screen is not yet tuned below 900 px (PR 9c).
+- **CSP console noise (accepted)**: every board load logs about 230 errors like ``Loading the font 'https://esm.sh/…' violates … font-src``. Excalidraw lists esm.sh as the last fallback for each font; the CSP blocks those before they leave the browser (the leak check fails if one gets through), and every font loads from the app origin.
+- **No glyph subsetting (accepted)**: Excalidraw's font subsetting needs `'unsafe-eval'`, which the CSP does not allow, so board previews embed whole fonts instead of subsets (about 30 kB more per preview, in memory only) and log `Skipped glyph subsetting`. The subsetting worker already failed in production builds before the CSP. PNG export does not subset fonts and is not affected.

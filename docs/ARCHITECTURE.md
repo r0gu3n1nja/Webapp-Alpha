@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase8-search-settings` (PR 8). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase9a-headers` (PR 9a). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -289,9 +289,9 @@ Step 1 gate **passed**. Steps 2–6 **done**. Open item 2 done; items 1, 3 and 5
 
 | # | Item | When |
 |---|---|---|
-| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as Vercel security headers in `vercel.json`; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | PR 9 (polish, CSP) |
+| 1 | Full CSP (incl. `font-src 'self' https://fonts.gstatic.com`) as Vercel security headers in `vercel.json`; handle the esm.sh console noise then (see [CSP](#csp)). Until then `postbuild` fails the build if any Excalidraw font is missing from `dist/`, so the esm.sh fallback is never needed | Done in PR 9a (noise accepted, see [PR 9a status](#pr-9a-status-built)) |
 | 2 | Re-measure saved text after fonts load (the step 3 browser test saw clipped widths on text inserted before its font loaded) and check for clipping | Done — `2387362` |
-| 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | PR 9 (polish) |
+| 3 | Excalidraw's font-subsetting worker fails in the production build and falls back to the main thread (slower export on big boards); investigate | PR 9b (time-boxed). Since 9a the CSP blocks subsetting altogether (it needs `'unsafe-eval'`), so a fixed worker would not run either |
 | 4 | On any Excalidraw upgrade, recheck: the `WhiteboardCanvas.module.css` selectors that hide Library / Mermaid / Web Embed and the external links (main-menu socials group, Help dialog buttons); that `canvasActions.loadScene` / `clearCanvas: false` still hide **Open** and **Reset canvas** (and Ctrl+O); that the Ctrl/Cmd+Backspace/Delete reset shortcut is still blocked (`WhiteboardCanvas.tsx`); and the copied `isMaybeMermaidText` pattern | Every Excalidraw upgrade |
 | 5 | Board screen layout below 900 px (top bar wrapping, canvas height) | PR 9 (polish) |
 
@@ -327,7 +327,7 @@ Step 1 gate **passed**. Steps 2–6 **done**. Open item 2 done; items 1, 3 and 5
 
 #### CSP
 
-A `font-src 'self' https://fonts.gstatic.com` `<meta>` CSP was added (`4a6854a`) and then **removed** by Owner decision (`30f90bd`) because of the console noise below. Replacement: `scripts/check-excalidraw-assets.mjs` runs as `postbuild` (so CI's `npm run build` fails) and checks every file under Excalidraw's `dist/prod/fonts` is in `dist/excalidraw-assets/fonts` (tested: one font removed → exit 1; whole folder removed → exit 1). A full CSP comes later as Vercel security headers in `vercel.json` (open item 1). Findings from the trial, kept for then:
+A `font-src 'self' https://fonts.gstatic.com` `<meta>` CSP was added (`4a6854a`) and then **removed** by Owner decision (`30f90bd`) because of the console noise below. Replacement: `scripts/check-excalidraw-assets.mjs` runs as `postbuild` (so CI's `npm run build` fails) and checks every file under Excalidraw's `dist/prod/fonts` is in `dist/excalidraw-assets/fonts` (tested: one font removed → exit 1; whole folder removed → exit 1). The full CSP is now a Vercel header (PR 9a, see [PR 9a status](#pr-9a-status-built)); the `postbuild` check stays. Findings from the trial (the board preview and its `data:` fonts came later, in PR 6):
 
 - **`data:` not needed:** with the CSP on, `exportToSvg`, `exportToBlob` (PNG) and the Excalidraw export dialog (preview, PNG, SVG) raised **zero** violations. The exported SVG does embed fonts as `data:` URLs, but they're only parsed when the SVG is opened elsewhere; rendering that SVG inline inside this app would be blocked.
 - **Side effect:** every board load logs ~230 console errors `Loading the font 'https://esm.sh/…' violates … font-src`. Chrome CSP-checks every URL in each `@font-face` `src` list when Excalidraw registers its fonts, including the unused esm.sh fallbacks. **No request leaves the browser** (without the CSP the same load makes zero esm.sh requests), and every font still loads from the app origin. Noise only.
@@ -378,6 +378,7 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
 | D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b)). |
 | D10 | PR 7 decisions (2026-12-03): images follow "currently shared", not the share token (after a rotation an old viewer who kept a file name can still sign it while the page stays shared; names are random UUIDs; unsharing the page or removing the image ends it). Signed URLs live 1 hour. The local demo keeps images in a separate key, capped at about 3 MB. The weekly backup holds no image files (accepted); **export images** joins PR 8. |
+| D12 | PR 9 decisions (2026-12-03): polish in three PRs, each off `main` after the previous merges: **9a** security headers, **9b** share page and UX fixes, **9c** responsive, accessibility and docs. The CSP stays strict and the esm.sh font-fallback console noise is accepted and documented. `connect-src` and `img-src` name the exact Supabase host `pbafojwddacdyovrllxy.supabase.co`, plus `data:` and `https:` images (images by URL). The Cyber Lab light theme is dropped; Cyber Blueprint is the light theme (SPEC fixed in 9c). On share pages, the content's first heading is hidden when it matches the page title (display only, 9b). |
 | D11 | PR 8 decisions (2026-12-03): Postgres full-text prefix search as primary; when it returns fewer than 5 results, an escaped `ILIKE` substring match adds lower-ranked "partial matches" (no `pg_trgm`). Board text is searched. Import images under their original names, skipping existing ones. Markdown export uses relative image paths; the JSON export drops share tokens. An Owner-only `database_size()` with explicit revokes. |
 | D9 | Revised order after PR 6 (2026-12-02, replaces 6b → 7 → 8 → 9): **6a-fix** Create new in the editor pickers → **6b** security S1, before any share link is sent → **6c** layout (icon-rail sidebar, page switcher in the heading, completion icon by the title) → **6d** inline notes anchored by quote + prefix/suffix in `notes.anchor` (page Markdown never changed) → **7** images in Storage, then search and settings, then polish last. Scope of each: `docs/SPEC.md` → "Revised order after PR 6"; summary in [Roadmap after PR 6](#roadmap-after-pr-6-decided-2026-12-02). |
 
@@ -547,7 +548,7 @@ Branch `phase5c-share-page`, one commit per concern, build and tests passing aft
 | Data | `getShared` / `getSharedBoard` replace `getByShareToken`. Supabase: `rpc('get_shared')` with a shape check on `kind`, `rpc('get_shared_board')` only for a UUID `boardId` (a malformed one would be a 400). Local: pure `buildSharedView` / `buildSharedBoard` in `src/data/sharedView.ts`, mirroring the SQL (same items, keys and order; a board's `pageId` only if that page is listed; never notes). |
 | Links | `resolveSharedHref` (`utils/internalLinks.ts`) resolves links in shared Markdown only from the bundle: pages, snippets, boards → `/s/:token/...`; notes, the topic and hidden items → "Unavailable item", no title. `InternalLinkResolution.to` (optional); `MarkdownRenderer` links to `to ?? href`. Single snippet/board links resolve nothing. |
 | UI | `features/sharing/PublicSharePage.tsx` (layout + routes) and `SharedViews.tsx`. Read-only Markdown (no `onToggleTaskLine`, so checkboxes are disabled), `CodeBlock` Copy, lazy `WhiteboardCanvas` in view mode. In view mode the canvas also turns off Excalidraw's own **Export image** and **Save to** menu items. No edit controls, no app links, no progress. |
-| Host | `vercel.json`: `X-Robots-Tag: noindex` on `/s/(.*)`. |
+| Host | `vercel.json`: `X-Robots-Tag: noindex` on `/s/(.*)`; security headers on every path since PR 9a. |
 
 **Verified**
 
@@ -842,6 +843,27 @@ Branch `phase8-search-settings`, one commit per concern. Decisions: [D11](#owner
 | UI: `/search` outside the signed-in shell | Leak check: 1 |
 
 **Not verified here**: Supabase mode in a browser (the database meter and the exact "already exists" message from Storage are covered by the contract test in CI only). Excerpts can start mid-word. Tokenisation of non-ASCII text follows the `simple` parser (e.g. CJK without spaces is one word). Markdown export links between items still point at app paths. Images inside board scenes are not exported (boards hold none: the image tool is off).
+
+### PR 9a status (built)
+
+Branch `phase9a-headers`. Decisions: D12.
+
+| Area | Change |
+|---|---|
+| `vercel.json` | On `/(.*)`: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (share tokens in the URL never reach Google Fonts or image hosts), `Permissions-Policy` (camera, microphone, geolocation, payment, USB off). `X-Robots-Tag: noindex` on `/s/(.*)` unchanged |
+| CSP | `default-src 'self'`; `script-src 'self'`; `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com` (Excalidraw, Milkdown and CodeMirror inject styles); `font-src 'self' data: https://fonts.gstatic.com`; `img-src 'self' data: https: https://pbafojwddacdyovrllxy.supabase.co`; `connect-src 'self' https://pbafojwddacdyovrllxy.supabase.co`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `frame-ancestors 'none'` |
+| `vite.config.ts` | `preview.headers` = the `/(.*)` headers of `vercel.json`, so `vite preview` and the leak check run under the production CSP |
+| `scripts/leak-check.mjs` | Fails if the preview sends no CSP, on any CSP console violation except esm.sh font fallbacks and `Skipped glyph subsetting`, and on any esm.sh request that was not blocked by the CSP (`requestfailed` with `csp`) or that finished. A text element on the board embedded in a shared page, so its preview embeds `data:` fonts |
+
+**Allowances tested in the browser** (production build, local mode, Chromium; screens: Home, notes, snippets with CodeMirror, boards, settings, a topic, a page with a text board embed and the Milkdown editor, Ctrl+K search, a board with a drawn rectangle and Export PNG; plus the leak check's 46 routes):
+- `'wasm-unsafe-eval'` and `worker-src blob:`: **not needed**, left out. With them the console was identical: the subsetting worker still fails and subsetting still stops at its `eval`.
+- `font-src data:`: **needed**. Without it the board preview's inline SVG cannot load its embedded fonts, so board text renders in a serif fallback instead of Excalidraw's fonts (screenshots compared; the leak check fails without it).
+- `'unsafe-eval'`: **not added**. It is only needed for glyph subsetting; without it previews embed whole fonts (an SVG of about 34 kB instead of 3 kB for one line of text, in memory only) and log `Skipped glyph subsetting`.
+- esm.sh: about 230 font fallbacks per board load fail with `csp` in the browser (accepted noise). Requests went only to the app origin, `fonts.googleapis.com` and `fonts.gstatic.com`.
+- Supabase build (`VITE_DATA_BACKEND=supabase`, dummy anon key): a share page calls `pbafojwddacdyovrllxy.supabase.co/rest/v1/rpc/get_shared` with no CSP violation (the request then stopped at this sandbox's network proxy).
+- Mutation check: removing `data:` from `font-src` fails the leak check (2 violations); removing the CSP fails it ("sends no CSP").
+
+**Not verified here**: the headers on a real Vercel deploy (check with `curl -I` against the preview); Supabase mode end to end (sign-in, signed Storage image URLs: same host, allowed by `img-src`); Safari and Firefox CSP reporting.
 
 ### S1. Raw Markdown in the share bundle (fixed in PR 6b)
 
