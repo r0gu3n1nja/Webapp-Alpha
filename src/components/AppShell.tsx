@@ -1,6 +1,8 @@
 import { Menu, Search, ShieldCheck } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
+import { useToast } from '../context/ToastContext';
+import { dataStore } from '../data/store';
 import { QuickSearchModal } from '../features/search/QuickSearchModal';
 import { NewTopicModal } from './NewTopicModal';
 import { Sidebar } from './Sidebar';
@@ -12,6 +14,27 @@ export function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    let active = true;
+    dataStore
+      .getSidebarCollapsed()
+      .then((collapsed) => active && setSidebarCollapsed(collapsed))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    dataStore.saveSidebarCollapsed(next).catch(() => {
+      showToast('Unable to remember the sidebar setting on this device.', 'error');
+    });
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -32,6 +55,8 @@ export function AppShell() {
         <Sidebar
           onOpenSearch={() => setSearchOpen(true)}
           onOpenNewTopic={() => setNewTopicOpen(true)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebar}
         />
       </div>
 
