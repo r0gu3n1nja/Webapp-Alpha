@@ -6,8 +6,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NotOwnerError } from '../auth/permissions';
 import { createEmbeddedItem } from '../features/editor/createItem';
 import type { User } from '../types/models';
+import { sanitizeSharedMarkdown } from '../utils/internalLinks';
 import { parseBackup } from './ownerImport';
 import { createSeedData } from './seed';
+import { hiddenIds, sanitizeCorpus, sanitizeExpected, type SanitizeIds } from './shareSanitize.fixture';
 import { SupabaseStore } from './supabaseStore';
 
 const url = process.env.SUPABASE_URL;
@@ -252,6 +254,53 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await store.deleteWhiteboard(owner, board.id);
     await store.deleteWhiteboard(owner, hiddenBoard.id);
     await store.deleteTopic(owner, topic.id);
+  });
+
+  it('get_shared rewrites internal links exactly like sanitizeSharedMarkdown (S1, SQL/TS parity)', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} S1`, description: '', color: '#14B8A6', visibility: 'link' });
+    const otherTopic = await store.createTopic(owner, { name: `${run} S1 other`, description: '', color: '#14B8A6', visibility: 'link' });
+    const keptPage = await store.createPage(owner, { topicId: topic.id, title: 'Kept', visibility: 'link' });
+    const privPage = await store.createPage(owner, { topicId: topic.id, title: 'PRIVATE-page' });
+    const otherPage = await store.createPage(owner, { topicId: otherTopic.id, title: 'Other', visibility: 'link' });
+    const note = await store.createNote(owner, { title: 'PRIVATE-note' });
+    const snippets = [
+      await store.createSnippet(owner, { title: 'Kept', topicId: topic.id, visibility: 'link' }),
+      await store.createSnippet(owner, { title: 'PRIVATE-snippet', topicId: topic.id }),
+      await store.createSnippet(owner, { title: 'Other', topicId: otherTopic.id, visibility: 'link' }),
+    ];
+    const boards = [
+      await store.createWhiteboard(owner, { title: 'Kept', topicId: topic.id, visibility: 'link' }),
+      await store.createWhiteboard(owner, { title: 'PRIVATE-board', topicId: topic.id }),
+    ];
+    const ids: SanitizeIds = {
+      topic: topic.id, keptPage: keptPage.id, privPage: privPage.id, note: note.id,
+      keptSnippet: snippets[0].id, privSnippet: snippets[1].id, keptBoard: boards[0].id, privBoard: boards[1].id,
+      otherTopic: otherTopic.id, otherPage: otherPage.id, otherSnippet: snippets[2].id,
+    };
+    const corpus = sanitizeCorpus(ids);
+    await store.updatePage(owner, topic.id, keptPage.id, { contentMd: corpus });
+    const sharedSnippet = await store.updateSnippet(owner, snippets[0].id, { description: corpus });
+
+    const anon = new SupabaseStore('supabase');
+    const view = await anon.getShared(topic.shareToken!);
+    if (view?.kind !== 'topic') throw new Error('expected a topic view');
+    const keep = { pages: new Set([keptPage.id]), snippets: new Set([snippets[0].id]), boards: new Set([boards[0].id]) };
+    expect(view.pages[0].contentMd).toBe(sanitizeSharedMarkdown(corpus, keep));
+    expect(view.pages[0].contentMd).toBe(sanitizeExpected(ids));
+    expect(view.snippets[0].description).toBe(sanitizeExpected(ids));
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('PRIVATE-');
+    for (const id of hiddenIds(ids)) expect(json).not.toContain(id);
+
+    const single = await anon.getShared(sharedSnippet.shareToken!);
+    if (single?.kind !== 'snippet') throw new Error('expected a snippet view');
+    expect(single.snippet.description).toBe(sanitizeSharedMarkdown(corpus, { pages: new Set(), snippets: new Set(), boards: new Set() }));
+
+    for (const s of snippets) await store.deleteSnippet(owner, s.id);
+    for (const b of boards) await store.deleteWhiteboard(owner, b.id);
+    await store.deleteNote(owner, note.id);
+    await store.deleteTopic(owner, topic.id);
+    await store.deleteTopic(owner, otherTopic.id);
   });
 
   it('lets an anonymous visitor resolve share tokens but read no tables', async () => {
