@@ -89,7 +89,7 @@
 
 .readerGrid {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   gap: var(--space-6);
   align-items: start;
 }
@@ -104,6 +104,27 @@
   background-color: var(--color-surface);
   box-shadow: var(--shadow-card);
   min-width: 0;
+}
+
+.completeToggle {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.completeToggle:hover:not(:disabled) {
+  background-color: var(--color-subtle);
+  color: var(--color-text);
+}
+
+.completeDone,
+.completeDone:hover:not(:disabled) {
+  color: var(--color-accent);
 }
 
 .articleBody {

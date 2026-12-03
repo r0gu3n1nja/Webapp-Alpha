@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Share2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Circle, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
@@ -18,7 +18,6 @@ import { usePageReaderData } from '../../hooks/useTopicData';
 import type { Visibility } from '../../types/models';
 import { formatRelativeTime } from '../../utils/dates';
 import { PageNotesPanel } from './PageNotesPanel';
-import { PageOutlineRail } from './PageOutlineRail';
 import { PageSwitcher } from './PageSwitcher';
 import styles from './PageReaderPage.module.css';
 import { PageInlineEditor } from './PageInlineEditor';
@@ -194,17 +193,6 @@ export function PageReaderPage() {
       </header>
 
       <div className={styles.readerGrid}>
-        <PageOutlineRail
-          topicId={topic.id}
-          topicName={topic.name}
-          pages={pages}
-          currentPageId={page.id}
-          completedPageIds={completedSet}
-          isCurrentCompleted={isCompleted}
-          togglingProgress={togglingProgress}
-          onToggleComplete={() => void handleToggleComplete()}
-        />
-
         <article className={styles.articleCard}>
           <div className={styles.articleBody}>
             {editable ? (
@@ -213,6 +201,23 @@ export function PageReaderPage() {
                 topicId={topic.id}
                 page={page}
                 autoFocus={searchParams.get('edit') === '1'}
+                titleAdornment={
+                  <button
+                    type="button"
+                    className={`${styles.completeToggle} ${isCompleted ? styles.completeDone : ''}`}
+                    aria-pressed={isCompleted}
+                    aria-label="Page complete"
+                    title={isCompleted ? 'Completed — mark as incomplete' : 'Mark as complete'}
+                    onClick={() => void handleToggleComplete()}
+                    disabled={togglingProgress}
+                  >
+                    {isCompleted ? (
+                      <CheckCircle2 size={22} aria-hidden="true" />
+                    ) : (
+                      <Circle size={22} aria-hidden="true" />
+                    )}
+                  </button>
+                }
               />
             ) : (
               <MarkdownRenderer
