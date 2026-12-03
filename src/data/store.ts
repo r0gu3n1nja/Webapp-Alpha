@@ -205,6 +205,10 @@ export interface DataStore {
   /** Owner: their images with size and upload time. */
   listMedia(viewer: Viewer): Promise<MediaFile[]>;
   deleteMedia(viewer: Viewer, names: string[]): Promise<void>;
+  /** Owner: one image's bytes, for the images export. */
+  downloadMedia(viewer: Viewer, name: string): Promise<Blob>;
+  /** Owner: everything, board scenes included, for the JSON and Markdown exports. */
+  exportData(viewer: Viewer): Promise<DataEnvelope>;
 
   /** Anonymous: what a share link opens (display fields only), or null. */
   getShared(token: string): Promise<SharedView | null>;
@@ -224,6 +228,15 @@ export interface DataStore {
 
 /** Local demo cap on stored image data (data-URL characters), so the demo stays inside localStorage. */
 const LOCAL_MEDIA_CAP_CHARS = 3_000_000;
+
+/** Decoded in place: fetch(dataUrl) would need `data:` in a future connect-src. */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, base64 = ''] = dataUrl.split(',', 2);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: head.slice('data:'.length).split(';')[0] });
+}
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -644,6 +657,20 @@ export class LocalStorageStore implements DataStore {
   async listMedia(viewer: Viewer): Promise<MediaFile[]> {
     assertOwner(viewer);
     return Object.entries(readLocalMedia()).map(([name, entry]) => ({ name, size: entry.size, createdAt: entry.createdAt }));
+  }
+
+  async downloadMedia(viewer: Viewer, name: string): Promise<Blob> {
+    assertOwner(viewer);
+    const entry = readLocalMedia()[name];
+    if (!entry) {
+      throw new MediaError(`Image ${name} was not found.`);
+    }
+    return dataUrlToBlob(entry.dataUrl);
+  }
+
+  async exportData(viewer: Viewer): Promise<DataEnvelope> {
+    assertOwner(viewer);
+    return readEnvelope();
   }
 
   async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {

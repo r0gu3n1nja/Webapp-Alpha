@@ -427,15 +427,15 @@ export class SupabaseStore implements DataStore {
     return row ? [fromRow.page(row)] : [];
   }
 
-  /** Everything except board scenes, for progress summaries. */
-  private async loadEnvelope(): Promise<DataEnvelope> {
+  /** Everything; board scenes only when asked (the export), not for progress summaries. */
+  private async loadEnvelope(scenes = false): Promise<DataEnvelope> {
     const db = await this.db();
     const [topics, pages, notes, snippets, whiteboards, progress] = await Promise.all([
       db.from('topics').select('*'),
       db.from('pages').select('*'),
       db.from('notes').select('*'),
       db.from('snippets').select('*'),
-      db.from('whiteboards').select(BOARD_LIST_COLUMNS),
+      db.from('whiteboards').select(scenes ? '*' : BOARD_LIST_COLUMNS),
       db.from('progress').select('*'),
     ]);
     return envelopeWith({
@@ -892,6 +892,24 @@ export class SupabaseStore implements DataStore {
     const db = await this.db();
     const rows = check<Array<{ name: string; size: number; created_at: string }>>(await db.rpc('list_media'));
     return rows.map((row) => ({ name: row.name, size: Number(row.size), createdAt: row.created_at }));
+  }
+
+  async downloadMedia(viewer: Viewer, name: string): Promise<Blob> {
+    requireViewer(viewer);
+    if (!MEDIA_NAME.test(name)) {
+      throw new MediaError(`Image ${name} was not found.`);
+    }
+    const db = await this.db();
+    const { data, error } = await db.storage.from('media').download(name);
+    if (error || !data) {
+      throw new MediaError(`Image ${name} could not be downloaded: ${error?.message ?? 'no data'}`);
+    }
+    return data;
+  }
+
+  async exportData(viewer: Viewer): Promise<DataEnvelope> {
+    requireViewer(viewer);
+    return this.loadEnvelope(true);
   }
 
   async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {

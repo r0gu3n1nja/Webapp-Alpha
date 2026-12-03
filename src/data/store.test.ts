@@ -475,7 +475,19 @@ describe('local media (demo)', () => {
     expect(await store.listMedia(OWNER)).toEqual([]);
   });
 
+  it('downloads an image back byte for byte, and exports everything for the Owner', async () => {
+    const bytes = new Uint8Array([0, 1, 2, 200, 255]);
+    const name = await store.uploadMedia(OWNER, { blob: new Blob([bytes], { type: 'image/webp' }), ext: 'webp' });
+    const blob = await store.downloadMedia(OWNER, name);
+    expect(blob.type).toBe('image/webp');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+    await expect(store.downloadMedia(OWNER, N(98))).rejects.toThrow('was not found');
+    expect((await store.exportData(OWNER)).whiteboards.some((b) => b.scene !== null)).toBe(true);
+  });
+
   it('refuses a signed-out viewer (Supabase RLS also refuses strangers)', async () => {
+    await expect(store.downloadMedia(null, N(1))).rejects.toThrow();
+    await expect(store.exportData(null)).rejects.toThrow();
     await expect(store.uploadMedia(null, webp(10))).rejects.toThrow();
     await expect(store.listMedia(null)).rejects.toThrow();
     await expect(store.getMediaUrls(null, [])).rejects.toThrow();

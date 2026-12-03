@@ -12,6 +12,7 @@ import type { ImportCounts, ImportTable } from '../../data/ownerImport';
 import { dataStore } from '../../data/store';
 import { THEME_OPTIONS } from '../../types/models';
 import type { DataEnvelope, ThemeMode } from '../../types/models';
+import { ExportCard } from './ExportCard';
 import { MediaStorageCard } from './MediaStorageCard';
 import styles from './SettingsPage.module.css';
 
@@ -213,6 +214,7 @@ export function SettingsPage() {
       </section>
 
       {viewerIsOwner ? <MediaStorageCard /> : null}
+      {viewerIsOwner ? <ExportCard /> : null}
 
       <Modal
         open={confirmResetOpen}

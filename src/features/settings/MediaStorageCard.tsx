@@ -12,7 +12,7 @@ import styles from './SettingsPage.module.css';
 /** Local demo cap, in bytes of image data (≈ 3 MB of stored data-URL text). */
 const LOCAL_QUOTA_BYTES = 2_250_000;
 
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;

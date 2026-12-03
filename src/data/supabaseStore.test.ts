@@ -162,6 +162,14 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await store.deleteTopic(owner, ids.topic);
   });
 
+  it('exports everything, board scenes included', async () => {
+    const board = await store.createWhiteboard(owner, { title: `${run} export board` });
+    await store.updateWhiteboard(owner, board.id, { scene: { elements: [{ id: 'x', type: 'text', text: 'kept' }] } });
+    const data = await store.exportData(owner);
+    expect(data.whiteboards.find((b) => b.id === board.id)?.scene).toEqual({ elements: [{ id: 'x', type: 'text', text: 'kept' }] });
+    await store.deleteWhiteboard(owner, board.id);
+  });
+
   it('reports the database size to the Owner only', async () => {
     expect(await store.getDatabaseSize(owner)).toBeGreaterThan(0);
   });
@@ -341,6 +349,8 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect(ownerUrl).toContain('/storage/v1/object/sign/media/');
     expect((await fetch(ownerUrl)).status).toBe(200);
     expect((await fetch(`${url}/storage/v1/object/public/media/${name}`)).ok).toBe(false); // no public URLs
+    expect((await store.downloadMedia(owner, name)).size).toBe(1000); // images export
+    await expect(store.downloadMedia(owner, `${crypto.randomUUID()}.webp`)).rejects.toBeInstanceOf(MediaError);
 
     // Bucket and policy limits, through the Owner's own client.
     await expect(store.uploadMedia(owner, image(1000, 'image/png'))).rejects.toBeInstanceOf(MediaError);
