@@ -19,6 +19,7 @@ import type { Visibility } from '../../types/models';
 import { formatRelativeTime } from '../../utils/dates';
 import { PageNotesPanel } from './PageNotesPanel';
 import { PageOutlineRail } from './PageOutlineRail';
+import { PageSwitcher } from './PageSwitcher';
 import styles from './PageReaderPage.module.css';
 import { PageInlineEditor } from './PageInlineEditor';
 
@@ -143,9 +144,14 @@ export function PageReaderPage() {
               Topics
             </Link>
             <span aria-hidden="true">/</span>
-            <Link to={`/topics/${topic.id}`} className={styles.crumbLink}>
-              {topic.name}
-            </Link>
+            <PageSwitcher
+              topic={topic}
+              pages={pages}
+              currentPageId={page.id}
+              completedPageIds={completedSet}
+              viewer={effectiveViewer}
+              canCreate={editable}
+            />
             <span aria-hidden="true">/</span>
             <span className={styles.crumbCurrent}>{page.title}</span>
           </nav>
