@@ -97,7 +97,7 @@ $$;
 create function public.share_sanitize_md(p_md text, p_pages text[], p_snippets text[], p_boards text[])
 returns text
 language plpgsql
-immutable
+stable -- jsonb_build_object is stable, not immutable
 set search_path = ''
 as $$
 declare
