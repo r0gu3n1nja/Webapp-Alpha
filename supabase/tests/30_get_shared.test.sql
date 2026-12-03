@@ -1,7 +1,7 @@
 -- get_shared / get_shared_board: only link items, display fields only, never notes.
 -- Every private fixture carries the marker "PRIVATE-"; no response may contain it.
 begin;
-select plan(36);
+select plan(37);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'owner@test.local', 'authenticated', 'authenticated'),
@@ -27,8 +27,9 @@ insert into public.whiteboards (id, owner_id, title, scene, topic_id, page_id, v
   ('e0000000-0000-0000-0000-0000000000a2', '11111111-1111-1111-1111-111111111111', 'Board on private page', '{}', 'a0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-0000000000a2', 'link'),
   ('e0000000-0000-0000-0000-0000000000a3', '11111111-1111-1111-1111-111111111111', 'PRIVATE-board', '{"marker":"PRIVATE-scene"}', 'a0000000-0000-0000-0000-00000000000a', null, 'private'),
   ('e0000000-0000-0000-0000-0000000000c1', '11111111-1111-1111-1111-111111111111', 'Lone board', '{"marker":"lone"}', null, null, 'link');
-insert into public.notes (id, owner_id, title, content_md, topic_id, page_id) values
-  ('c0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-0000000000a1');
+insert into public.notes (id, owner_id, title, content_md, topic_id, page_id, anchor) values
+  ('c0000000-0000-0000-0000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'PRIVATE-note', 'PRIVATE-note-body', 'a0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-0000000000a1',
+   '{"quote":"Shared","prefix":"PRIVATE-anchor-prefix","suffix":" body"}');
 
 create table public.test_tokens (label text primary key, token text);
 insert into public.test_tokens values
@@ -72,6 +73,7 @@ select ok((select (b ? 'pageId') and b->'pageId' = 'null'::jsonb from public.tes
   'board on a private page: pageId is null');
 select ok((select result::text not like '%PRIVATE-%' from public.test_results where label = 'topic'), 'topic bundle: no private marker anywhere');
 select ok((select result::text not like '%Lone%' from public.test_results where label = 'topic'), 'topic bundle: no items from other topics');
+select ok((select result::text not like '%anchor%' and result::text not like '%quote%' from public.test_results where label = 'topic'), 'topic bundle: no note anchor (on a link page)');
 
 -- Single snippet
 select is((select array_agg(k order by k) from public.test_results, jsonb_object_keys(result) k where label = 'snippet'),

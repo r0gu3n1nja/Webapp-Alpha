@@ -9,6 +9,7 @@ import type {
   Base,
   DataEnvelope,
   Note,
+  NoteAnchor,
   Page,
   Progress,
   SearchResult,
@@ -28,11 +29,13 @@ import {
   backUpAndReseed,
   readEnvelope,
   readSessionStorage,
+  readNotesDrawerOpen,
   readSidebarCollapsed,
   readThemePreference,
   writeEnvelope,
   writeSessionStorage,
   StoredDataError,
+  writeNotesDrawerOpen,
   writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
@@ -101,6 +104,7 @@ export interface CreateNoteInput {
   tags?: string[];
   topicId?: string;
   pageId?: string;
+  anchor?: NoteAnchor;
 }
 
 export interface CreateSnippetInput {
@@ -132,6 +136,9 @@ export interface DataStore {
   /** Device preference: the desktop sidebar shows as an icon rail. */
   getSidebarCollapsed(): Promise<boolean>;
   saveSidebarCollapsed(collapsed: boolean): Promise<void>;
+  /** The page notes drawer, per device (closed until opened). */
+  getNotesDrawerOpen(): Promise<boolean>;
+  saveNotesDrawerOpen(open: boolean): Promise<void>;
 
   getTopics(viewer: Viewer): Promise<Topic[]>;
   getTopic(viewer: Viewer, id: string): Promise<Topic | null>;
@@ -286,6 +293,14 @@ export class LocalStorageStore implements DataStore {
 
   async saveSidebarCollapsed(collapsed: boolean): Promise<void> {
     writeSidebarCollapsed(collapsed);
+  }
+
+  async getNotesDrawerOpen(): Promise<boolean> {
+    return readNotesDrawerOpen();
+  }
+
+  async saveNotesDrawerOpen(open: boolean): Promise<void> {
+    writeNotesDrawerOpen(open);
   }
 
   async getTopics(viewer: Viewer): Promise<Topic[]> {

@@ -1,4 +1,5 @@
 import type { DataEnvelope, SessionState, ThemeMode, Visibility } from '../types/models';
+import { isNoteAnchor } from './noteSnippetMutations';
 import { CURRENT_SCHEMA_VERSION, createSeedData } from './seed';
 
 export const DATA_STORAGE_KEY = 'learning_hub_data';
@@ -59,7 +60,8 @@ export function migrateEnvelope(raw: unknown): DataEnvelope {
       return page as unknown as DataEnvelope['pages'][number];
     }),
     notes: list(stored.notes).map((item) => {
-      const { visibility: _visibility, shareToken: _token, ...note } = item;
+      const { visibility: _visibility, shareToken: _token, anchor, ...note } = item;
+      if (isNoteAnchor(anchor)) note.anchor = anchor; // a malformed anchor is dropped, the note kept
       return note as unknown as DataEnvelope['notes'][number];
     }),
     snippets: list(stored.snippets).map((item) => linkOnly(item)),
@@ -134,7 +136,7 @@ export function writeSessionStorage(session: SessionState): void {
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 }
 
-/** Device preferences in one key; each write merges so theme and sidebar state never overwrite each other. */
+/** Device preferences in one key; each write merges so theme, sidebar and notes drawer state never overwrite each other. */
 function readPrefs(): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}');
@@ -163,6 +165,14 @@ export function readSidebarCollapsed(): boolean {
 
 export function writeSidebarCollapsed(sidebarCollapsed: boolean): void {
   writePrefs({ sidebarCollapsed });
+}
+
+export function readNotesDrawerOpen(): boolean {
+  return readPrefs().notesDrawerOpen === true;
+}
+
+export function writeNotesDrawerOpen(notesDrawerOpen: boolean): void {
+  writePrefs({ notesDrawerOpen });
 }
 
 /** Unsaved edits kept synchronously so a tab closed mid-save loses nothing (M6). */

@@ -96,6 +96,8 @@ test('owner reads everything (positive control) and the stranger changed nothing
 
   const topic = await api('topics?id=eq.a0000000-0000-0000-0000-00000000000a&select=name', { token: owner });
   assert.equal(topic.json[0].name, 'Shared topic');
+  const note = await api('notes?select=anchor', { token: owner });
+  assert.equal(note.json[0].anchor.quote, 'Shared body');
 
   const isOwner = await api('rpc/is_owner', { token: owner, method: 'POST', body: {} });
   assert.equal(isOwner.json, true);

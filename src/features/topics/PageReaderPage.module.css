@@ -89,7 +89,7 @@
 
 .readerGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   align-items: start;
 }
@@ -173,10 +173,21 @@
   max-width: 100%;
 }
 
-@media (max-width: 1120px) {
-  .readerGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.withDrawer {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.unanchoredBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: var(--color-warning);
+  color: var(--color-bg);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 @media (max-width: 640px) {

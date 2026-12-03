@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase6c-layout` (PR 6c). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase6d-inline-notes` (PR 6d). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,7 +8,7 @@ Snapshot of the code on branch `phase6c-layout` (PR 6c). The sections from "Buil
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 119 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm test` (Vitest) | 159 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
 | `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 371 kB / 115 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
@@ -75,7 +75,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 | Group | Methods |
 |---|---|
-| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `getTheme`, `saveTheme`, `getSidebarCollapsed`, `saveSidebarCollapsed` |
+| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `getTheme`, `saveTheme`, `getSidebarCollapsed`, `saveSidebarCollapsed`, `getNotesDrawerOpen`, `saveNotesDrawerOpen` |
 | Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
@@ -87,7 +87,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
-**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, sidebarCollapsed }`; each write merges, so saving one keeps the other), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
+**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, sidebarCollapsed, notesDrawerOpen }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
 
 `localStorage` is referenced only in `src/data/envelope.ts` (and inside supabase-js). UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
 
@@ -124,6 +124,7 @@ UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippe
 Matches the SPEC data model (link-only: `Visibility = 'private' | 'link'`; `Page` without `shareToken`; `Note` without `visibility`/`shareToken`; `User { id, name, email }` with no role), plus:
 
 - `Topic.icon?: TopicIconKey` (`network | radar | shield | lock | terminal | database`).
+- `Note.anchor?: NoteAnchor` (`{ quote, prefix, suffix }`, PR 6d): where an inline note sits in its page's text; only meaningful with `pageId`.
 - `Viewer = User | null` (`null` = anonymous or signed out).
 - `DataEnvelope { schemaVersion, users, topics, pages, notes, snippets, whiteboards, progress }`.
 - `SessionState { userId: string | null }` (local mode only).
@@ -605,7 +606,7 @@ PR 6 is merged (#11) and checked on production. Next PRs, in order, each branche
 | 6a-fix | Create new in the `/snippet` and `/whiteboard` pickers; richer picker rows | `EditorModals` / `MarkdownEditor` only; uses existing `createSnippet`, `createWhiteboard`, `getWhiteboard`. No schema change |
 | 6b | *(built, PR open)* S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b) and [PR 6b status](#pr-6b-status-built) |
 | 6c | *(built, PR open)* Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
-| 6d | Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | Migration + `Note.anchor?`; Owner-only RLS unchanged; `get_shared` already never returns notes |
+| 6d | *(built, PR open)* Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | See [PR 6d status](#pr-6d-status-built) |
 | 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9). Polish (9) also gets: reuse `PageSwitcher` on the share page (shared pages only, no badges/checks/+ New page); the one-frame flash of the saved sidebar state and theme on load (both prefs are read async after first paint; accepted in 6c); the share page shows a page's title twice (the page heading plus the content's own first heading, pre-existing). |
 
 ### PR 6a-fix status (built)
@@ -699,6 +700,39 @@ Branch `phase6c-layout`, one commit per concern. Decisions (2026-12-03): full wi
 - Leak check passes (21 share routes, 21 app routes).
 
 **Not verified here**: Supabase mode in a browser (no local stack); the new store methods only touch localStorage, as the theme ones do. No arrow-key navigation in the switcher (Tab only). A long topic list in the rail scrolls with the rail.
+
+### PR 6d status (built)
+
+Branch `phase6d-inline-notes`, one commit per concern. Decisions (2026-12-03): exact quote matching (editing inside a quote unanchors the note, undo re-anchors); "Attach to selection" for unanchored notes, also from the Mod-Alt-m / Add note popover; the drawer's open/closed state is a per-device pref; note text is plain text in the popover, with "Open in full editor".
+
+| Area | Built |
+|---|---|
+| Schema | Migration `20261203150000_note_anchor.sql`: `notes.anchor jsonb` null, check `notes_anchor_shape` (an object with exactly `quote` 1–1000 chars, `prefix` and `suffix` ≤ 64). No "anchor needs `page_id`" rule: deleting a page nulls `page_id` and would hit it; the app ignores an anchor without a page. RLS, grants and `get_shared` unchanged |
+| Data | `isNoteAnchor` (twin of the constraint) in `noteSnippetMutations.ts`; `createNote` / `updateNote` refuse a bad anchor, `updateNote({ anchor })` re-captures, `anchor: null` clears, a move to another page (or none) drops it. `SupabaseStore` maps the column. Local `migrateEnvelope` drops a malformed anchor, keeps the note |
+| Matching | `features/editor/noteAnchors.ts`: `docText(doc)` = the editor's text without Markdown syntax (blocks and hard breaks as `\n`, embeds and images as nothing) with a document position per character; `captureAnchor` keeps the trimmed quote + 32 characters each side (never splitting a surrogate pair); `findAnchor` needs the exact quote, ties between duplicates go to the best prefix/suffix agreement, then the first |
+| Editor | `features/editor/notesPlugin.ts` (used by `createEditor`; inert without `annotations`): re-matches every note on each document change and draws inline decorations (`data-note-id`; the Markdown never changes); reports matched ids in page order, the selection as an anchor, hover (mouse) and click/tap on a highlight (a DOM `click`: ProseMirror's `handleClick` skips taps), Mod-Alt-m (add for the selection, or open the note under the caret); registers a handle (`selectionAnchor`, `reveal`, `focus`). Only `PageInlineEditor` passes `annotations` |
+| Popover | `features/topics/InlineNotes.tsx` `useInlineNotes`: "Add note" bubble below the selection (clear of the phone's own menu above), hover card after 200 ms, a popover to add / edit / delete (confirm) with Ctrl/Cmd+Enter, Esc, outside click, Tab kept inside, focus back to where it was opened (the editor, keeping its selection, or the drawer button; the editor after a delete). The add popover lists unanchored notes to attach instead |
+| Drawer | `PageNotesPanel` = the drawer, toggled by "Notes n" in the top bar (`aria-expanded`, a warning dot when notes are unanchored). Sections: In the text (page order, Show in page), Unanchored notes (struck-through quote, Attach to selection), page notes; quick add without a selection unchanged. Pref `notesDrawerOpen` in `learning_hub_prefs`; ≤ 1120px it slides over the page, starts closed (pref ignored, like the sidebar on mobile), Esc closes and refocuses the toggle. A polite live region says when an edit unanchors notes or they match again. In raw Markdown mode the drawer lists anchored notes without "unanchored" |
+
+**Verified**
+
+- Unit: `noteAnchors.test.ts` (capture with context, trimming, page start/end, surrogate pairs; single, none, duplicates by prefix, by suffix, after text moved, tie → first, overlapping, Unicode, 1000-character cap, 200 notes on a 2000-sentence page under 200 ms; on real editor documents: text without syntax, ranges across marks and blocks and around an embed, raw Markdown → editor gives the same text and matches, every seed page maps every line back). `notesPlugin.test.ts` (highlight on the right duplicate, Markdown unchanged; edit inside a quote unanchors, undo re-anchors; edits around a quote keep it; new notes picked up; matched in page order; Mod-Alt-m adds or opens; click opens; handle reads the selection with the length limit and reveals; attach: an unanchored note re-anchors to the selection; unregisters in raw mode). `store.test.ts` (anchor create, keep, re-capture, clear, drop on page change, malformed refused, malformed stored anchor dropped; drawer pref merges with theme and sidebar).
+- pgTAP (local PostgreSQL 16 + pgTAP with a stub of the Supabase roles and `auth`; CI runs the real stack): 7 files, 151 assertions pass. New `50_note_anchor` (16: valid and edge shapes, 8 malformed shapes refused on insert and update, stranger reads and changes nothing, anon refused); `30_get_shared` (+1) anchors its private note on the shared page and asserts no `anchor`/`quote` in the bundle.
+- Contract and API check (CI `supabase` job, not run here): `supabaseStore.test.ts` round-trips the anchor and drops it when the note changes topic; the API fixture's private note is anchored on the shared page (the raw `get_shared` body is already checked for `PRIVATE-`), and the Owner reads the anchor back.
+- Leak check: a `PRIVATE-inline-note` anchored on a shared page; share payloads carry no `anchor`/`quote`/`notes` key; anonymous share pages show no `data-note-id`, drawer or "Add note"; the Owner's page shows the highlight on exactly the quoted text (positive control). Passes (21 share routes, 22 app routes).
+- Browser (production build, local mode, Chromium): add by selection + bubble and by Ctrl+Alt+M (focus moves to the note, returns to the editor); hover card; click to edit; delete from the drawer; type inside a quote → "Unanchored notes" and the live message, Ctrl+Z → highlighted again; Attach to selection from the drawer and from the Add note popover; Show in page selects the quote; the drawer state survives reload; the stored page Markdown is byte-identical after all of it. iPhone 13 (emulated): the drawer starts closed, the bubble sits below the selection (36px tall), a tap on a highlight opens the popover, the drawer covers the full height, Esc closes it and refocuses the toggle, no horizontal scroll. No console errors. Screenshots in all three themes and at phone width are in the PR.
+
+**Mutation checks** (each applied alone, then reverted)
+
+| Mutation | Caught by |
+|---|---|
+| SQL: `notes_anchor_shape` dropped | pgTAP 50: 9 |
+| TS: `findAnchor` ignores prefix/suffix | Vitest `noteAnchors`: 4 |
+| TS: highlights mapped through edits instead of re-matched | Vitest `notesPlugin`: 1 (edit inside a quote unanchors; undo re-anchors) |
+| TS: `buildSharedView` sends page notes' anchors | Leak check: payload step |
+| TS: the Owner's page passes no annotations | Leak check: owner positive control |
+
+**Not verified here**: Supabase mode in a browser (no local stack; the new code only calls existing `createNote` / `updateNote` / `deleteNote` with the mapped column). Real long-press selection handles on a phone (emulation sets the selection by script; check on a device). Screen-reader pass. The bubble and hover card hide on scroll instead of following the text (`shortcut:` comment). Highlights are not shown in raw Markdown mode. A tap on text that is still selected (right after adding a note) goes to the phone's selection menu, not the note.
 
 ### S1. Raw Markdown in the share bundle (fixed in PR 6b)
 

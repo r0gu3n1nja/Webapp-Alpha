@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, CheckCircle2, Circle, Share2 } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Circle, MessageSquare, Share2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -17,10 +17,13 @@ import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import { usePageReaderData } from '../../hooks/useTopicData';
 import type { Visibility } from '../../types/models';
 import { formatRelativeTime } from '../../utils/dates';
-import { PageNotesPanel } from './PageNotesPanel';
+import { useInlineNotes } from './InlineNotes';
+import { NOTES_DRAWER_ID, PageNotesPanel } from './PageNotesPanel';
 import { PageSwitcher } from './PageSwitcher';
 import styles from './PageReaderPage.module.css';
 import { PageInlineEditor } from './PageInlineEditor';
+
+const NARROW = '(max-width: 1120px)';
 
 export function PageReaderPage() {
   const { topicId, pageId } = useParams<{ topicId: string; pageId: string }>();
@@ -35,6 +38,62 @@ export function PageReaderPage() {
   const topic = data?.topic ?? null;
   const page = data?.page ?? null;
   const editable = Boolean(page && canEdit(effectiveViewer, page));
+  const inlineNotes = useInlineNotes({
+    topicId: topic?.id ?? '',
+    pageId: page?.id ?? '',
+    pageTitle: page?.title ?? '',
+    notes: data?.pageNotes ?? [],
+  });
+
+  // Narrow screens show the drawer over the page; there it starts closed and isn't remembered (like the sidebar).
+  const [overlay, setOverlay] = useState(() => window.matchMedia(NARROW).matches);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const query = window.matchMedia(NARROW);
+    const onChange = () => setOverlay(query.matches);
+    query.addEventListener('change', onChange);
+    let active = true;
+    if (!query.matches) {
+      dataStore
+        .getNotesDrawerOpen()
+        .then((open) => active && setDrawerOpen(open))
+        .catch(() => undefined);
+    }
+    return () => {
+      active = false;
+      query.removeEventListener('change', onChange);
+    };
+  }, []);
+  const setDrawer = useCallback(
+    (open: boolean) => {
+      setDrawerOpen(open);
+      if (overlay) {
+        if (!open) toggleRef.current?.focus();
+        return;
+      }
+      dataStore.saveNotesDrawerOpen(open).catch(() => {
+        showToast('Unable to remember the notes drawer setting on this device.', 'error');
+      });
+    },
+    [overlay, showToast],
+  );
+  const closeDrawer = useCallback(() => setDrawer(false), [setDrawer]);
+
+  // Tell screen readers when an edit leaves notes without their text.
+  const unanchoredCount = inlineNotes.matched
+    ? (data?.pageNotes ?? []).filter((note) => note.anchor && !inlineNotes.matched!.has(note.id)).length
+    : 0;
+  const lastUnanchored = useRef(unanchoredCount);
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    if (unanchoredCount > lastUnanchored.current) {
+      setAnnouncement(`${unanchoredCount} ${unanchoredCount === 1 ? 'note no longer matches' : 'notes no longer match'} the page text.`);
+    } else if (unanchoredCount < lastUnanchored.current) {
+      setAnnouncement(unanchoredCount === 0 ? 'All notes match the page text again.' : '');
+    }
+    lastUnanchored.current = unanchoredCount;
+  }, [unanchoredCount]);
 
   if (loading && !data) {
     return (
@@ -181,6 +240,27 @@ export function PageReaderPage() {
 
           {editable ? (
             <Button
+              ref={toggleRef}
+              variant={drawerOpen ? 'primary' : 'secondary'}
+              size="sm"
+              aria-expanded={drawerOpen}
+              aria-controls={NOTES_DRAWER_ID}
+              onClick={() => setDrawer(!drawerOpen)}
+            >
+              <MessageSquare size={14} aria-hidden="true" />
+              <span>Notes</span>
+              <span className="tabular-nums">{pageNotes.length}</span>
+              {unanchoredCount > 0 ? (
+                <span className={styles.unanchoredBadge} title={`${unanchoredCount} unanchored`}>
+                  <span className="sr-only">, {unanchoredCount} unanchored</span>
+                  <span aria-hidden="true">!</span>
+                </span>
+              ) : null}
+            </Button>
+          ) : null}
+
+          {editable ? (
+            <Button
               variant="secondary"
               size="sm"
               onClick={() => void handleShareClick()}
@@ -192,7 +272,7 @@ export function PageReaderPage() {
         </div>
       </header>
 
-      <div className={styles.readerGrid}>
+      <div className={`${styles.readerGrid} ${drawerOpen && !overlay ? styles.withDrawer : ''}`}>
         <article className={styles.articleCard}>
           <div>
             {editable ? (
@@ -201,6 +281,7 @@ export function PageReaderPage() {
                 topicId={topic.id}
                 page={page}
                 autoFocus={searchParams.get('edit') === '1'}
+                annotations={inlineNotes.annotations}
                 titleAdornment={
                   <button
                     type="button"
@@ -261,13 +342,23 @@ export function PageReaderPage() {
           ) : null}
         </article>
 
-        <PageNotesPanel
-          topicId={topic.id}
-          pageId={page.id}
-          pageTitle={page.title}
-          notes={pageNotes}
-        />
+        {editable ? (
+          <PageNotesPanel
+            topicId={topic.id}
+            pageId={page.id}
+            pageTitle={page.title}
+            notes={pageNotes}
+            inlineNotes={inlineNotes}
+            open={drawerOpen}
+            overlay={overlay}
+            onClose={closeDrawer}
+          />
+        ) : null}
       </div>
+      {editable ? inlineNotes.layer : null}
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
     </div>
   );
 }

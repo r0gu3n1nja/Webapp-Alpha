@@ -102,7 +102,7 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect((await store.getProgress(owner)).some((p) => p.pageId === imported[0].id)).toBe(false);
   });
 
-  it('keeps notes unshared, normalises tags and drops a page that leaves the topic', async () => {
+  it('keeps notes unshared, normalises tags, round-trips the anchor and drops a page that leaves the topic', async () => {
     const t1 = await store.createTopic(owner, { name: `${run} n1`, description: '', color: '#14B8A6', visibility: 'private' });
     const t2 = await store.createTopic(owner, { name: `${run} n2`, description: '', color: '#14B8A6', visibility: 'private' });
     const page = await store.createPage(owner, { topicId: t1.id, title: 'P' });
@@ -111,9 +111,16 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect('visibility' in note || 'shareToken' in note).toBe(false);
     expect((await store.getNotesByPage(owner, page.id)).map((n) => n.id)).toEqual([note.id]);
 
+    const anchor = { quote: 'quoted', prefix: 'before ', suffix: ' after' };
+    const anchored = await store.updateNote(owner, note.id, { anchor });
+    expect(anchored.anchor).toEqual(anchor);
+    expect((await store.getNote(owner, note.id))?.anchor).toEqual(anchor);
+    expect(note.anchor).toBeUndefined();
+
     const moved = await store.updateNote(owner, note.id, { topicId: t2.id });
     expect(moved.topicId).toBe(t2.id);
     expect(moved.pageId).toBeUndefined();
+    expect(moved.anchor).toBeUndefined(); // an anchor means nothing without its page
 
     await store.deleteNote(owner, note.id);
     expect(await store.getNote(owner, note.id)).toBeNull();
