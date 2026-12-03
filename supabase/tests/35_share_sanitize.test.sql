@@ -2,7 +2,7 @@
 -- Generated from src/data/shareSanitize.fixture.ts (same test cases and expected text as the TS
 -- tests, so SQL and TS are held to one result). Every link text and link title carries "PRIVATE-".
 begin;
-select plan(14);
+select plan(15);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'owner@test.local', 'authenticated', 'authenticated'),
@@ -57,7 +57,15 @@ Full [PRIVATE-11 text][PRIVATE-r1], collapsed [PRIVATE-r2][], shortcut [PRIVATE-
 [External](https://example.com "t") and [ref][docs]
 
 [docs]: https://example.com$md$, 2, 'link'),
-  ('5b000000-0000-4000-8000-0000000000a2', '11111111-1111-1111-1111-111111111111', '5a000000-0000-4000-8000-00000000000a', 'PRIVATE-page', '', 3, 'private'),
+  ('5b000000-0000-4000-8000-0000000000a5', '11111111-1111-1111-1111-111111111111', '5a000000-0000-4000-8000-00000000000a', 'Reference page', $md$Full [PRIVATE-t1][PRIVATE-L1], collapsed [PRIVATE-L2][], shortcut [PRIVATE-L3], kept [PRIVATE-t4][PRIVATE-L4].
+Case and spacing [private-l1], [PRIVATE-t5][ private-L2 ], multi-line [PRIVATE-a
+b][PRIVATE-L3], kept shortcut [PRIVATE-L4].
+
+[PRIVATE-L1]: /notes/5c000000-0000-4000-8000-0000000000a1
+[PRIVATE-L2]: </topics/5a000000-0000-4000-8000-00000000000a/5b000000-0000-4000-8000-0000000000a2> "PRIVATE-title"
+  [PRIVATE-L3]: /boards/5e000000-0000-4000-8000-0000000000a2 'PRIVATE-title'
+[PRIVATE-L4]: /snippets/5d000000-0000-4000-8000-0000000000a1$md$, 3, 'link'),
+  ('5b000000-0000-4000-8000-0000000000a2', '11111111-1111-1111-1111-111111111111', '5a000000-0000-4000-8000-00000000000a', 'PRIVATE-page', '', 4, 'private'),
   ('5b000000-0000-4000-8000-0000000000b1', '11111111-1111-1111-1111-111111111111', '5a000000-0000-4000-8000-00000000000b', 'Other page', '', 0, 'link');
 insert into public.notes (id, owner_id, title, content_md) values
   ('5c000000-0000-4000-8000-0000000000a1', '11111111-1111-1111-1111-111111111111', 'PRIVATE-note', '');
@@ -166,6 +174,15 @@ select is((select result->'pages'->2->>'contentMd' from public.test_results wher
 [External](https://example.com "t") and [ref][docs]
 
 [docs]: https://example.com$md$, 'page Markdown without internal links is unchanged');
+select is((select result->'pages'->3->>'contentMd' from public.test_results where label = 'topic'),
+  $md$Full [Unavailable item](/notes/unavailable), collapsed [Unavailable item](/topics/unavailable/unavailable), shortcut [Unavailable item](/boards/unavailable), kept [link](/snippets/5d000000-0000-4000-8000-0000000000a1).
+Case and spacing [Unavailable item](/notes/unavailable), [Unavailable item](/topics/unavailable/unavailable), multi-line [Unavailable item](/boards/unavailable), kept shortcut [link](/snippets/5d000000-0000-4000-8000-0000000000a1).
+
+
+
+
+$md$,
+  'page Markdown: every reference usage rewritten, no label or definition left');
 select is((select result->'snippets'->0->>'description' from public.test_results where label = 'topic'),
   $md$Plain text stays. - [ ] a task stays. [External docs](https://example.com/docs "Docs") stay.
 

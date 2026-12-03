@@ -8,7 +8,7 @@ Snapshot of the code on branch `phase6b-share-sanitize` (PR 6b). The sections fr
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 116 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm test` (Vitest) | 117 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
 | `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 371 kB / 115 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
@@ -640,7 +640,7 @@ Branch `phase6b-share-sanitize`, one commit per concern. Fixes [S1](#s1-raw-mark
 | To a page, snippet or board in the bundle | `[link](/topics/shared/<page>)`, `[link](/snippets/<id>)`, `[link](/boards/<id>)`; title, query and hash dropped; no topic id |
 | To anything else (note, private item, item of another topic, a topic itself) | `[Unavailable item](/<kind>/unavailable)`: no hidden id. A single-snippet link keeps nothing |
 | Embed block (`[snippet](/snippets/<id> "embed")`) | Fixed word and mode kept, path as above |
-| Reference usage | Rewritten to the inline form above; internal definitions dropped |
+| Reference usage (`[text][ref]`, `[ref][]`, `[ref]`; labels matched ignoring case and spacing) | Rewritten to the inline form above, so no typed label or bracketed text is left; internal definitions dropped. The plan said definitions would be kept and re-pointed to the placeholder; once every usage is rewritten nothing needs them, and a missed usage trips the fail-closed guard (its label still in the text, or `][` before a rewritten link) instead of rendering raw |
 | Anything internal left after the rewrite (link text nested two levels, an image of an internal path, an unreadable definition) | The whole field becomes "This content can't be shown." (fail closed) |
 
 Stored Markdown is unchanged (the Owner keeps their own link text). The share page renders the rewritten form with no client change: the placeholder paths resolve to "Unavailable item", `/topics/shared/<page>` to that page.
@@ -648,17 +648,17 @@ Stored Markdown is unchanged (the Owner keeps their own link text). The share pa
 | Area | Built |
 |---|---|
 | TS | `sanitizeSharedMarkdown(md, keep)` in `utils/internalLinks.ts` (same link patterns as `resolveLinkTextForSearch`); `buildSharedView` applies it. |
-| SQL | Migration `20261203120000_share_sanitize.sql`: `share_sanitize_md` + helpers `share_md_matches` (positions via `regexp_instr`), `share_md_item`, `share_md_link`; `immutable`, `search_path = ''`, executable by nobody but the owner; `get_shared` re-created to pass the bundle's ids. Same patterns as the TS twin (JS `.` written as "not a line break"; the `w` flag for the multi-line definition pattern). |
+| SQL | Migration `20261203120000_share_sanitize.sql`: `share_sanitize_md` (`stable`: it uses `jsonb_build_object`) + helpers `share_md_matches` (positions via `regexp_instr`), `share_md_item`, `share_md_link` (`immutable`); all `search_path = ''`, executable by nobody but the owner; `get_shared` re-created to pass the bundle's ids. Same patterns as the TS twin (JS `.` written as "not a line break"; the `w` flag for the multi-line definition pattern). |
 | Test cases | `src/data/shareSanitize.fixture.ts`: every link form, to every kind of hidden and kept target; `supabase/tests/35_share_sanitize.test.sql` is generated from it, so SQL and TS are held to one expected text. |
 
 **Known gap (accepted 2026-12-03):** link syntax inside code spans and code blocks is rewritten too, so a shared page shows `` `[Unavailable item](/notes/unavailable)` `` where the Owner wrote an internal link inside code. It only removes text, never adds any.
 
 **Verified**
 
-- Unit: `internalLinks.test.ts` (exact rewritten text, empty bundle, Markdown without internal links byte-identical, stable on its own output, six fail-closed cases, case-sensitive paths, the code-span gap); `sharedView.test.ts` (topic bundle and single snippet: exact text, no `PRIVATE-` and no hidden or topic id in `JSON.stringify`).
-- pgTAP (local PostgreSQL 16 + pgTAP with a stub of the Supabase roles and `auth`, since Docker is not available here; CI runs the real stack): all 6 files pass, 133 assertions (`35_share_sanitize` 14; `00_structure` unchanged, so the helpers are not executable by `anon` or `authenticated`). plpgsql_check (performance + extra warnings) reports nothing for the new functions. SQL output equals the TS output on every test case.
+- Unit: `internalLinks.test.ts` (exact rewritten text; reference usages in all three forms with label case, spacing and line-break variants, to hidden and kept targets, leaving no label, `][` or definition; empty bundle, Markdown without internal links byte-identical, stable on its own output, six fail-closed cases, case-sensitive paths, the code-span gap); `sharedView.test.ts` (topic bundle and single snippet: exact text, no `PRIVATE-` and no hidden or topic id in `JSON.stringify`).
+- pgTAP (local PostgreSQL 16 + pgTAP with a stub of the Supabase roles and `auth`, since Docker is not available here; CI runs the real stack): all 6 files pass, 134 assertions (`35_share_sanitize` 15, including the reference cases; `00_structure` unchanged, so the helpers are not executable by `anon` or `authenticated`). plpgsql_check (performance + extra warnings) reports nothing locally; CI's `supabase db lint` flagged `share_sanitize_md` as `immutable` over a `stable` expression, fixed by marking it `stable`. SQL output equals the TS output on every test case.
 - Contract (CI `supabase` job, not run here): `api-check` asserts on the raw `rpc/get_shared` HTTP body (fixture page and snippet description link a private page, a note, a private topic and a kept page; exact text, no `PRIVATE-`, no hidden or topic id); `supabaseStore.test.ts` checks SQL/TS parity on the test cases through supabase-js as anon (topic bundle and single snippet). The edited `fixture.sql` was loaded into the local database and its anon `get_shared` checked.
-- Leak check: new payload step (`buildSharedView` / `buildSharedBoard` loaded with Vite's `runnerImport`) for the three share tokens and the two shared boards; then the existing DOM checks, unchanged and passing (21 share routes, 21 app routes).
+- Leak check: the shared page now also holds reference links (full, collapsed, shortcut; hidden and kept). New payload step (`buildSharedView` / `buildSharedBoard` loaded with Vite's `runnerImport`) for the three share tokens and the two shared boards; then the existing DOM checks, unchanged and passing (21 share routes, 21 app routes).
 
 **Mutation checks** (each applied alone, then reverted)
 
@@ -676,6 +676,7 @@ Stored Markdown is unchanged (the Owner keeps their own link text). The share pa
 | TS: fail-closed guard off | Vitest: 2 |
 | TS: kept links keep the Owner's text | Vitest: 2 |
 | TS: hidden links keep their id | Vitest: 5 |
+| TS: reference usages skipped and guard off | Leak check: payload step and the anonymous page DOM both show `PRIVATE-g` |
 
 **Not verified here**: the Supabase stack itself (PostgREST, GoTrue, Postgres 17, `supabase db lint`): CI is the gate. Non-ASCII whitespace in link syntax may match differently in JS and Postgres (`\s`); any internal link either side misses still trips the fail-closed guard.
 

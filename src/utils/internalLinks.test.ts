@@ -9,7 +9,15 @@ import {
   resolveSharedHref,
   sanitizeSharedMarkdown,
 } from './internalLinks';
-import { FIXTURE_IDS, hiddenIds, sanitizeCorpus, sanitizeExpected, sanitizeFailClosed } from '../data/shareSanitize.fixture';
+import {
+  FIXTURE_IDS,
+  hiddenIds,
+  sanitizeCorpus,
+  sanitizeExpected,
+  sanitizeFailClosed,
+  sanitizeReferenceCases,
+  sanitizeReferenceExpected,
+} from '../data/shareSanitize.fixture';
 
 const INDEX: AccessibleTitleIndex = {
   topics: new Map([['t1', 'Open Topic']]),
@@ -132,6 +140,14 @@ describe('sanitizeSharedMarkdown', () => {
     expect(out).not.toContain('PRIVATE-');
     expect(out.toLowerCase()).not.toContain('private-');
     for (const id of hiddenIds(ids)) expect(out).not.toContain(id);
+  });
+
+  it('rewrites every reference usage, so no label, bracketed text or definition is left', () => {
+    const out = sanitize(sanitizeReferenceCases(ids));
+    expect(out).toBe(sanitizeReferenceExpected(ids));
+    expect(out.toLowerCase()).not.toContain('private-');
+    expect(out).not.toContain('][');
+    expect(out).not.toMatch(/\]:/);
   });
 
   it('keeps nothing when the bundle is empty (single snippet view)', () => {

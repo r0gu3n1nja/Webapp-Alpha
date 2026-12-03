@@ -83,6 +83,35 @@ export function sanitizeExpected(ids: SanitizeIds): string {
   ].join('\n\n');
 }
 
+/** Reference usages: full, collapsed, shortcut; label case, spacing and line breaks; hidden and kept targets. */
+export function sanitizeReferenceCases(ids: SanitizeIds): string {
+  return [
+    'Full [PRIVATE-t1][PRIVATE-L1], collapsed [PRIVATE-L2][], shortcut [PRIVATE-L3], kept [PRIVATE-t4][PRIVATE-L4].',
+    'Case and spacing [private-l1], [PRIVATE-t5][ private-L2 ], multi-line [PRIVATE-a',
+    'b][PRIVATE-L3], kept shortcut [PRIVATE-L4].',
+    '',
+    `[PRIVATE-L1]: /notes/${ids.note}`,
+    `[PRIVATE-L2]: </topics/${ids.topic}/${ids.privPage}> "PRIVATE-title"`,
+    `  [PRIVATE-L3]: /boards/${ids.privBoard} 'PRIVATE-title'`,
+    `[PRIVATE-L4]: /snippets/${ids.keptSnippet}`,
+  ].join('\n');
+}
+
+/** sanitizeReferenceCases rewritten: every usage inline, every definition gone (empty lines stay). */
+export function sanitizeReferenceExpected(ids: SanitizeIds): string {
+  return [
+    'Full [Unavailable item](/notes/unavailable), collapsed [Unavailable item](/topics/unavailable/unavailable), ' +
+      `shortcut [Unavailable item](/boards/unavailable), kept [link](/snippets/${ids.keptSnippet}).`,
+    'Case and spacing [Unavailable item](/notes/unavailable), [Unavailable item](/topics/unavailable/unavailable), ' +
+      `multi-line [Unavailable item](/boards/unavailable), kept shortcut [link](/snippets/${ids.keptSnippet}).`,
+    '',
+    '',
+    '',
+    '',
+    '',
+  ].join('\n');
+}
+
 /** Link text nested deeper than the patterns know: the whole field must be replaced. */
 export function sanitizeFailClosed(ids: SanitizeIds): string {
   return `Intro [PRIVATE-deep [one [two]]](/notes/${ids.note}) end`;

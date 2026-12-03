@@ -53,6 +53,13 @@ const linkPage = {
     `- [PRIVATE-a](/topics/${linkTopic.id}/${privPageInLink.id}) [PRIVATE-b](/notes/${note.id}) [PRIVATE-c](/topics/${linkTopic.id})`,
     `- [PRIVATE-d](/snippets/${privSnippet.id}) [PRIVATE-e](/boards/${privBoard.id}) [PRIVATE-f](/topics/${privTopic.id}/${privPage.id})`,
     `- [s](/snippets/${linkSnippet.id}) [b](/boards/${boardOnLinkPage.id}) [p](/topics/${linkTopic.id}/${id(14)})`,
+    // Reference links: no label or bracketed text may reach the payload or the screen.
+    '- Refs [PRIVATE-g][PRIVATE-gref], [PRIVATE-h][], [PRIVATE-i] and kept [PRIVATE-j].',
+    '',
+    `[PRIVATE-gref]: /notes/${id(21)}`,
+    `[PRIVATE-h]: /topics/${id(1)}/${id(12)} "PRIVATE-title"`,
+    `[PRIVATE-i]: /boards/${id(42)}`,
+    `[PRIVATE-j]: /topics/${id(1)}/${id(14)}`,
   ].join('\n'),
 };
 const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second', order: 2 };
