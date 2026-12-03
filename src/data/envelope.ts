@@ -134,29 +134,35 @@ export function writeSessionStorage(session: SessionState): void {
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 }
 
-export function readThemePreference(): ThemeMode {
-  const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-  if (raw === null) {
-    return 'cyber-lab';
-  }
+/** Device preferences in one key; each write merges so theme and sidebar state never overwrite each other. */
+function readPrefs(): Record<string, unknown> {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      typeof (parsed as { theme?: unknown }).theme === 'string' &&
-      VALID_THEMES.has((parsed as { theme: string }).theme)
-    ) {
-      return (parsed as { theme: ThemeMode }).theme;
-    }
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}');
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
   } catch {
-    return 'cyber-lab';
+    return {};
   }
-  return 'cyber-lab';
+}
+
+function writePrefs(patch: Record<string, unknown>): void {
+  window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...readPrefs(), ...patch }));
+}
+
+export function readThemePreference(): ThemeMode {
+  const { theme } = readPrefs();
+  return typeof theme === 'string' && VALID_THEMES.has(theme) ? (theme as ThemeMode) : 'cyber-lab';
 }
 
 export function writeThemePreference(theme: ThemeMode): void {
-  window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ theme }));
+  writePrefs({ theme });
+}
+
+export function readSidebarCollapsed(): boolean {
+  return readPrefs().sidebarCollapsed === true;
+}
+
+export function writeSidebarCollapsed(sidebarCollapsed: boolean): void {
+  writePrefs({ sidebarCollapsed });
 }
 
 /** Unsaved edits kept synchronously so a tab closed mid-save loses nothing (M6). */

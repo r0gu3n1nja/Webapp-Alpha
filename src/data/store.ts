@@ -28,10 +28,12 @@ import {
   backUpAndReseed,
   readEnvelope,
   readSessionStorage,
+  readSidebarCollapsed,
   readThemePreference,
   writeEnvelope,
   writeSessionStorage,
   StoredDataError,
+  writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
 import type { ImportCounts } from './ownerImport';
@@ -127,6 +129,9 @@ export interface DataStore {
   signOut(): Promise<void>;
   getTheme(): Promise<ThemeMode>;
   saveTheme(theme: ThemeMode): Promise<void>;
+  /** Device preference: the desktop sidebar shows as an icon rail. */
+  getSidebarCollapsed(): Promise<boolean>;
+  saveSidebarCollapsed(collapsed: boolean): Promise<void>;
 
   getTopics(viewer: Viewer): Promise<Topic[]>;
   getTopic(viewer: Viewer, id: string): Promise<Topic | null>;
@@ -273,6 +278,14 @@ export class LocalStorageStore implements DataStore {
 
   async saveTheme(theme: ThemeMode): Promise<void> {
     writeThemePreference(theme);
+  }
+
+  async getSidebarCollapsed(): Promise<boolean> {
+    return readSidebarCollapsed();
+  }
+
+  async saveSidebarCollapsed(collapsed: boolean): Promise<void> {
+    writeSidebarCollapsed(collapsed);
   }
 
   async getTopics(viewer: Viewer): Promise<Topic[]> {
