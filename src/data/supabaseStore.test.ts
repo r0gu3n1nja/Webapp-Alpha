@@ -350,6 +350,17 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect((await fetch(ownerUrl)).status).toBe(200);
     expect((await fetch(`${url}/storage/v1/object/public/media/${name}`)).ok).toBe(false); // no public URLs
     expect((await store.downloadMedia(owner, name)).size).toBe(1000); // images export
+    // Import images: an exported file goes back under its own name; an existing name is skipped, never overwritten.
+    const webp = new Uint8Array(40);
+    webp.set([82, 73, 70, 70], 0); // RIFF
+    webp.set([87, 69, 66, 80], 8); // WEBP
+    const restored = `${crypto.randomUUID()}.webp`;
+    expect(await store.importMedia(owner, restored, new Blob([webp]))).toBe(true);
+    expect(await store.importMedia(owner, restored, new Blob([webp]))).toBe(false);
+    expect(await store.importMedia(owner, name, new Blob([webp]))).toBe(false);
+    expect((await store.downloadMedia(owner, name)).size).toBe(1000);
+    await expect(store.importMedia(owner, `${crypto.randomUUID()}.webp`, new Blob(['<svg/>']))).rejects.toThrow('not a WebP');
+    await store.deleteMedia(owner, [restored]);
     await expect(store.downloadMedia(owner, `${crypto.randomUUID()}.webp`)).rejects.toBeInstanceOf(MediaError);
 
     // Bucket and policy limits, through the Owner's own client.
@@ -379,6 +390,7 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await signInWithPassword(strangerStore, 'stranger@test.local', 'local-only-stranger-password');
     const stranger: User = { id: '22222222-2222-2222-2222-222222222222', name: 's', email: 's@test.local' };
     await expect(strangerStore.uploadMedia(stranger, image(10))).rejects.toThrow();
+    await expect(strangerStore.importMedia(stranger, `${crypto.randomUUID()}.webp`, new Blob([webp]))).rejects.toThrow();
     expect(await strangerStore.getMediaUrls(stranger, [name])).toEqual({});
     expect(await strangerStore.listMedia(stranger)).toEqual([]);
     await strangerStore.deleteMedia(stranger, [name]);

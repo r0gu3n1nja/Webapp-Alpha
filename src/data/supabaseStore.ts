@@ -33,7 +33,7 @@ import {
   writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
-import { MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
+import { checkImportImage, MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
 import { validateBackup } from './ownerImport';
@@ -892,6 +892,22 @@ export class SupabaseStore implements DataStore {
     const db = await this.db();
     const rows = check<Array<{ name: string; size: number; created_at: string }>>(await db.rpc('list_media'));
     return rows.map((row) => ({ name: row.name, size: Number(row.size), createdAt: row.created_at }));
+  }
+
+  async importMedia(viewer: Viewer, name: string, file: Blob): Promise<boolean> {
+    requireViewer(viewer);
+    const blob = await checkImportImage(name, file);
+    const db = await this.db();
+    // upsert false: an existing name is never overwritten (the bucket has no update policy either).
+    const { error } = await db.storage.from('media').upload(name, blob, { contentType: blob.type, upsert: false, cacheControl: '3600' });
+    if (!error) {
+      this.notify();
+      return true;
+    }
+    if (/already exists|duplicate/i.test(error.message)) {
+      return false;
+    }
+    throw new MediaError(`${name} could not be uploaded: ${error.message}`);
   }
 
   async downloadMedia(viewer: Viewer, name: string): Promise<Blob> {
