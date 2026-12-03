@@ -1,6 +1,6 @@
 import { FileUp } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
@@ -17,6 +17,8 @@ interface PageInlineEditorProps {
   topicId: string;
   page: Page;
   autoFocus?: boolean;
+  /** Shown before the title field (the page's completion toggle). */
+  titleAdornment?: ReactNode;
 }
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -25,7 +27,7 @@ const AUTOSAVE_DEBOUNCE_MS = 650;
 const IMPORT_MAX_BYTES = 1_000_000;
 
 /** The Owner's page: title and content edited in place, autosaved. */
-export function PageInlineEditor({ topicId, page, autoFocus }: PageInlineEditorProps) {
+export function PageInlineEditor({ topicId, page, autoFocus, titleAdornment }: PageInlineEditorProps) {
   const { effectiveViewer } = useAuth();
   const { showToast } = useToast();
 
@@ -170,6 +172,7 @@ export function PageInlineEditor({ topicId, page, autoFocus }: PageInlineEditorP
   return (
     <div className={styles.editorShell}>
       <div className={styles.toolbar}>
+        {titleAdornment}
         <div className={styles.titleField}>
           <label htmlFor="page-editor-title" className="sr-only">
             Page title

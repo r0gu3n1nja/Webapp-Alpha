@@ -43,6 +43,7 @@
 }
 
 .breadcrumb {
+  position: relative; /* the page switcher's panel anchors here on narrow screens */
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -88,25 +89,41 @@
 
 .readerGrid {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   gap: var(--space-6);
   align-items: start;
 }
 
+/* The document sits on the page background, centred in its column. */
 .articleCard {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  padding: var(--space-8);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-surface);
-  box-shadow: var(--shadow-card);
+  width: 100%;
+  max-width: 80ch;
+  justify-self: center;
   min-width: 0;
 }
 
-.articleBody {
-  max-width: 72ch;
+.completeToggle {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.completeToggle:hover:not(:disabled) {
+  background-color: var(--color-subtle);
+  color: var(--color-text);
+}
+
+.completeDone,
+.completeDone:hover:not(:disabled) {
+  color: var(--color-accent);
 }
 
 .pager {
@@ -160,15 +177,11 @@
   .readerGrid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .articleCard {
-    padding: var(--space-6);
-  }
 }
 
 @media (max-width: 640px) {
-  .articleCard {
-    padding: var(--space-4);
+  .topLeft {
+    width: 100%;
   }
 
   .pager {

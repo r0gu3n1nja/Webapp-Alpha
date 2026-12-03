@@ -8,6 +8,7 @@
   padding: var(--space-4) var(--space-3);
   gap: var(--space-4);
   overflow-y: auto;
+  transition: width var(--transition-fast);
 }
 
 .brandRow {
@@ -299,4 +300,60 @@
 .switchAccountLink:hover {
   color: var(--color-accent-hover);
   text-decoration: underline;
+}
+
+.topicRailIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* Icon rail (desktop, collapsed). Names live in aria-label/title, so the text can go. */
+.collapsed {
+  width: var(--sidebar-rail-width);
+  padding: var(--space-4) var(--space-2);
+  align-items: center;
+}
+
+.collapsed .label {
+  display: none;
+}
+
+.collapsed .brandRow,
+.collapsed .topicsHeader {
+  flex-direction: column;
+  padding: 0;
+}
+
+.collapsed .controlsGroup,
+.collapsed .nav,
+.collapsed .topicsSection,
+.collapsed .topicList {
+  padding-left: 0;
+  padding-right: 0;
+  align-items: center;
+}
+
+.collapsed .searchButton,
+.collapsed .navLink,
+.collapsed .topicLink,
+.collapsed .newTopicInline {
+  width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  padding: 0;
+  justify-content: center;
+}
+
+.collapsed .topicsSection {
+  width: 100%;
+}
+
+.collapsed .userCard {
+  padding: var(--space-2);
+  align-items: center;
+}
+
+.collapsed .switchAccountLink {
+  align-self: center;
+  display: inline-flex;
+  padding: var(--space-1);
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../types/models';
-import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, migrateEnvelope, readEnvelope } from './envelope';
+import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, PREFS_STORAGE_KEY, migrateEnvelope, readEnvelope } from './envelope';
 import { SEED_OWNER_ID } from './seed';
 import { LocalStorageStore, StoredDataError } from './store';
 
@@ -376,5 +376,28 @@ describe('schema v1 → v2 (link-only)', () => {
     storage.set(DATA_STORAGE_KEY, JSON.stringify(v1));
     expect((await store.getTopics({ ...OWNER, id: 'o' })).map((t) => t.visibility)).toEqual(['private', 'link']);
     expect(JSON.parse(storage.get(DATA_STORAGE_KEY)!).schemaVersion).toBe(2);
+  });
+});
+
+describe('device prefs', () => {
+  it('keeps theme and sidebar state when either one is saved', async () => {
+    expect(await store.getSidebarCollapsed()).toBe(false);
+    await store.saveSidebarCollapsed(true);
+    await store.saveTheme('terminal');
+    expect(await store.getSidebarCollapsed()).toBe(true);
+    await store.saveSidebarCollapsed(false);
+    expect(await store.getTheme()).toBe('terminal');
+    expect(JSON.parse(storage.get(PREFS_STORAGE_KEY) ?? '')).toEqual({ theme: 'terminal', sidebarCollapsed: false });
+  });
+
+  it('falls back to defaults for unreadable or invalid prefs', async () => {
+    storage.set(PREFS_STORAGE_KEY, '{not json');
+    expect(await store.getTheme()).toBe('cyber-lab');
+    expect(await store.getSidebarCollapsed()).toBe(false);
+    storage.set(PREFS_STORAGE_KEY, JSON.stringify({ theme: 'neon', sidebarCollapsed: 'yes' }));
+    expect(await store.getTheme()).toBe('cyber-lab');
+    expect(await store.getSidebarCollapsed()).toBe(false);
+    await store.saveSidebarCollapsed(true); // an unreadable value is replaced, not merged
+    expect(await store.getSidebarCollapsed()).toBe(true);
   });
 });

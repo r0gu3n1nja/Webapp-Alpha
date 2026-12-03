@@ -24,7 +24,7 @@ import type {
   Visibility,
   Whiteboard,
 } from '../types/models';
-import { readThemePreference, writeThemePreference } from './envelope';
+import { readSidebarCollapsed, readThemePreference, writeSidebarCollapsed, writeThemePreference } from './envelope';
 import { validateBackup } from './ownerImport';
 import type { ImportCounts, ImportTable } from './ownerImport';
 import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
@@ -359,6 +359,14 @@ export class SupabaseStore implements DataStore {
 
   async saveTheme(theme: ThemeMode): Promise<void> {
     writeThemePreference(theme);
+  }
+
+  async getSidebarCollapsed(): Promise<boolean> {
+    return readSidebarCollapsed();
+  }
+
+  async saveSidebarCollapsed(collapsed: boolean): Promise<void> {
+    writeSidebarCollapsed(collapsed);
   }
 
   // --- Row helpers

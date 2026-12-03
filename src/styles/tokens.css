@@ -85,6 +85,7 @@
 
   /* Layout */
   --sidebar-width: 260px;
+  --sidebar-rail-width: 64px;
   --mobile-header-height: 56px;
   --content-max-width: 1120px;
   --touch-target-min: 40px;

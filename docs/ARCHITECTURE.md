@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase6b-share-sanitize` (PR 6b). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase6c-layout` (PR 6c). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,7 +8,7 @@ Snapshot of the code on branch `phase6b-share-sanitize` (PR 6b). The sections fr
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 117 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm test` (Vitest) | 119 tests pass, 13 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`. `supabaseStore.test.ts` (13 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
 | `npm run build` | Passes. Main chunk 328 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 371 kB / 115 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
@@ -75,7 +75,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 | Group | Methods |
 |---|---|
-| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `getTheme`, `saveTheme` |
+| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `getTheme`, `saveTheme`, `getSidebarCollapsed`, `saveSidebarCollapsed` |
 | Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
@@ -87,7 +87,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
-**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme }`), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
+**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, sidebarCollapsed }`; each write merges, so saving one keeps the other), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
 
 `localStorage` is referenced only in `src/data/envelope.ts` (and inside supabase-js). UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
 
@@ -604,9 +604,9 @@ PR 6 is merged (#11) and checked on production. Next PRs, in order, each branche
 |---|---|---|
 | 6a-fix | Create new in the `/snippet` and `/whiteboard` pickers; richer picker rows | `EditorModals` / `MarkdownEditor` only; uses existing `createSnippet`, `createWhiteboard`, `getWhiteboard`. No schema change |
 | 6b | *(built, PR open)* S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b) and [PR 6b status](#pr-6b-status-built) |
-| 6c | Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
+| 6c | *(built, PR open)* Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
 | 6d | Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | Migration + `Note.anchor?`; Owner-only RLS unchanged; `get_shared` already never returns notes |
-| 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9) |
+| 7 | Images in Storage; then search and settings; then polish last | Unchanged from the earlier plan (PRs 7, 8, 9). Polish (9) also gets: reuse `PageSwitcher` on the share page (shared pages only, no badges/checks/+ New page); the one-frame flash of the saved sidebar state and theme on load (both prefs are read async after first paint; accepted in 6c); the share page shows a page's title twice (the page heading plus the content's own first heading, pre-existing). |
 
 ### PR 6a-fix status (built)
 
@@ -679,6 +679,26 @@ Stored Markdown is unchanged (the Owner keeps their own link text). The share pa
 | TS: reference usages skipped and guard off | Leak check: payload step and the anonymous page DOM both show `PRIVATE-g` |
 
 **Not verified here**: the Supabase stack itself (PostgREST, GoTrue, Postgres 17, `supabase db lint`): CI is the gate. Non-ASCII whitespace in link syntax may match differently in JS and Postgres (`\s`); any internal link either side misses still trips the fail-closed guard.
+
+### PR 6c status (built)
+
+Branch `phase6c-layout`, one commit per concern. Decisions (2026-12-03): full width on the page reader only; the article loses its card chrome; the share page is unchanged (reusing the switcher there is on the Polish list); hover opens the full panel; the load-time flash of the sidebar/theme prefs is accepted (Polish list).
+
+| Area | Built |
+|---|---|
+| Prefs | `learning_hub_prefs` = `{ theme, sidebarCollapsed }`, merged on every write (`envelope.ts`); `DataStore.getSidebarCollapsed` / `saveSidebarCollapsed`, same pattern as the theme |
+| Sidebar | Desktop collapse/expand button (`aria-expanded`) in the brand row; collapsed = a 64px icon rail (`--sidebar-rail-width`): search, sections, new topic, topic icons in their colour, avatar, sign out. Rail items carry their name in `aria-label` + `title`. Theme switcher only when expanded. Mobile drawer unchanged; the pref is ignored there |
+| Page switcher | `features/topics/PageSwitcher.tsx`: the topic crumb is a disclosure button. Mouse hover (`pointerType === 'mouse'`, 200 ms) opens the panel and leaving closes it; click/tap pins it. Rows: number, title, completion, effective visibility; "Topic overview" link; Owner "+ New page" (private, title focused). Enter/Space opens and focuses the current page, Esc closes and refocuses the crumb, Tab out or an outside click closes. ≤640px the panel spans the breadcrumb |
+| Completion | Icon button before the title field (`aria-pressed`, "Page complete") using `togglePageProgress`. `PageOutlineRail` (page-list + "Mark as complete" cards) deleted |
+| Layout | `AppShell` drops the content cap on `/topics/:topicId/:pageId` only. The article has no border/background/shadow and is centred (max 80ch); notes panel stays on the right until 6d |
+
+**Verified**
+
+- Unit: `store.test.ts` device prefs (either write keeps the other; unreadable or invalid values fall back to defaults).
+- Browser (production build, local mode, Chromium): rail persists across reload and navigation; switcher by mouse hover, click + outside click, keyboard only (Enter → current page focused, Tab, Esc → focus back on the crumb), tap on iPhone 13 with no horizontal scroll (390px), picking a page closes it, "+ New page" opens a new page with `?edit=1`; the check icon toggles by keyboard and survives reload, and the switcher row shows it. Screenshots in all three themes (reader, switcher, rail, phone, share page).
+- Leak check passes (21 share routes, 21 app routes).
+
+**Not verified here**: Supabase mode in a browser (no local stack); the new store methods only touch localStorage, as the theme ones do. No arrow-key navigation in the switcher (Tab only). A long topic list in the rail scrolls with the rail.
 
 ### S1. Raw Markdown in the share bundle (fixed in PR 6b)
 

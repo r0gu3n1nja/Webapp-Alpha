@@ -1,6 +1,8 @@
 import { Menu, Search, ShieldCheck } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Link, Outlet, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useMatch, useNavigate } from 'react-router-dom';
+import { useToast } from '../context/ToastContext';
+import { dataStore } from '../data/store';
 import { QuickSearchModal } from '../features/search/QuickSearchModal';
 import { NewTopicModal } from './NewTopicModal';
 import { Sidebar } from './Sidebar';
@@ -8,10 +10,33 @@ import styles from './AppShell.module.css';
 
 export function AppShell() {
   const navigate = useNavigate();
+  // Only the page reader runs full width; other screens keep the content cap.
+  const fullWidth = useMatch('/topics/:topicId/:pageId') !== null;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    let active = true;
+    dataStore
+      .getSidebarCollapsed()
+      .then((collapsed) => active && setSidebarCollapsed(collapsed))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    dataStore.saveSidebarCollapsed(next).catch(() => {
+      showToast('Unable to remember the sidebar setting on this device.', 'error');
+    });
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -32,6 +57,8 @@ export function AppShell() {
         <Sidebar
           onOpenSearch={() => setSearchOpen(true)}
           onOpenNewTopic={() => setNewTopicOpen(true)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebar}
         />
       </div>
 
@@ -86,7 +113,7 @@ export function AppShell() {
       <div className={styles.workspace}>
 
         <main className={styles.main}>
-          <div className={styles.content}>
+          <div className={`${styles.content} ${fullWidth ? styles.contentFull : ''}`}>
             <Suspense
               fallback={
                 <div className={styles.routeLoading} role="status">
