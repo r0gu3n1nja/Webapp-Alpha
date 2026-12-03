@@ -12,6 +12,7 @@ import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { $nodeSchema, $prose, $remark, $view, getMarkdown } from '@milkdown/kit/utils';
 import type { Link, Nodes, Paragraph, Parent } from 'mdast';
 import { itemBlockHref, readItemBlock } from '../../utils/itemBlock';
+import { brToBreak } from '../../utils/markdownBreaks';
 import type { ItemBlock } from '../../utils/itemBlock';
 import { markdownStyle } from './markdownStyle';
 import { notesPlugin } from './notesPlugin';
@@ -73,6 +74,9 @@ function liftItemBlocks(parent: Parent) {
 }
 
 const remarkItemBlock = $remark('remarkItemBlock', () => () => (tree) => liftItemBlocks(tree as Parent));
+
+// Runs after commonmark's empty-line plugin has taken the lone `<br />` placeholders; inline ones become hard breaks.
+const remarkBreaks = $remark('remarkBrToBreak', () => () => (tree) => brToBreak(tree as Nodes, { tables: false }));
 
 const itemBlockSchema = $nodeSchema('itemBlock', () => ({
   group: 'block',
@@ -286,7 +290,11 @@ function stripPositions(value: unknown): unknown {
 export function keepsStructure(editor: Editor, markdown: string): boolean {
   return editor.action((ctx) => {
     const remark = ctx.get(remarkCtx);
-    const tree = (text: string) => JSON.stringify(stripPositions(remark.parse(text)));
+    const tree = (text: string) => {
+      const parsed = remark.parse(text);
+      brToBreak(parsed, { tables: false }); // stored `<br>` is written back as backslash-newline on purpose
+      return JSON.stringify(stripPositions(parsed));
+    };
     return tree(markdown) === tree(ctx.get(serializerCtx)(ctx.get(parserCtx)(markdown)));
   });
 }
@@ -319,6 +327,7 @@ export function createEditor(setup: EditorSetup): Promise<Editor> {
     .use(history)
     .use(block)
     .use(remarkItemBlock)
+    .use(remarkBreaks)
     .use(itemBlockSchema)
     .use(itemBlockView(setup.portals))
     .use(codeBlockView(setup.portals))

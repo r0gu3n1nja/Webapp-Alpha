@@ -67,7 +67,8 @@ const linkPage = {
     `[PRIVATE-j]: /topics/${id(1)}/${id(14)}`,
   ].join('\n'),
 };
-const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second', order: 2 };
+// Stored HTML line breaks (older editor output) must render as breaks, never as literal "<br />" text.
+const linkPage2 = { ...base(14, 'link'), topicId: linkTopic.id, title: 'LINK-page-2', contentMd: 'second<br />LINK-after-br<br>more\n\n<br />\n\nlast', order: 2 };
 const embedsPage = {
   ...base(15, 'link'), topicId: linkTopic.id, title: 'LINK-embeds-page', order: 3,
   contentMd: [
@@ -123,7 +124,7 @@ const SHARE_ROUTES = [
   [T, [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, embedsPage.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title]],
   [`${T}/pages/${embedsPage.id}`, [embedsPage.title, linkSnippet.title, 'LINK-code', boardOnLinkPage.title, boardOnPrivPage.title, 'Unavailable item']],
   [`${T}/pages/${linkPage.id}`, [linkPage.title, linkPage2.title, 'LINK-page-body', 'Unavailable item']],
-  [`${T}/pages/${linkPage2.id}`, [linkPage2.title]],
+  [`${T}/pages/${linkPage2.id}`, [linkPage2.title, 'LINK-after-br']],
   [`${T}/pages/${privPageInLink.id}`, null],
   [`${T}/pages/${privPage.id}`, null],
   [`${T}/snippets/${linkSnippet.id}`, [linkSnippet.title, 'LINK-code', 'Unavailable item']],
@@ -253,6 +254,11 @@ async function run() {
         const extra = controls.buttons.filter((text) => !/^(Copy|Copied)$/.test(text));
         if (extra.length) fail(`anonymous ${route} has buttons besides Copy: ${extra.join(', ')}`);
         if (controls.appLinks.length) fail(`anonymous ${route} links into the app: ${controls.appLinks.join(', ')}`);
+        if (route === `${T}/pages/${linkPage2.id}`) {
+          const text = await page.evaluate(() => document.body.innerText);
+          if (/<br/i.test(text)) fail(`${route} shows a literal <br> tag`);
+          if ((await page.locator('article br').count()) < 3) fail(`${route}: stored <br> did not render as line breaks`);
+        }
         if (route === `${T}/pages/${linkPage.id}`) {
           for (const href of SHARED_LINKS) if (!seen.includes(`href="${href}"`)) fail(`shared page link to ${href} missing`);
         }

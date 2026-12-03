@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { InternalLinkResolver } from '../hooks/useInternalLinkResolver';
 import { readItemBlock } from '../utils/itemBlock';
+import { remarkBrToBreak } from '../utils/markdownBreaks';
 import { CodeBlock } from './CodeBlock';
 import { ItemEmbed } from './ItemEmbed';
 import type { EmbedSource } from './ItemEmbed';
@@ -276,7 +277,7 @@ export function MarkdownRenderer({
   return (
     <div className={styles.markdown}>
       <EmbedContext.Provider value={embeds}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBrToBreak]} components={components}>
           {content}
         </ReactMarkdown>
       </EmbedContext.Provider>

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { editorViewCtx } from '@milkdown/kit/core';
+import { commandsCtx, editorViewCtx } from '@milkdown/kit/core';
 import type { Editor } from '@milkdown/kit/core';
+import { insertHardbreakCommand } from '@milkdown/kit/preset/commonmark';
+import { TextSelection } from '@milkdown/kit/prose/state';
 import { getMarkdown } from '@milkdown/kit/utils';
 import { describe, expect, it } from 'vitest';
 import { createSeedData } from '../../data/seed';
@@ -75,5 +77,43 @@ describe('Markdown → editor → Markdown', () => {
   it('flags content it would restructure so callers open raw Markdown instead', async () => {
     const reference = 'See [the docs][d].\n\n[d]: https://example.com\n';
     expect(await withEditor(reference, (editor) => keepsStructure(editor, reference))).toBe(false);
+  });
+
+  describe('hard breaks', () => {
+    /** Shift+Enter (the hard-break command) at `pos`, then the Markdown. */
+    const shiftEnter = (markdown: string, pos: number) =>
+      withEditor(markdown, (editor) =>
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+          ctx.get(commandsCtx).call(insertHardbreakCommand.key);
+          return getMarkdown()(ctx);
+        }),
+      );
+
+    it('Shift+Enter is written as backslash-newline, never as <br />', async () => {
+      const out = await shiftEnter('onetwo\n', 4);
+      expect(out).toBe('one\\\ntwo\n');
+      expect(out).not.toMatch(/<br/i);
+    });
+
+    it.each([
+      ['a<br />b\n', 'a\\\nb\n'],
+      ['a<br>b\n', 'a\\\nb\n'],
+      ['a<BR/>b and c<br >d\n', 'a\\\nb and c\\\nd\n'],
+      ['- item<br />more\n', '- item\\\n  more\n'],
+      ['a  \nb\n', 'a\\\nb\n'],
+    ])('stored %j loads as a hard break and is written as %j', async (markdown, expected) => {
+      expect(await withEditor(markdown, (editor) => keepsStructure(editor, markdown))).toBe(true);
+      const once = await roundTrip(markdown);
+      expect(once).toBe(expected);
+      expect(await roundTrip(once)).toBe(once);
+    });
+
+    it('keeps an empty line (the editor\'s own placeholder), a <br> in a table cell and other HTML as they were', async () => {
+      const markdown = 'x\n\n<br />\n\ny <span>z</span>\n\n| h | i |\n| --- | --- |\n| a<br>b | c |\n';
+      expect(await withEditor(markdown, (editor) => keepsStructure(editor, markdown))).toBe(true);
+      expect(await roundTrip(markdown)).toBe(markdown);
+    });
   });
 });
