@@ -1,4 +1,4 @@
-import { Check, RotateCcw } from 'lucide-react';
+import { Check, LogOut, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
@@ -15,7 +15,7 @@ import { MediaStorageCard } from './MediaStorageCard';
 import styles from './SettingsPage.module.css';
 
 export function SettingsPage() {
-  const { effectiveViewer, refreshUsers } = useAuth();
+  const { currentUser, effectiveViewer, refreshUsers, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
 
@@ -49,7 +49,7 @@ export function SettingsPage() {
       <header className={styles.header}>
         <h1 className={styles.heading}>Settings</h1>
         <p className={styles.subheading}>
-          {isLocal ? 'Switch themes and manage local demo data.' : 'Switch themes and import your local data.'}
+          Appearance, your account, storage, and export or import of your workspace.
         </p>
       </header>
 
@@ -105,6 +105,29 @@ export function SettingsPage() {
         </div>
       </section>
 
+      <section className={styles.card} aria-labelledby="account-heading">
+        <div className={styles.cardHeader}>
+          <h2 id="account-heading" className={styles.cardTitle}>
+            Account
+          </h2>
+          <p className={styles.cardDescription}>
+            {currentUser ? `Signed in as ${currentUser.name}${currentUser.email ? ` (${currentUser.email})` : ''}.` : 'Signed out.'}
+          </p>
+        </div>
+        {currentUser ? (
+          <div className={styles.actionRow}>
+            <Button onClick={() => void signOut()}>
+              <LogOut size={15} aria-hidden="true" />
+              <span>Sign out</span>
+            </Button>
+          </div>
+        ) : null}
+      </section>
+
+      {viewerIsOwner ? <MediaStorageCard /> : null}
+      {viewerIsOwner ? <ExportCard /> : null}
+      {viewerIsOwner ? <ImportCard /> : null}
+
       {isLocal ? (
         <section className={styles.card} aria-labelledby="data-heading">
           <div className={styles.cardHeader}>
@@ -126,9 +149,6 @@ export function SettingsPage() {
         </section>
       ) : null}
 
-      {viewerIsOwner ? <MediaStorageCard /> : null}
-      {viewerIsOwner ? <ExportCard /> : null}
-      {viewerIsOwner ? <ImportCard /> : null}
 
       <Modal
         open={confirmResetOpen}
