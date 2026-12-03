@@ -11,15 +11,17 @@ import styles from './SettingsPage.module.css';
 
 /** Local demo cap, in bytes of image data (≈ 3 MB of stored data-URL text). */
 const LOCAL_QUOTA_BYTES = 2_250_000;
+/** Supabase free tier: 500 MB database. */
+const DATABASE_QUOTA_BYTES = 500 * 1024 ** 2;
 
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-/** Image storage: usage against the free tier, and deleting images nothing refers to any more. */
+/** Storage: database and image usage against the free tier, and deleting images nothing refers to any more. */
 export function MediaStorageCard() {
   const { effectiveViewer } = useAuth();
   const { showToast } = useToast();
@@ -29,14 +31,15 @@ export function MediaStorageCard() {
   const quota = isLocal ? LOCAL_QUOTA_BYTES : MEDIA_QUOTA_BYTES;
 
   const { data, error, loading } = useAsyncResource(async () => {
-    const [files, topics, notes, snippets] = await Promise.all([
+    const [databaseSize, files, topics, notes, snippets] = await Promise.all([
+      dataStore.getDatabaseSize(effectiveViewer),
       dataStore.listMedia(effectiveViewer),
       dataStore.getTopics(effectiveViewer),
       dataStore.getNotes(effectiveViewer),
       dataStore.getSnippets(effectiveViewer),
     ]);
     const pages = (await Promise.all(topics.map((topic) => dataStore.getPagesByTopic(effectiveViewer, topic.id)))).flat();
-    return { files, unused: findUnusedMedia(files, { pages, notes, snippets }) };
+    return { databaseSize, files, unused: findUnusedMedia(files, { pages, notes, snippets }) };
   }, [effectiveViewer]);
 
   const used = data?.files.reduce((sum, file) => sum + file.size, 0) ?? 0;
@@ -60,12 +63,12 @@ export function MediaStorageCard() {
     <section className={styles.card} aria-labelledby="storage-heading">
       <div className={styles.cardHeader}>
         <h2 id="storage-heading" className={styles.cardTitle}>
-          Image storage
+          Storage
         </h2>
         <p className={styles.cardDescription}>
           {isLocal
             ? 'The local demo keeps images in this browser: about 3 MB of browser storage, which holds about 2 MB of images.'
-            : 'Images are stored privately in Supabase Storage (free tier: 1 GB). Shared pages show them through links that expire after an hour.'}
+            : 'Free tier: 500 MB of database and 1 GB of images. Images are stored privately; shared pages show them through links that expire after an hour.'}
         </p>
       </div>
 
@@ -77,8 +80,25 @@ export function MediaStorageCard() {
         <p className={styles.note}>Loading…</p>
       ) : data ? (
         <div className={styles.importBox}>
+          {data.databaseSize !== null ? (
+            <>
+              <label htmlFor="database-meter" className={styles.label}>
+                Database: {formatBytes(data.databaseSize)} of {formatBytes(DATABASE_QUOTA_BYTES)}
+              </label>
+              <meter
+                id="database-meter"
+                className={styles.meter}
+                min={0}
+                max={DATABASE_QUOTA_BYTES}
+                low={DATABASE_QUOTA_BYTES * 0.7}
+                high={DATABASE_QUOTA_BYTES * 0.9}
+                optimum={0}
+                value={data.databaseSize}
+              />
+            </>
+          ) : null}
           <label htmlFor="storage-meter" className={styles.label}>
-            {data.files.length} image{data.files.length === 1 ? '' : 's'}, {formatBytes(used)} of {formatBytes(quota)}
+            Images: {data.files.length} file{data.files.length === 1 ? '' : 's'}, {formatBytes(used)} of {formatBytes(quota)}
           </label>
           <meter id="storage-meter" className={styles.meter} min={0} max={quota} low={quota * 0.7} high={quota * 0.9} optimum={0} value={used} />
           <div className={styles.actionRow}>

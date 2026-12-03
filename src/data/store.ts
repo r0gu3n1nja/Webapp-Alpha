@@ -41,11 +41,13 @@ import {
   writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
-import type { ImportCounts } from './ownerImport';
-import { isMediaShared, MediaError } from './media';
+import { validateBackup } from './ownerImport';
+import type { ImportCounts, ImportTable } from './ownerImport';
+import { checkImportImage, isMediaShared, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
-import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
+import { buildTopicProgressSummaries } from './queries';
+import { runOwnerSearch, searchRowToResult } from './search';
 import { createSeedData } from './seed';
 import { buildSharedBoard, buildSharedView } from './sharedView';
 import {
@@ -204,14 +206,23 @@ export interface DataStore {
   /** Owner: their images with size and upload time. */
   listMedia(viewer: Viewer): Promise<MediaFile[]>;
   deleteMedia(viewer: Viewer, names: string[]): Promise<void>;
+  /** Owner: one image's bytes, for the images export. */
+  downloadMedia(viewer: Viewer, name: string): Promise<Blob>;
+  /** Owner: everything, board scenes included, for the JSON and Markdown exports. */
+  exportData(viewer: Viewer): Promise<DataEnvelope>;
 
   /** Anonymous: what a share link opens (display fields only), or null. */
   getShared(token: string): Promise<SharedView | null>;
   /** Anonymous: a link board's scene inside the link topic this token opens, or null. */
   getSharedBoard(token: string, boardId: string): Promise<SharedBoard | null>;
+  /** Owner-only search (full-text prefix matches, then partial substring matches); others get []. */
   search(viewer: Viewer, query: string): Promise<SearchResult[]>;
-  /** One-time Owner import of a local backup (Supabase only). Safe to re-run: existing ids are skipped. */
+  /** Owner: size of the whole database in bytes (Supabase); null locally or for anyone else. */
+  getDatabaseSize(viewer: Viewer): Promise<number | null>;
+  /** Owner import of a JSON backup or export. Safe to re-run: existing ids are skipped; link items get new tokens. */
   importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts>;
+  /** Owner: stores an exported image under its own name (checked by checkImportImage). False if that name exists. */
+  importMedia(viewer: Viewer, name: string, file: Blob): Promise<boolean>;
   resetDemoData(viewer: Viewer): Promise<void>;
   /** Only allowed while reads fail with StoredDataError; keeps a backup of the unreadable data. */
   recoverUnreadableData(): Promise<void>;
@@ -220,6 +231,15 @@ export interface DataStore {
 
 /** Local demo cap on stored image data (data-URL characters), so the demo stays inside localStorage. */
 const LOCAL_MEDIA_CAP_CHARS = 3_000_000;
+
+/** Decoded in place: fetch(dataUrl) would need `data:` in a future connect-src. */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, base64 = ''] = dataUrl.split(',', 2);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: head.slice('data:'.length).split(';')[0] });
+}
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -609,20 +629,34 @@ export class LocalStorageStore implements DataStore {
 
   async uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string> {
     assertOwner(viewer);
-    const dataUrl = await blobToDataUrl(image.blob);
+    const name = `${crypto.randomUUID()}.${image.ext}`;
+    await this.storeLocalMedia(name, image.blob);
+    return name;
+  }
+
+  async importMedia(viewer: Viewer, name: string, file: Blob): Promise<boolean> {
+    assertOwner(viewer);
+    const blob = await checkImportImage(name, file);
+    if (readLocalMedia()[name]) {
+      return false;
+    }
+    await this.storeLocalMedia(name, blob);
+    return true;
+  }
+
+  private async storeLocalMedia(name: string, blob: Blob): Promise<void> {
+    const dataUrl = await blobToDataUrl(blob);
     const media = readLocalMedia();
     const used = Object.values(media).reduce((sum, entry) => sum + entry.dataUrl.length, 0);
     if (used + dataUrl.length > LOCAL_MEDIA_CAP_CHARS) {
       throw new MediaError('The local demo keeps about 3 MB of images. Delete unused images in Settings, or use the Supabase backend.');
     }
-    const name = `${crypto.randomUUID()}.${image.ext}`;
     try {
-      writeLocalMedia({ ...media, [name]: { dataUrl, size: image.blob.size, createdAt: new Date().toISOString() } });
+      writeLocalMedia({ ...media, [name]: { dataUrl, size: blob.size, createdAt: new Date().toISOString() } });
     } catch {
       throw new MediaError('Browser storage is full; the image was not saved.');
     }
     this.notify();
-    return name;
   }
 
   async getMediaUrls(viewer: Viewer, names: string[]): Promise<Record<string, string>> {
@@ -642,6 +676,20 @@ export class LocalStorageStore implements DataStore {
     return Object.entries(readLocalMedia()).map(([name, entry]) => ({ name, size: entry.size, createdAt: entry.createdAt }));
   }
 
+  async downloadMedia(viewer: Viewer, name: string): Promise<Blob> {
+    assertOwner(viewer);
+    const entry = readLocalMedia()[name];
+    if (!entry) {
+      throw new MediaError(`Image ${name} was not found.`);
+    }
+    return dataUrlToBlob(entry.dataUrl);
+  }
+
+  async exportData(viewer: Viewer): Promise<DataEnvelope> {
+    assertOwner(viewer);
+    return readEnvelope();
+  }
+
   async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {
     assertOwner(viewer);
     const media = readLocalMedia();
@@ -659,11 +707,51 @@ export class LocalStorageStore implements DataStore {
   }
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
-    return runAuthorizedSearch(readEnvelope(), viewer, query);
+    return runOwnerSearch(readEnvelope(), viewer, query).map(searchRowToResult);
   }
 
-  async importBackup(): Promise<ImportCounts> {
-    throw new Error('Importing a backup is available with the Supabase backend only.');
+  async getDatabaseSize(): Promise<number | null> {
+    return null;
+  }
+
+  async importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts> {
+    const owner = assertOwner(viewer);
+    const problems = validateBackup(data);
+    if (problems.length > 0) {
+      throw new Error(`Nothing was imported. Fix these first: ${problems.join('; ')}`);
+    }
+    const envelope = readEnvelope();
+    const counts = {} as ImportCounts;
+    // Like the Supabase import: existing ids are skipped, rows become the Owner's, link items get new tokens.
+    const merge = <T extends { id: string }>(table: ImportTable, existing: T[], incoming: T[], fix: (item: T) => T): T[] => {
+      const ids = new Set(existing.map((item) => item.id));
+      const fresh = incoming.filter((item) => !ids.has(item.id)).map(fix);
+      counts[table] = { sent: incoming.length, added: fresh.length };
+      return [...existing, ...fresh];
+    };
+    const own = <T extends { ownerId: string }>(item: T): T => ({ ...item, ownerId: owner.id });
+    const token = <T extends { ownerId: string; visibility: Visibility; shareToken?: string }>(item: T): T => ({
+      ...own(item),
+      shareToken: item.visibility === 'link' ? crypto.randomUUID() : undefined,
+    });
+    const progressKey = (entry: Progress) => `${entry.pageId}`;
+    const ownProgress = new Set(envelope.progress.filter((p) => p.userId === owner.id).map(progressKey));
+    const freshProgress = data.progress
+      .filter((entry) => !ownProgress.has(progressKey(entry)))
+      .map((entry) => ({ ...entry, userId: owner.id }));
+    counts.progress = { sent: data.progress.length, added: freshProgress.length };
+
+    writeEnvelope({
+      ...envelope,
+      topics: merge('topics', envelope.topics, data.topics, token),
+      pages: merge('pages', envelope.pages, data.pages, own),
+      notes: merge('notes', envelope.notes, data.notes, own),
+      snippets: merge('snippets', envelope.snippets, data.snippets, token),
+      whiteboards: merge('whiteboards', envelope.whiteboards, data.whiteboards, token),
+      progress: [...envelope.progress, ...freshProgress],
+    });
+    this.notify();
+    return counts;
   }
 
   async resetDemoData(viewer: Viewer): Promise<void> {

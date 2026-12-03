@@ -121,6 +121,7 @@ const ALL_TITLES = [...PRIVATE_TITLES, ...LINK_TITLES];
 
 const APP_ROUTES = [
   '/', '/notes', '/snippets', '/boards', '/settings', '/shared', '/no-such-route',
+  '/search?q=PRIVATE', '/search?q=LINK', '/search?q=body&type=page',
   `/topics/${linkTopic.id}`, `/topics/${privTopic.id}`,
   ...V2.pages.map((p) => `/topics/${p.topicId}/${p.id}`),
   ...V2.notes.map((n) => `/notes/${n.id}`),
@@ -267,6 +268,15 @@ async function run() {
         const extra = controls.buttons.filter((text) => !/^(Copy|Copied)$/.test(text));
         if (extra.length) fail(`anonymous ${route} has buttons besides Copy: ${extra.join(', ')}`);
         if (controls.appLinks.length) fail(`anonymous ${route} links into the app: ${controls.appLinks.join(', ')}`);
+        // Search is Owner-only: no search box, and Ctrl/Cmd+K opens nothing on a share page.
+        for (const keys of ['Control+k', 'Meta+k']) await page.keyboard.press(keys);
+        await page.waitForTimeout(300);
+        const search = await page.evaluate(() => ({
+          dialogs: document.querySelectorAll('[role="dialog"]').length,
+          inputs: document.querySelectorAll('input[type="search"], #quick-search-input, #search-page-input').length,
+          text: /Search workspace|All results for/.test(document.body.innerText),
+        }));
+        if (search.dialogs || search.inputs || search.text) fail(`anonymous ${route} offers search: ${JSON.stringify(search)}`);
         if (route === `${T}/pages/${linkPage2.id}`) {
           const shown = await page.$$eval('article img', (imgs) => imgs.map((img) => [img.getAttribute('src'), img.naturalWidth]));
           if (!shown.some(([src, width]) => src === MEDIA_SHARED_URL && width > 0)) fail(`${route}: the shared image did not render (${JSON.stringify(shown)})`);
@@ -318,7 +328,13 @@ async function run() {
           await mark.waitFor({ timeout: 15000 }).catch(() => fail('positive control: owner page shows no inline-note highlight'));
           if ((await mark.count()) && (await mark.innerText()) !== 'second') fail(`owner highlight covers "${await mark.innerText()}"`);
         }
+        if (route.startsWith('/search')) {
+          await page.waitForSelector('main ul li, main [role="status"]', { timeout: 15000 }).catch(() => fail(`owner ${route} never showed results`));
+        }
         const seen = await snapshot(page);
+        if (route === '/search?q=PRIVATE' && !(seen.includes(privTopic.name) && seen.includes(note.title))) {
+          fail('positive control: owner search for PRIVATE does not list the private topic and note');
+        }
         everything += seen;
         if (/\bFriends?\b/.test(await page.evaluate(() => document.body.innerText))) fail(`owner ${route} still mentions Friend(s)`);
         if (seen.includes('value="friends"')) fail(`owner ${route} still offers a friends option`);

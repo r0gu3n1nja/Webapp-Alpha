@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../types/models';
 import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, PREFS_STORAGE_KEY, migrateEnvelope, readEnvelope } from './envelope';
+import { toExportJson } from './exportData';
+import { parseBackup } from './ownerImport';
 import { SEED_OWNER_ID } from './seed';
 import { LocalStorageStore, StoredDataError } from './store';
 
@@ -167,19 +169,16 @@ describe('links to items the viewer cannot access', () => {
 });
 
 describe('search on link text', () => {
-  it('matches the rendered link text, not a hidden title behind a link', async () => {
+  it('is Owner-only and matches link text as written (no other viewer can search)', async () => {
     const data = readEnvelope();
     const hiddenTopic = data.topics.find((t) => t.visibility === 'private')!;
-    const openTopic = data.topics.find((t) => t.visibility === 'link')!;
     await store.createNote(OWNER, {
       title: 'linkcheck note',
-      contentMd: `See [Xyzzy hidden plan](/topics/${hiddenTopic.id}) and [anything](/topics/${openTopic.id}).`,
+      contentMd: `See [Xyzzy hidden plan](/topics/${hiddenTopic.id}).`,
     });
 
     expect(await store.search(STRANGER, 'Xyzzy')).toEqual([]);
-    expect((await store.search(OWNER, 'Xyzzy')).length).toBe(0);
-    expect((await store.search(OWNER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(true);
-    expect((await store.search(STRANGER, hiddenTopic.name)).some((r) => r.title === 'linkcheck note')).toBe(false);
+    expect((await store.search(OWNER, 'Xyzzy')).map((r) => r.title)).toEqual(['linkcheck note']);
   });
 });
 
@@ -478,7 +477,19 @@ describe('local media (demo)', () => {
     expect(await store.listMedia(OWNER)).toEqual([]);
   });
 
+  it('downloads an image back byte for byte, and exports everything for the Owner', async () => {
+    const bytes = new Uint8Array([0, 1, 2, 200, 255]);
+    const name = await store.uploadMedia(OWNER, { blob: new Blob([bytes], { type: 'image/webp' }), ext: 'webp' });
+    const blob = await store.downloadMedia(OWNER, name);
+    expect(blob.type).toBe('image/webp');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+    await expect(store.downloadMedia(OWNER, N(98))).rejects.toThrow('was not found');
+    expect((await store.exportData(OWNER)).whiteboards.some((b) => b.scene !== null)).toBe(true);
+  });
+
   it('refuses a signed-out viewer (Supabase RLS also refuses strangers)', async () => {
+    await expect(store.downloadMedia(null, N(1))).rejects.toThrow();
+    await expect(store.exportData(null)).rejects.toThrow();
     await expect(store.uploadMedia(null, webp(10))).rejects.toThrow();
     await expect(store.listMedia(null)).rejects.toThrow();
     await expect(store.getMediaUrls(null, [])).rejects.toThrow();
@@ -501,5 +512,63 @@ describe('local media (demo)', () => {
     await store.uploadMedia(OWNER, webp(1_500_000)); // ≈ 2 M data-URL characters
     await expect(store.uploadMedia(OWNER, webp(1_500_000))).rejects.toThrow('about 3 MB');
     expect(await store.listMedia(OWNER)).toHaveLength(1);
+  });
+});
+
+describe('import (local demo)', () => {
+  const webpBytes = (size = 20) => {
+    const bytes = new Uint8Array(size);
+    bytes.set([...'RIFF'].map((c) => c.charCodeAt(0)), 0);
+    bytes.set([...'WEBP'].map((c) => c.charCodeAt(0)), 8);
+    return new Blob([bytes]);
+  };
+  const NAME = '00000000-0000-4000-8000-000000000042.webp';
+
+  it('imports an export from another workspace once: Owner rows, new link tokens, re-run adds nothing', async () => {
+    const source = readEnvelope();
+    const parsed = parseBackup(toExportJson(source));
+    const backup = { ...parsed, topics: parsed.topics.map((t) => ({ ...t, ownerId: 'someone-else' })) };
+    storage.clear(); // a different browser: fresh seed with other ids
+    store = new LocalStorageStore();
+    const before = readEnvelope();
+
+    const counts = await store.importBackup(OWNER, backup);
+    expect(counts.topics).toEqual({ sent: source.topics.length, added: source.topics.length });
+    expect(counts.pages.added).toBe(source.pages.length);
+    const after = readEnvelope();
+    expect(after.topics).toHaveLength(before.topics.length + source.topics.length);
+    const imported = after.topics.filter((t) => source.topics.some((s) => s.id === t.id));
+    expect(imported.every((t) => t.ownerId === OWNER.id)).toBe(true);
+    for (const t of imported) {
+      const original = source.topics.find((s) => s.id === t.id)!;
+      expect(t.shareToken ? 'link' : 'private').toBe(t.visibility);
+      if (t.shareToken) expect(t.shareToken).not.toBe(original.shareToken);
+    }
+
+    const again = await store.importBackup(OWNER, backup);
+    expect(Object.values(again).every((c) => c.added === 0)).toBe(true);
+  });
+
+  it('refuses invalid backups and anyone but the Owner', async () => {
+    const backup = parseBackup(toExportJson(readEnvelope()));
+    await expect(store.importBackup(null, backup)).rejects.toThrow();
+    await expect(store.importBackup(OWNER, { ...backup, pages: [{ ...backup.pages[0], topicId: 'missing' }] })).rejects.toThrow('Nothing was imported');
+  });
+
+  it('imports images under their own names, skipping names that exist', async () => {
+    expect(await store.importMedia(OWNER, NAME, webpBytes())).toBe(true);
+    expect(await store.importMedia(OWNER, NAME, webpBytes())).toBe(false);
+    const files = await store.listMedia(OWNER);
+    expect(files.map((f) => f.name)).toEqual([NAME]);
+    expect((await store.downloadMedia(OWNER, NAME)).type).toBe('image/webp');
+  });
+
+  it('checks image names, sizes and bytes, and the viewer', async () => {
+    await expect(store.importMedia(OWNER, 'photo.webp', webpBytes())).rejects.toThrow('not an exported image name');
+    await expect(store.importMedia(OWNER, NAME.replace('.webp', '.jpg'), webpBytes())).rejects.toThrow('not a JPEG');
+    await expect(store.importMedia(OWNER, NAME, new Blob(['<html>not an image</html>']))).rejects.toThrow('not a WebP');
+    await expect(store.importMedia(OWNER, NAME, webpBytes(2 * 1024 * 1024 + 1))).rejects.toThrow('larger than 2 MB');
+    await expect(store.importMedia(null, NAME, webpBytes())).rejects.toThrow();
+    expect(await store.listMedia(OWNER)).toEqual([]);
   });
 });

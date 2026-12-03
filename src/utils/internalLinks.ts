@@ -84,12 +84,7 @@ export function resolveSharedHref(href: string, view: SharedView, token: string)
 // Link text with escapes and one level of nested brackets, e.g. "a [b] c".
 const LINK_TEXT = String.raw`((?:[^\[\]\\]|\\.|\[(?:[^\[\]\\]|\\.)*\])*)`;
 const LINK_TITLE = String.raw`(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?`;
-const INLINE_LINK = new RegExp(
-  String.raw`(?<!!)\[${LINK_TEXT}\]\(\s*(<[^>]*>|[^\s)]+)${LINK_TITLE}\s*\)`,
-  'g',
-);
 const DEFINITION = new RegExp(String.raw`^ {0,3}\[([^\]]+)\]:[ \t]*(<[^>]*>|\S+)${LINK_TITLE}[ \t]*$`, 'gm');
-const REFERENCE_LINK = new RegExp(String.raw`(?<!!)\[${LINK_TEXT}\](?:\[([^\]]*)\])?`, 'g');
 
 function normalizeLabel(label: string): string {
   return label.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -97,33 +92,6 @@ function normalizeLabel(label: string): string {
 
 function unwrapHref(href: string): string {
   return href.startsWith('<') && href.endsWith('>') ? href.slice(1, -1) : href;
-}
-
-/**
- * Rewrites Markdown so every internal item link (inline or reference-style) reads as the
- * text the renderer would show this viewer, and drops the definitions of such links.
- * Search matches on this, so a hidden title in link text or a link title can't be confirmed.
- */
-export function resolveLinkTextForSearch(
-  markdown: string,
-  resolve: (href: string) => InternalLinkResolution | null,
-): string {
-  const definitions = new Map<string, string>();
-  for (const match of markdown.matchAll(DEFINITION)) {
-    definitions.set(normalizeLabel(match[1]), unwrapHref(match[2]));
-  }
-
-  const resolveReference = (label: string): string | null => {
-    const href = definitions.get(normalizeLabel(label));
-    return href === undefined ? null : resolve(href)?.label ?? null;
-  };
-
-  return markdown
-    .replace(DEFINITION, (whole, label: string) => (resolveReference(label) === null ? whole : ''))
-    .replace(INLINE_LINK, (whole, _text: string, href: string) => resolve(unwrapHref(href))?.label ?? whole)
-    .replace(REFERENCE_LINK, (whole, text: string, ref: string | undefined) =>
-      resolveReference(ref ? ref : text) ?? whole,
-    );
 }
 
 /** Item ids in a share bundle; internal links to anything else are hidden. */

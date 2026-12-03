@@ -211,3 +211,26 @@ test('media: private bucket; owner-only writes; anon reads only what something s
     await api(`${table}?id=eq.${res.json[0].id}`, { token: owner, method: 'DELETE' });
   }
 });
+
+test('search_workspace and database_size answer the Owner only', async () => {
+  for (const [fn, body] of [['search_workspace', { q: 'shared' }], ['database_size', {}]]) {
+    const anon = await api(`rpc/${fn}`, { method: 'POST', body });
+    assert.equal(anon.json?.code, '42501', `anon ${fn}: ${anon.text}`);
+  }
+  for (const q of ['shared', 'PRIVATE', 'type']) {
+    const res = await api('rpc/search_workspace', { token: stranger, method: 'POST', body: { q } });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json, [], `stranger search "${q}" returned rows`);
+  }
+  const size = await api('rpc/database_size', { token: stranger, method: 'POST', body: {} });
+  assert.equal(size.json, null, `stranger database_size: ${size.text}`);
+
+  const found = await api('rpc/search_workspace', { token: owner, method: 'POST', body: { q: 'shared' } });
+  assert.equal(found.status, 200, found.text);
+  assert.ok(
+    found.json.some((row) => row.kind === 'topic' && row.id === 'a0000000-0000-0000-0000-00000000000a' && row.partial === false),
+    `owner search misses the shared topic: ${found.text}`,
+  );
+  const ownerSize = await api('rpc/database_size', { token: owner, method: 'POST', body: {} });
+  assert.ok(Number(ownerSize.json) > 0, `owner database_size: ${ownerSize.text}`);
+});

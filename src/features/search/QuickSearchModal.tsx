@@ -1,20 +1,20 @@
-import { Search } from 'lucide-react';
+import { ArrowRight, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../auth/AuthContext';
 import { Modal } from '../../components/Modal';
 import { VisibilityBadge } from '../../components/VisibilityBadge';
-import { dataStore } from '../../data/store';
 import type { SearchResult, SearchResultType } from '../../types/models';
 import styles from './QuickSearchModal.module.css';
+import { SearchExcerpt } from './SearchExcerpt';
+import { SEARCH_MIN_CHARS, useSearch } from './useSearch';
 
 interface QuickSearchModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-const GROUP_LABELS: Record<SearchResultType, string> = {
+export const GROUP_LABELS: Record<SearchResultType, string> = {
   topic: 'Topics',
   page: 'Pages',
   note: 'Notes',
@@ -22,7 +22,7 @@ const GROUP_LABELS: Record<SearchResultType, string> = {
   whiteboard: 'Whiteboards',
 };
 
-const GROUP_ORDER: ReadonlyArray<SearchResultType> = [
+export const GROUP_ORDER: ReadonlyArray<SearchResultType> = [
   'topic',
   'page',
   'note',
@@ -31,63 +31,23 @@ const GROUP_ORDER: ReadonlyArray<SearchResultType> = [
 ];
 
 export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
-  const { effectiveViewer } = useAuth();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const { results, loading, error, active } = useSearch(query, open);
 
   useEffect(() => {
     if (!open) {
       setQuery('');
-      setResults([]);
       setActiveIndex(0);
-      setError(null);
       return;
     }
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setResults([]);
-      setActiveIndex(0);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    dataStore
-      .search(effectiveViewer, trimmed)
-      .then((found) => {
-        if (!cancelled) {
-          setResults(found);
-          setActiveIndex(0);
-          setLoading(false);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Search failed.');
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, query, effectiveViewer]);
+  useEffect(() => setActiveIndex(0), [results]);
 
   const grouped = useMemo(() => {
     const groups: Array<{ type: SearchResultType; items: SearchResult[] }> = [];
@@ -105,27 +65,27 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
     [grouped],
   );
 
-  const selectResult = (item: SearchResult) => {
+  const go = (href: string) => {
     onClose();
-    navigate(item.href);
+    navigate(href);
   };
+  const allResultsHref = `/search?q=${encodeURIComponent(query.trim())}`;
+  // The last option opens the results page.
+  const optionCount = flatList.length + 1;
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (flatList.length === 0) {
+    if (!active || loading || error) {
       return;
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % flatList.length);
+      setActiveIndex((prev) => (prev + 1) % optionCount);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + flatList.length) % flatList.length);
+      setActiveIndex((prev) => (prev - 1 + optionCount) % optionCount);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const target = flatList[activeIndex];
-      if (target) {
-        selectResult(target);
-      }
+      go(flatList[activeIndex]?.href ?? allResultsHref);
     }
   };
 
@@ -158,12 +118,10 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
           </p>
         ) : loading ? (
           <p className={styles.message}>Searching…</p>
-        ) : !query.trim() ? (
+        ) : !active ? (
           <p className={styles.message}>
-            Type to search across accessible topics, pages, notes, snippets, and whiteboards.
+            Type at least {SEARCH_MIN_CHARS} characters to search topics, pages, notes, snippets and whiteboards.
           </p>
-        ) : flatList.length === 0 ? (
-          <p className={styles.message}>No matching items found.</p>
         ) : (
           <div className={styles.results} role="listbox" aria-label="Search results">
             {grouped.map((group) => (
@@ -182,13 +140,16 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
                           aria-selected={isActive}
                           className={`${styles.resultButton} ${isActive ? styles.resultActive : ''}`}
                           onMouseEnter={() => setActiveIndex(itemIndex)}
-                          onClick={() => selectResult(item)}
+                          onClick={() => go(item.href)}
                         >
                           <div className={styles.resultMain}>
                             <span className={styles.resultTitle}>{item.title}</span>
-                            {item.subtitle ? (
-                              <span className={styles.resultSubtitle}>{item.subtitle}</span>
+                            {item.subtitle || item.partial ? (
+                              <span className={styles.resultSubtitle}>
+                                {[item.subtitle, item.partial ? 'partial match' : null].filter(Boolean).join(' · ')}
+                              </span>
                             ) : null}
+                            {item.excerpt ? <SearchExcerpt text={item.excerpt} className={styles.resultExcerpt} /> : null}
                           </div>
                           {item.visibility ? <VisibilityBadge visibility={item.visibility} /> : null}
                         </button>
@@ -198,6 +159,18 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
                 </ul>
               </section>
             ))}
+            {flatList.length === 0 ? <p className={styles.message}>No matching items found.</p> : null}
+            <button
+              type="button"
+              role="option"
+              aria-selected={activeIndex === flatList.length}
+              className={`${styles.resultButton} ${styles.allResults} ${activeIndex === flatList.length ? styles.resultActive : ''}`}
+              onMouseEnter={() => setActiveIndex(flatList.length)}
+              onClick={() => go(allResultsHref)}
+            >
+              <span>All results for “{query.trim()}”</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
           </div>
         )}
       </div>

@@ -21,6 +21,30 @@ export interface MediaFile {
 
 export class MediaError extends Error {}
 
+const IMPORT_TYPES = { webp: 'image/webp', jpg: 'image/jpeg' } as const;
+
+/**
+ * Checks a file chosen for Import images before it is stored under its own name: a stored-image
+ * name (`<uuid>.webp|jpg`), at most 2 MB, and bytes that really are WebP or JPEG.
+ * Returns the file as a Blob with the right type.
+ */
+export async function checkImportImage(name: string, file: Blob): Promise<Blob> {
+  const ext = MEDIA_NAME.exec(name)?.[1] as keyof typeof IMPORT_TYPES | undefined;
+  if (!ext) {
+    throw new MediaError(`${name} is not an exported image name (<id>.webp or <id>.jpg).`);
+  }
+  if (file.size > MEDIA_MAX_BYTES) {
+    throw new MediaError(`${name} is larger than 2 MB.`);
+  }
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const text = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to));
+  const real = ext === 'webp' ? text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP' : head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (!real) {
+    throw new MediaError(`${name} is not a ${ext === 'webp' ? 'WebP' : 'JPEG'} image.`);
+  }
+  return new Blob([file], { type: IMPORT_TYPES[ext] });
+}
+
 /** The Markdown reference for a stored image. */
 export const mediaSrc = (name: string) => `media:${name}`;
 

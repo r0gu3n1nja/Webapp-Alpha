@@ -33,14 +33,16 @@ import {
   writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
-import { MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
+import { checkImportImage, MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
 import { validateBackup } from './ownerImport';
 import type { ImportCounts, ImportTable } from './ownerImport';
 import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
 import type { UpdateNotePatch, UpdateSnippetPatch } from './noteSnippetMutations';
-import { buildTopicProgressSummaries, runAuthorizedSearch } from './queries';
+import { buildTopicProgressSummaries } from './queries';
+import { searchRowToResult } from './search';
+import type { SearchRow } from './search';
 import { CURRENT_SCHEMA_VERSION } from './seed';
 import type {
   CreateNoteInput,
@@ -425,15 +427,15 @@ export class SupabaseStore implements DataStore {
     return row ? [fromRow.page(row)] : [];
   }
 
-  /** Everything except board scenes, for search and progress summaries. */
-  private async loadEnvelope(): Promise<DataEnvelope> {
+  /** Everything; board scenes only when asked (the export), not for progress summaries. */
+  private async loadEnvelope(scenes = false): Promise<DataEnvelope> {
     const db = await this.db();
     const [topics, pages, notes, snippets, whiteboards, progress] = await Promise.all([
       db.from('topics').select('*'),
       db.from('pages').select('*'),
       db.from('notes').select('*'),
       db.from('snippets').select('*'),
-      db.from('whiteboards').select(BOARD_LIST_COLUMNS),
+      db.from('whiteboards').select(scenes ? '*' : BOARD_LIST_COLUMNS),
       db.from('progress').select('*'),
     ]);
     return envelopeWith({
@@ -808,7 +810,20 @@ export class SupabaseStore implements DataStore {
   }
 
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
-    return viewer && query.trim() ? runAuthorizedSearch(await this.loadEnvelope(), viewer, query) : [];
+    if (!viewer || !query.trim()) {
+      return [];
+    }
+    const db = await this.db();
+    return check<SearchRow[]>(await db.rpc('search_workspace', { q: query })).map(searchRowToResult);
+  }
+
+  async getDatabaseSize(viewer: Viewer): Promise<number | null> {
+    if (!viewer) {
+      return null;
+    }
+    const db = await this.db();
+    const size = check<number | string | null>(await db.rpc('database_size'));
+    return size === null ? null : Number(size); // bigint may arrive as a string
   }
 
   // --- Media (Storage bucket `media`; policies in the media migration are the real gate)
@@ -877,6 +892,40 @@ export class SupabaseStore implements DataStore {
     const db = await this.db();
     const rows = check<Array<{ name: string; size: number; created_at: string }>>(await db.rpc('list_media'));
     return rows.map((row) => ({ name: row.name, size: Number(row.size), createdAt: row.created_at }));
+  }
+
+  async importMedia(viewer: Viewer, name: string, file: Blob): Promise<boolean> {
+    requireViewer(viewer);
+    const blob = await checkImportImage(name, file);
+    const db = await this.db();
+    // upsert false: an existing name is never overwritten (the bucket has no update policy either).
+    const { error } = await db.storage.from('media').upload(name, blob, { contentType: blob.type, upsert: false, cacheControl: '3600' });
+    if (!error) {
+      this.notify();
+      return true;
+    }
+    if (/already exists|duplicate/i.test(error.message)) {
+      return false;
+    }
+    throw new MediaError(`${name} could not be uploaded: ${error.message}`);
+  }
+
+  async downloadMedia(viewer: Viewer, name: string): Promise<Blob> {
+    requireViewer(viewer);
+    if (!MEDIA_NAME.test(name)) {
+      throw new MediaError(`Image ${name} was not found.`);
+    }
+    const db = await this.db();
+    const { data, error } = await db.storage.from('media').download(name);
+    if (error || !data) {
+      throw new MediaError(`Image ${name} could not be downloaded: ${error?.message ?? 'no data'}`);
+    }
+    return data;
+  }
+
+  async exportData(viewer: Viewer): Promise<DataEnvelope> {
+    requireViewer(viewer);
+    return this.loadEnvelope(true);
   }
 
   async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {
