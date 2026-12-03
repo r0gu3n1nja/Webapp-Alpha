@@ -43,6 +43,13 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 - **Markdown shortcuts** (`## `, `- `, `1. `, `- [ ] `, `> `, ```` ``` ````, `---`, `**bold**`), **Markdown toggle** for raw editing, **Import .md** on a page (replace or append), and a drag handle for blocks (desktop).
 - **Embeds in Markdown**: a paragraph holding only `[snippet](/snippets/<id> "embed")` or `[whiteboard](/boards/<id> "link")`. Share pages show an embed only for a `link` item of the shared topic; anything else reads "Unavailable item".
 
+## PR 6d (inline notes)
+
+- **Notes on selected text**: on the Owner's page, select text and press **Add note** (the button appears below the selection) or **Ctrl/Cmd+Alt+M**. The text gets a subtle highlight; hovering it (mouse) shows the note, and a click or tap opens it to edit (plain text, "Open in full editor") or delete.
+- **The page Markdown never changes**: a note stores an anchor (`notes.anchor`: the quoted text plus up to 32 characters each side). Highlights are drawn by the editor only. If an edit changes the quoted text, the note becomes **unanchored** (undo brings it back); select new text and use **Attach to selection** in the drawer, or pick the note in the Add note popover.
+- **Notes drawer**: "Notes" in the page's top bar opens a drawer with the page's notes (in the text, in page order with "Show in page"; unanchored; page notes without a quote) and the quick add without a selection. Open/closed is remembered per device; at 1120px and below it slides over the page and starts closed.
+- **Never shared**: share pages, `get_shared` and its local twin carry no notes, anchors or highlights (pgTAP, API check, leak check). In raw Markdown mode there are no highlights; the drawer still lists every note.
+
 ## PR 6b (share payload)
 
 - **Share payloads carry only what the share page shows.** `get_shared` (and its local twin `buildSharedView`) rewrites every internal link in page Markdown and snippet descriptions: items in the share become `[link](…)` (the page shows their live title), anything else `[Unavailable item](/<kind>/unavailable)` with no hidden id; embeds keep their fixed word and mode; internal reference definitions are dropped. If a link can't be rewritten safely, the whole field reads "This content can't be shown." Stored Markdown is never changed.
@@ -113,8 +120,8 @@ src/
   features/
     auth/                  # SignInPage (demo button or magic link), AuthErrorScreen (recovery, No access)
     home/                  # HomePage, TopicProgressCard
-    editor/                # MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown), slash menu, embed blocks
-    topics/                # TopicOverviewPage, PageReaderPage, PageOutlineRail, PageNotesPanel, PageInlineEditor, EditTopicModal, MarkdownImportModal
+    editor/                # MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown), slash menu, embed blocks, noteAnchors + notesPlugin (inline-note highlights)
+    topics/                # TopicOverviewPage, PageReaderPage, PageSwitcher, PageNotesPanel (notes drawer), InlineNotes (note popover), PageInlineEditor, EditTopicModal, MarkdownImportModal
     notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
     whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
@@ -139,7 +146,7 @@ Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates 
 - `users`: `{ id, name, email }` (the Owner only)
 - `topics`: `Base & { name, description, color, icon?, order }`
 - `pages`: `Base & { topicId, title, contentMd, order }` without `shareToken`
-- `notes`: `{ id, ownerId, title, contentMd, tags, topicId?, pageId?, createdAt, updatedAt }` (no visibility, never shared)
+- `notes`: `{ id, ownerId, title, contentMd, tags, topicId?, pageId?, anchor?: { quote, prefix, suffix }, createdAt, updatedAt }` (no visibility, never shared; `anchor` only on inline notes)
 - `snippets`: `Base & { title, language, code, description, tags, topicId? }`
 - `whiteboards`: `Base & { title, scene, topicId?, pageId? }`
 - `progress`: `{ userId, pageId, completedAt }`
