@@ -2,7 +2,7 @@ import { Editor, defaultValueCtx, editorViewOptionsCtx, parserCtx, remarkCtx, re
 import type { Ctx } from '@milkdown/kit/ctx';
 import { block, BlockProvider } from '@milkdown/kit/plugin/block';
 import { history } from '@milkdown/kit/plugin/history';
-import { codeBlockSchema, commonmark } from '@milkdown/kit/preset/commonmark';
+import { codeBlockSchema, commonmark, imageSchema } from '@milkdown/kit/preset/commonmark';
 import { gfm } from '@milkdown/kit/preset/gfm';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
@@ -11,6 +11,7 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { $nodeSchema, $prose, $remark, $view, getMarkdown } from '@milkdown/kit/utils';
 import type { Link, Nodes, Paragraph, Parent } from 'mdast';
+import { readMediaSrc } from '../../data/media';
 import { itemBlockHref, readItemBlock } from '../../utils/itemBlock';
 import { brToBreak } from '../../utils/markdownBreaks';
 import type { ItemBlock } from '../../utils/itemBlock';
@@ -47,6 +48,10 @@ export interface EditorSetup {
   onSlashKey: (event: KeyboardEvent) => boolean;
   /** Inline note highlights (the Owner's page only); read on every event, so it may change. */
   annotations?: () => NoteAnnotations | undefined;
+  /** A displayable URL for a stored image (`media:<name>`), or undefined if it can't be shown. */
+  mediaUrl?: (name: string) => Promise<string | undefined>;
+  /** Image files pasted or dropped at `pos`; the editor inserts nothing itself. */
+  onImageFiles?: (files: File[], pos: number) => void;
 }
 
 // ---------- Snippet/board blocks ----------
@@ -166,6 +171,52 @@ const codeBlockView = (portals: PortalHost) =>
     }),
   );
 
+// Stored images (`media:<name>`) load through a signed or data URL; other images keep their src.
+const imageView = (mediaUrl: EditorSetup['mediaUrl']) =>
+  $view(imageSchema.node, () => (initial: ProseNode): NodeView => {
+    let node = initial;
+    const img = document.createElement('img');
+    const render = () => {
+      const { src, alt, title } = node.attrs as { src: string; alt: string; title: string };
+      img.alt = alt;
+      img.title = title;
+      const name = readMediaSrc(src);
+      if (!name) {
+        img.src = src;
+        return;
+      }
+      img.removeAttribute('src');
+      img.dataset.media = name;
+      void mediaUrl?.(name).then((url) => {
+        if (img.dataset.media !== name) {
+          return; // replaced meanwhile
+        }
+        if (url) {
+          img.src = url;
+        } else {
+          img.alt = `${alt || 'Image'} (unavailable)`;
+        }
+      });
+    };
+    render();
+    return {
+      dom: img,
+      update: (next) => {
+        if (next.type !== node.type) {
+          return false;
+        }
+        if (next.attrs.src !== node.attrs.src || next.attrs.alt !== node.attrs.alt || next.attrs.title !== node.attrs.title) {
+          node = next;
+          render();
+        }
+        node = next;
+        return true;
+      },
+    };
+  });
+
+const imageFiles = (list: FileList | undefined | null) => [...(list ?? [])].filter((file) => file.type.startsWith('image/'));
+
 // ---------- Slash menu, placeholder, callouts, task toggles ----------
 
 const SLASH = /(?:^|\s)\/([a-z0-9]*)$/i;
@@ -257,6 +308,25 @@ function editingPlugin(setup: EditorSetup) {
             }
             return false;
           },
+          // Pasted or dropped image files go to the host (compress + upload); text pastes are untouched.
+          handlePaste: (view, event) => {
+            const files = imageFiles(event.clipboardData?.files);
+            if (files.length === 0 || !setup.onImageFiles) {
+              return false;
+            }
+            setup.onImageFiles(files, view.state.selection.from);
+            return true;
+          },
+          handleDrop: (view, event) => {
+            const files = imageFiles(event.dataTransfer?.files);
+            if (files.length === 0 || !setup.onImageFiles) {
+              return false;
+            }
+            event.preventDefault();
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+            setup.onImageFiles(files, at?.pos ?? view.state.selection.from);
+            return true;
+          },
           handleDOMEvents: {
             blur: () => {
               setup.onSlash(null);
@@ -331,6 +401,7 @@ export function createEditor(setup: EditorSetup): Promise<Editor> {
     .use(itemBlockSchema)
     .use(itemBlockView(setup.portals))
     .use(codeBlockView(setup.portals))
+    .use(imageView(setup.mediaUrl))
     .use(editingPlugin(setup))
     .use($prose(() => notesPlugin(setup.annotations ?? (() => undefined), styles.noteMark)))
     .create();

@@ -61,3 +61,27 @@ export function findUnusedMedia(
   );
   return files.filter((file) => !used.has(file.name) && now - Date.parse(file.createdAt) > MEDIA_UNUSED_GRACE_MS);
 }
+
+/**
+ * Turns a "URLs for these names" call into a per-name lookup that sends one request per tick,
+ * so a page with many images asks once. Names the call leaves out (or a failed call) give undefined.
+ */
+export function batchMediaUrls(fetchUrls: (names: string[]) => Promise<Record<string, string>>): (name: string) => Promise<string | undefined> {
+  let pending: Map<string, Array<(url: string | undefined) => void>> | null = null;
+  return (name) =>
+    new Promise((resolve) => {
+      if (!pending) {
+        const batch = new Map<string, Array<(url: string | undefined) => void>>();
+        pending = batch;
+        queueMicrotask(() => {
+          pending = null;
+          fetchUrls([...batch.keys()])
+            .catch(() => ({}) as Record<string, string>)
+            .then((urls) => batch.forEach((resolvers, key) => resolvers.forEach((done) => done(urls[key]))));
+        });
+      }
+      const waiting = pending.get(name) ?? [];
+      waiting.push(resolve);
+      pending.set(name, waiting);
+    });
+}

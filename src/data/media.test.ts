@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Page, Snippet, Topic, Note } from '../types/models';
-import { extractMediaNames, findUnusedMedia, isMediaShared, MEDIA_UNUSED_GRACE_MS, mediaSrc, readMediaSrc } from './media';
+import { batchMediaUrls, extractMediaNames, findUnusedMedia, isMediaShared, MEDIA_UNUSED_GRACE_MS, mediaSrc, readMediaSrc } from './media';
 
 const N = (i: number, ext = 'webp') => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}.${ext}`;
 const base = { ownerId: 'o', createdAt: '', updatedAt: '' };
@@ -54,5 +54,18 @@ describe('findUnusedMedia', () => {
   it('keeps files used by pages (any visibility), notes and snippet descriptions; skips fresh uploads', () => {
     const data = { pages: [page('p', 't', 'private', img(1))], notes: [note('n', img(2))], snippets: [snippet('s', 'private', img(3))] };
     expect(findUnusedMedia([...files, { name: N(6), size: 6, createdAt: fresh }], data, now).map((f) => f.name)).toEqual([N(4), N(5)]);
+  });
+});
+
+describe('batchMediaUrls', () => {
+  it('asks once per tick for every name, and gives undefined for missing names or a failed call', async () => {
+    const calls: string[][] = [];
+    const lookup = batchMediaUrls(async (names) => (calls.push(names), { [N(1)]: 'u1' }));
+    expect(await Promise.all([lookup(N(1)), lookup(N(2)), lookup(N(1))])).toEqual(['u1', undefined, 'u1']);
+    expect(calls).toEqual([[N(1), N(2)]]);
+    const failing = batchMediaUrls(async () => {
+      throw new Error('offline');
+    });
+    expect(await failing(N(1))).toBeUndefined();
   });
 });
