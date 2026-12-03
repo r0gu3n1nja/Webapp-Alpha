@@ -41,8 +41,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.122.1
-      - name: Start local Supabase (applies all migrations)
-        run: supabase start -x studio,imgproxy,mailpit,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
+      - name: Start local Supabase (applies all migrations; Storage is needed for the media bucket)
+        run: supabase start -x studio,imgproxy,mailpit,realtime,edge-runtime,logflare,vector,supavisor,postgres-meta
       - run: supabase db lint --level warning --fail-on warning
       - run: supabase test db
       - name: API check (anon, stranger, owner over HTTP)

@@ -1,6 +1,6 @@
 -- Structure: RLS everywhere, explicit grants, narrow function access.
 begin;
-select plan(12);
+select plan(13);
 
 select is(
   (select array_agg(c.relname::text order by c.relname)
@@ -49,8 +49,8 @@ select is(
   (select array_agg(p.proname::text order by p.proname)
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'EXECUTE')),
-  array['get_shared', 'get_shared_board', 'is_owner'],
-  'authenticated can execute only get_shared, get_shared_board and is_owner'
+  array['get_shared', 'get_shared_board', 'is_owner', 'list_media'],
+  'authenticated can execute only get_shared, get_shared_board, is_owner and list_media'
 );
 
 select is(
@@ -68,6 +68,14 @@ select is(
    where n.nspname = 'public' and p.prosecdef),
   array['get_shared', 'get_shared_board', 'is_owner'],
   'only get_shared, get_shared_board and is_owner are security definer'
+);
+
+select is(
+  (select array_agg(format('%s:%s:%s', p.proname, p.prosecdef, p.proconfig @> array['search_path=""']) order by p.proname)
+   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'private'),
+  array['media_is_shared:t:t'],
+  'private holds only media_is_shared (security definer, search_path pinned)'
 );
 
 select is(
