@@ -58,6 +58,14 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
   const [popover, setPopover] = useState<Popover | null>(null);
   const handleRef = useRef<NoteAnnotationsHandle | null>(null);
   const hoverTimer = useRef<number | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+
+  const openPopover = (next: Popover) => {
+    const active = document.activeElement;
+    returnFocus.current = active instanceof HTMLElement && !active.closest('.ProseMirror') ? active : null;
+    setHover(null);
+    setPopover(next);
+  };
 
   const anchored = useMemo<AnchoredNote[]>(
     () => notes.flatMap((note) => (note.anchor ? [{ id: note.id, anchor: note.anchor }] : [])),
@@ -84,11 +92,8 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
     notes: anchored,
     onMatched: (ids) => setMatchedIds(ids),
     onSelection: setSelection,
-    onAdd: (anchor, at) => setPopover({ mode: 'add', anchor, at }),
-    onOpen: (noteId, at) => {
-      setHover(null);
-      setPopover({ mode: 'edit', noteId, at });
-    },
+    onAdd: (anchor, at) => openPopover({ mode: 'add', anchor, at }),
+    onOpen: (noteId, at) => openPopover({ mode: 'edit', noteId, at }),
     onHover: (noteId, at) => {
       if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
       if (!noteId || !at) {
@@ -103,16 +108,20 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
     },
   };
 
-  const close = () => {
+  // Back to where the popover was opened from: the drawer's button, or the editor (keeping its selection).
+  // After a delete that button is about to go, so the editor takes focus.
+  const close = (deleted = false) => {
     setPopover(null);
-    handleRef.current?.focus();
+    const target = deleted ? null : returnFocus.current;
+    if (target?.isConnected) target.focus();
+    else handleRef.current?.focus();
   };
 
-  const run = async (action: () => Promise<unknown>, done: string) => {
+  const run = async (action: () => Promise<unknown>, done: string, deleted = false) => {
     try {
       await action();
       showToast(done, 'success');
-      close();
+      close(deleted);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not save the note.', 'error');
     }
@@ -149,7 +158,7 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
           // Keep the editor's focus and selection while pressing.
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setPopover({ mode: 'add', anchor: selection.anchor, at: selection.at })}
+          onClick={() => openPopover({ mode: 'add', anchor: selection.anchor, at: selection.at })}
         >
           <MessageSquarePlus size={14} aria-hidden="true" />
           <span>Add note</span>
@@ -164,12 +173,12 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
       ) : null}
 
       {popover?.mode === 'add' ? (
-        <NotePopover title="Add note" at={popover.at} onClose={close}>
+        <NotePopover title="Add note" at={popover.at} onClose={() => close()}>
           {popover.anchor === 'too-long' ? (
             <>
               <p className={styles.message}>{TOO_LONG}</p>
               <div className={styles.actions}>
-                <Button size="sm" onClick={close}>
+                <Button size="sm" onClick={() => close()}>
                   Close
                 </Button>
               </div>
@@ -179,7 +188,7 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
               quote={popover.anchor.quote}
               initial=""
               submitLabel="Add note"
-              onCancel={close}
+              onCancel={() => close()}
               onSubmit={(text) => {
                 const anchor = popover.anchor as NoteAnchor;
                 return run(
@@ -216,15 +225,15 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
       ) : null}
 
       {popover?.mode === 'edit' && editing ? (
-        <NotePopover title="Note" at={popover.at} onClose={close}>
+        <NotePopover title="Note" at={popover.at} onClose={() => close()}>
           <NoteForm
             key={editing.id}
             quote={editing.anchor?.quote}
             initial={editing.contentMd}
             submitLabel="Save"
-            onCancel={close}
+            onCancel={() => close()}
             onSubmit={(text) => run(() => dataStore.updateNote(effectiveViewer, editing.id, { contentMd: text.trim() }), 'Note saved.')}
-            onDelete={() => run(() => dataStore.deleteNote(effectiveViewer, editing.id), 'Note deleted.')}
+            onDelete={() => run(() => dataStore.deleteNote(effectiveViewer, editing.id), 'Note deleted.', true)}
             fullEditorHref={`/notes/${editing.id}`}
           />
         </NotePopover>
@@ -239,7 +248,7 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
     matched,
     reveal: (noteId) => handleRef.current?.reveal(noteId) ?? false,
     attachToSelection,
-    edit: (noteId, at) => setPopover({ mode: 'edit', noteId, at }),
+    edit: (noteId, at) => openPopover({ mode: 'edit', noteId, at }),
   };
 }
 

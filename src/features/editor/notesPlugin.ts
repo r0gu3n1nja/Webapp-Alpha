@@ -60,14 +60,14 @@ export const NOTE_ATTR = 'data-note-id';
 function match(doc: ProseNode, notes: AnchoredNote[], className: string): NotesState {
   const dt = docText(doc);
   const decorations: Decoration[] = [];
-  const matched: string[] = [];
   for (const note of notes) {
     const range = findAnchor(dt, note.anchor);
     if (range) {
       decorations.push(Decoration.inline(range.from, range.to, { class: className, [NOTE_ATTR]: note.id }, { noteId: note.id }));
-      matched.push(note.id);
     }
   }
+  // In page order, so lists of notes follow the text.
+  const matched = [...decorations].sort((a, b) => a.from - b.from).map((deco) => (deco.spec as { noteId: string }).noteId);
   return { notes, decorations: DecorationSet.create(doc, decorations), matched };
 }
 
@@ -178,15 +178,16 @@ export function notesPlugin(getAnnotations: () => NoteAnnotations | undefined, c
         }
         return false;
       },
-      handleClick: (_view, _pos, event) => {
-        const annotations = getAnnotations();
-        const mark = event.target instanceof Element ? event.target.closest(`[${NOTE_ATTR}]`) : null;
-        if (annotations && mark) {
-          annotations.onOpen(mark.getAttribute(NOTE_ATTR)!, pointOf(mark));
-        }
-        return false; // the caret still moves: the page stays editable
-      },
       handleDOMEvents: {
+        // A DOM click, not ProseMirror's handleClick: that one doesn't run for a touch tap.
+        click: (_view, event) => {
+          const annotations = getAnnotations();
+          const mark = event.target instanceof Element ? event.target.closest(`[${NOTE_ATTR}]`) : null;
+          if (annotations && mark && !window.getSelection()?.toString()) {
+            annotations.onOpen(mark.getAttribute(NOTE_ATTR)!, pointOf(mark));
+          }
+          return false; // the caret still moves: the page stays editable
+        },
         focus: (view) => {
           reportSelection(view);
           return false;

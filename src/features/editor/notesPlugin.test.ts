@@ -141,11 +141,10 @@ describe('note actions', () => {
     expect(annotations.onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('a click on a highlight opens the note', async () => {
+  it('a click or tap on a highlight opens the note', async () => {
     const { view, annotations } = await setup(PAGE, (v) => [noteOn(v, 'n1', 'quoted words')]);
     const mark = view.dom.querySelector(`[${NOTE_ATTR}]`)!;
-    const pos = view.posAtDOM(mark, 0);
-    view.someProp('handleClick', (f) => f(view, pos, { target: mark } as unknown as MouseEvent));
+    mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect((annotations.onOpen as ReturnType<typeof vi.fn>).mock.lastCall?.[0]).toBe('n1');
   });
 
@@ -169,5 +168,35 @@ describe('note actions', () => {
     await cleanup?.();
     cleanup = null;
     expect(result.handle()).toBeNull();
+  });
+});
+
+describe('attach to selection', () => {
+  it('reports matched notes in page order', async () => {
+    const { annotations } = await setup(PAGE, (v) => [noteOn(v, 'later', 'Second'), noteOn(v, 'earlier', 'Alpha')]);
+    expect(lastMatched(annotations)).toEqual(['earlier', 'later']);
+  });
+
+  it('an unanchored note re-anchors to the selected text (the drawer button and the add popover use this path)', async () => {
+    const { editor, view, annotations, handle } = await setup(PAGE, () => [
+      { id: 'lost', anchor: { quote: 'text that was edited away', prefix: '', suffix: '' } },
+    ]);
+    expect(lastMatched(annotations)).toEqual([]);
+
+    select(view, 'paragraph says');
+    const anchor = handle()!.selectionAnchor();
+    expect(anchor).toMatchObject({ quote: 'paragraph says' });
+    // The page saves the new anchor on the note; the editor then receives the updated notes.
+    setNotes(view, [{ id: 'lost', anchor: anchor as Exclude<typeof anchor, 'too-long' | null> }]);
+    expect(lastMatched(annotations)).toEqual(['lost']);
+    expect(marks(view)).toEqual([['lost', 'paragraph says']]);
+    expect(editor.action(getMarkdown())).toBe(PAGE);
+  });
+
+  it('nothing to attach without a selection, or with one over the length limit', async () => {
+    const { view, handle } = await setup(`${'long '.repeat(300)}\n`, () => []);
+    expect(handle()!.selectionAnchor()).toBeNull();
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, view.state.doc.content.size - 1)));
+    expect(handle()!.selectionAnchor()).toBe('too-long');
   });
 });

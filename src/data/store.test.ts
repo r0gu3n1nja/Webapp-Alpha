@@ -380,23 +380,28 @@ describe('schema v1 → v2 (link-only)', () => {
 });
 
 describe('device prefs', () => {
-  it('keeps theme and sidebar state when either one is saved', async () => {
+  it('keeps theme, sidebar and notes drawer state when any one is saved', async () => {
     expect(await store.getSidebarCollapsed()).toBe(false);
+    expect(await store.getNotesDrawerOpen()).toBe(false);
     await store.saveSidebarCollapsed(true);
+    await store.saveNotesDrawerOpen(true);
     await store.saveTheme('terminal');
     expect(await store.getSidebarCollapsed()).toBe(true);
+    expect(await store.getNotesDrawerOpen()).toBe(true);
     await store.saveSidebarCollapsed(false);
     expect(await store.getTheme()).toBe('terminal');
-    expect(JSON.parse(storage.get(PREFS_STORAGE_KEY) ?? '')).toEqual({ theme: 'terminal', sidebarCollapsed: false });
+    expect(await store.getNotesDrawerOpen()).toBe(true);
+    expect(JSON.parse(storage.get(PREFS_STORAGE_KEY) ?? '')).toEqual({ theme: 'terminal', sidebarCollapsed: false, notesDrawerOpen: true });
   });
 
   it('falls back to defaults for unreadable or invalid prefs', async () => {
     storage.set(PREFS_STORAGE_KEY, '{not json');
     expect(await store.getTheme()).toBe('cyber-lab');
     expect(await store.getSidebarCollapsed()).toBe(false);
-    storage.set(PREFS_STORAGE_KEY, JSON.stringify({ theme: 'neon', sidebarCollapsed: 'yes' }));
+    storage.set(PREFS_STORAGE_KEY, JSON.stringify({ theme: 'neon', sidebarCollapsed: 'yes', notesDrawerOpen: 1 }));
     expect(await store.getTheme()).toBe('cyber-lab');
     expect(await store.getSidebarCollapsed()).toBe(false);
+    expect(await store.getNotesDrawerOpen()).toBe(false);
     await store.saveSidebarCollapsed(true); // an unreadable value is replaced, not merged
     expect(await store.getSidebarCollapsed()).toBe(true);
   });
