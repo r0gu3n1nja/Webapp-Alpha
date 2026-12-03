@@ -43,6 +43,13 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 - **Markdown shortcuts** (`## `, `- `, `1. `, `- [ ] `, `> `, ```` ``` ````, `---`, `**bold**`), **Markdown toggle** for raw editing, **Import .md** on a page (replace or append), and a drag handle for blocks (desktop).
 - **Embeds in Markdown**: a paragraph holding only `[snippet](/snippets/<id> "embed")` or `[whiteboard](/boards/<id> "link")`. Share pages show an embed only for a `link` item of the shared topic; anything else reads "Unavailable item".
 
+## PR 8 (search and settings)
+
+- **Search** (Owner only): `Ctrl/Cmd+K` or `/search?q=`. Searches topics, pages, notes (with tags), snippets (with code) and board text; every word matches as a word start (`sourcet` finds `sourcetype`). When fewer than 5 items match, items containing the text anywhere (`type` inside `sourcetype`) follow as "partial matches". Excerpts highlight the match. On Supabase this is Postgres full-text search in one call (`search_workspace`); share pages never offer search.
+- **Settings → Export**: a JSON backup (share tokens left out), a Markdown zip (one folder per topic, notes, snippets, boards as `.excalidraw`; images referenced as `images/<name>`) and an images zip (split at 250 MB; it counts against the 5 GB monthly egress).
+- **Settings → Import**: a JSON backup in both modes (existing items are skipped, so it can be re-run) and **Import images** (files from an images export, uploaded under their original names; existing ones are skipped).
+- **Settings → Account** (Sign out) and **Storage** (images against 1 GB, database against 500 MB).
+
 ## PR 7 (images in Supabase Storage)
 
 - **Upload, paste or drop images** in any editor (pages, notes, snippet descriptions): `/image` → Upload (file or drop, alt text) or By URL; pasting or dropping an image file into the text uploads it too. Every image is re-encoded in the browser (no library): WebP (JPEG on white where the browser can't encode WebP, e.g. Safari), at most 1600px on the longer side and 2 MB; this also strips EXIF data such as GPS position. SVG is refused; GIFs keep their first frame.
@@ -110,7 +117,9 @@ src/
     drafts.ts              # saveWithDraft / takeDraft (M6)
     ownerImport.ts         # Backup file parsing + validation for the one-time Owner import
     supabaseStore.ts       # SupabaseStore (DataStore on Supabase; supabase-js loaded lazily)
-    queries.ts             # Authorized topic progress summaries and search queries
+    queries.ts             # Authorized topic progress summaries
+    search.ts              # Local twin of the Owner-only search_workspace
+    exportData.ts          # JSON / Markdown / images export builders
     topicMutations.ts      # Pure topic, page, Markdown import, and progress mutations
     noteSnippetMutations.ts# Pure note & snippet mutations (tag normalization, shareToken revocation)
     seed.ts                # Generic sample topics, pages, notes, snippets, whiteboard, progress
@@ -135,13 +144,13 @@ src/
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
     whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
     sharing/               # anonymous share views: PublicSharePage (layout, one fetch per token) + SharedViews
-    search/                # QuickSearchModal
-    settings/              # SettingsPage
+    search/                # QuickSearchModal, SearchPage, SearchExcerpt, useSearch
+    settings/              # SettingsPage, ExportCard, ImportCard, MediaStorageCard
   hooks/
     useAsyncResource.ts, useTopics.ts, useHomeData.ts, useTopicData.ts
     useNotesData.ts, useSnippetsData.ts, useInternalLinkResolver.ts
   utils/
-    dates.ts, pageHide.ts, studyRank.ts, markdownImport.ts, itemBlock.ts, snippetLanguages.ts, tags.ts
+    dates.ts, pageHide.ts, studyRank.ts, markdownImport.ts, itemBlock.ts, snippetLanguages.ts, tags.ts, zip.ts, saveFile.ts
   styles/
     tokens.css, global.css
 ```
@@ -172,8 +181,8 @@ Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates 
 - **Unreadable saved data**: if `learning_hub_data` can't be parsed or has an unknown schema version, the app offers "Back up and reset"; the raw value is kept under `learning_hub_data_backup` in the same browser.
 
 - **Local mode is a demo**: data stays in the browser and "Continue as demo Owner" is a mock sign-in. Production runs on Supabase with magic-link sign-in.
-- **Images**: the weekly database backup does not include image files (an "export images" option is planned for PR 8). The 1 GB quota is checked in the browser only. Whiteboard images stay off.
-- **Remaining planned screens**: JSON/Markdown export and backup import (PR 8). Share-link viewers have no progress (deferred).
+- **Images**: the weekly database backup does not include image files; use Settings → Export → Images. The 1 GB quota is checked in the browser only. Whiteboard images stay off.
+- **Share-link viewers have no progress** (deferred).
 - **Local mode storage is `localStorage` (~5 MB)**: boards warn the Owner past 1 MB. Whiteboard images stay off until Supabase Storage.
 - **Board limits**: the board screen is not yet tuned below 900 px (Phase 6); Excalidraw's font-subsetting worker falls back to the main thread in production builds, so exporting very large boards is slower (Phase 6).
 - **No Content Security Policy yet**: a full CSP comes later as Vercel security headers in `vercel.json` (Phase 7).

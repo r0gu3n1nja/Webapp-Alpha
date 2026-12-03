@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase7-images` (PR 7). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code on branch `phase8-search-settings` (PR 8). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,8 +8,8 @@ Snapshot of the code on branch `phase7-images` (PR 7). The sections from "Build 
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 205 tests pass, 14 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom). `supabaseStore.test.ts` (14 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
-| `npm run build` | Passes. Main chunk 335 kB (local mode); share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 379 kB / 118 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
+| `npm test` (Vitest) | 230 tests pass, 17 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom), `search`, `SearchExcerpt`, `zip`, `exportData`. `supabaseStore.test.ts` (17 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm run build` | Passes. Main chunk 340 kB (local mode); `/search` a 3 kB lazy chunk; share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 379 kB / 118 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
 ## Folder map
@@ -30,7 +30,9 @@ src/
     media.ts            media: references, limits, isMediaShared (twin of the storage policy), unused files, batched URL lookups
     drafts.ts           saveWithDraft / takeDraft (M6)
     ownerImport.ts      backup file parsing + validation for the one-time Owner import
-    queries.ts          read-side helpers: progress summaries, authorized search
+    queries.ts          read-side helpers: progress summaries
+    search.ts           runOwnerSearch (local twin of search_workspace), search rows → results
+    exportData.ts       JSON / Markdown / images export builders
     topicMutations.ts   pure topic/page/import/progress transforms
     noteSnippetMutations.ts  pure note/snippet transforms
     whiteboardMutations.ts   pure whiteboard update/delete transforms
@@ -43,7 +45,7 @@ src/
   features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
   features/editor/      MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown, slash menu, portal node views), milkdownSetup, markdownStyle, EditorModals
-  utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection, imageCompress (browser re-encode), markdownBreaks (<br> → line break)
+  utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection, zip (stored zip writer), saveFile, imageCompress (browser re-encode), markdownBreaks (<br> → line break)
   styles/               tokens.css (3 themes), global.css
 ```
 
@@ -65,6 +67,7 @@ src/
 | `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
 | `/boards` | `WhiteboardsListPage` |
 | `/boards/:id` | `WhiteboardPage` (top bar + lazy `WhiteboardCanvas`) |
+| `/search` | `SearchPage` (lazy) — `?q=&type=` |
 | `/settings` | `SettingsPage` |
 | `*` | "Not available" placeholder |
 
@@ -85,7 +88,8 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 | Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
 | Media (PR 7) | `uploadMedia(viewer, compressed)` → file name; `getMediaUrls(viewer, names)` (Owner; signed 1 h or data URLs); `getSharedMediaUrls(names)` (anyone; only images something currently shared references); `listMedia`; `deleteMedia` |
 | Share (anonymous) | `getShared(token)` → `SharedView \| null`; `getSharedBoard(token, boardId)` → `SharedBoard \| null` |
-| Other | `search`, `importBackup` (Supabase only), `resetDemoData` and `recoverUnreadableData` (local only), `subscribe` |
+| Search, settings (PR 8) | `search` (Owner only; `search_workspace` RPC or the local twin), `getDatabaseSize`, `exportData`, `downloadMedia`, `importMedia`, `importBackup` (both modes) |
+| Other | `resetDemoData` and `recoverUnreadableData` (local only), `subscribe` |
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
@@ -93,7 +97,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 `localStorage` is referenced only in `src/data/envelope.ts` (and inside supabase-js). UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
 
-**SupabaseStore specifics**: writes never send `owner_id` (database default `auth.uid()`) or `share_token` (trigger-managed: issued on entering `link`, cleared on leaving); the returned row is the result. List queries skip board scenes. `search` and progress summaries load all six tables (no scenes) and reuse `queries.ts`. Malformed ids read as "not found". Deletes always filter by id. `reorderPages` and Markdown import are several requests, not one transaction (`shortcut:` comments). `getCurrentUser` = `auth.getSession()` + `rpc('is_owner')`; `false` throws `NotOwnerError`. Magic links use PKCE, `shouldCreateUser: false` and `emailRedirectTo: location.origin`.
+**SupabaseStore specifics**: writes never send `owner_id` (database default `auth.uid()`) or `share_token` (trigger-managed: issued on entering `link`, cleared on leaving); the returned row is the result. List queries skip board scenes. Progress summaries load all six tables (no scenes) and reuse `queries.ts`; `search` is one `search_workspace` RPC. Malformed ids read as "not found". Deletes always filter by id. `reorderPages` and Markdown import are several requests, not one transaction (`shortcut:` comments). `getCurrentUser` = `auth.getSession()` + `rpc('is_owner')`; `false` throws `NotOwnerError`. Magic links use PKCE, `shouldCreateUser: false` and `emailRedirectTo: location.origin`.
 
 **M6 (save on tab close)**: Note, snippet, page and board editors flush on `pagehide` and `visibilitychange → hidden` (`utils/pageHide.ts`) as well as on unmount. Every save goes through `saveWithDraft`: a synchronous draft `{ value, baseUpdatedAt }` is written before the request and cleared on success. On the next visit `takeDraft` restores it (and autosave saves it) only if the stored record's `updatedAt` still equals `baseUpdatedAt`; otherwise the record was saved since and the draft is dropped. Over-quota drafts (very large boards) are skipped.
 
@@ -113,7 +117,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `canEdit(viewer, item)`. Pages have no token: the page Share button copies the topic's link (pages are shared only through it). Notes have no visibility or Share control.
 
-Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) and `runAuthorizedSearch` (via `resolveLinkTextForSearch`) both use it.
+Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) uses it. Search is Owner-only (PR 8), so it matches link text as written.
 
 UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings, Sidebar use `isOwner(effectiveViewer)`. Their non-owner branches (read-only views, "shared notes" empty states) can no longer be reached and are left for PR 5c/9 to remove or reuse.
 
@@ -141,7 +145,7 @@ Matches the SPEC data model (link-only: `Visibility = 'private' | 'link'`; `Page
 | M2 page links when a topic leaves `link` | Clear the share tokens of all its pages; issue fresh ones when the topic returns to `link`, so old page links never come back | `c5cdc5b` |
 | M4 / spec Q5 sharing | Friends can't copy share links or see Share buttons. All share controls are Owner-only, and the store strips `shareToken` from records returned to anyone but the item's owner (including share-link lookups and their parent topic) | `2a126ac` |
 | Spec Q2 inaccessible links | Anything linked to a topic/page/board the viewer can't access shows "Unavailable item" with no title — Markdown links, note/snippet headers, list rails, Home, search subtitles (one constant: `UNAVAILABLE_ITEM_LABEL`). Breadcrumbs only render for pages the viewer can open | `ea1a4db` |
-| L2 search on link text | Search matches the viewer-resolved link text (the renderer and search share `resolveInternalHref`), so a private title can't be confirmed through search | `56e78b5` |
+| L2 search on link text | Search matches the viewer-resolved link text (the renderer and search share `resolveInternalHref`), so a private title can't be confirmed through search. Superseded in PR 8: search is Owner-only, so the resolver step was removed | `56e78b5` |
 | Spec Q1 Cyber Lab light theme | Deferred to Phase 6 | — |
 | Spec Q3 Friend progress | Friends may mark their own pages complete | no change |
 | Spec Q6 seed names | Vendor/product names in the seed are fine; the rule forbids client/company names and real IPs, emails and secrets | no change |
@@ -374,6 +378,7 @@ Supersedes the earlier Supabase plan, which had Friend accounts. `docs/SPEC.md` 
 | D7 | PR 6 scope: inline page editing (no split view); "/" menu with headings, lists, checklist, code, table, callout, divider, image, /page (new private page in the same topic + link; pages stay flat), /snippet (embed or link), /whiteboard (minimized read-only preview or link, per block); raw-Markdown toggle; Import .md (replace or append) on a page; embeds stored as a Markdown tag with item id + mode; share pages show an embed only if that item is itself shared. See [PR 6 scope](#pr-6-scope-decided-2026-12-02). |
 | D8 | PR 6 build decisions (2026-12-02): **Milkdown** (`@milkdown/kit` 7.23.1, exact). Embeds of `link` items from **another topic** show "Unavailable item" on share pages (no SQL change). The notes toolbar is removed (slash menu + shortcuts). Round-trip bar: same mdast and a byte-stable second pass for any Markdown; **byte-exact for seed pages**. The raw-`contentMd` exposure in `get_shared` is fixed in a separate PR right after PR 6 ([S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b)). |
 | D10 | PR 7 decisions (2026-12-03): images follow "currently shared", not the share token (after a rotation an old viewer who kept a file name can still sign it while the page stays shared; names are random UUIDs; unsharing the page or removing the image ends it). Signed URLs live 1 hour. The local demo keeps images in a separate key, capped at about 3 MB. The weekly backup holds no image files (accepted); **export images** joins PR 8. |
+| D11 | PR 8 decisions (2026-12-03): Postgres full-text prefix search as primary; when it returns fewer than 5 results, an escaped `ILIKE` substring match adds lower-ranked "partial matches" (no `pg_trgm`). Board text is searched. Import images under their original names, skipping existing ones. Markdown export uses relative image paths; the JSON export drops share tokens. An Owner-only `database_size()` with explicit revokes. |
 | D9 | Revised order after PR 6 (2026-12-02, replaces 6b → 7 → 8 → 9): **6a-fix** Create new in the editor pickers → **6b** security S1, before any share link is sent → **6c** layout (icon-rail sidebar, page switcher in the heading, completion icon by the title) → **6d** inline notes anchored by quote + prefix/suffix in `notes.anchor` (page Markdown never changed) → **7** images in Storage, then search and settings, then polish last. Scope of each: `docs/SPEC.md` → "Revised order after PR 6"; summary in [Roadmap after PR 6](#roadmap-after-pr-6-decided-2026-12-02). |
 
 ### PR 5a — schema, RLS, share functions, tests (app unchanged)
@@ -610,7 +615,7 @@ PR 6 is merged (#11) and checked on production. Next PRs, in order, each branche
 | 6b | *(built, PR open)* S1: neutralise link text naming hidden items in `get_shared` (before any share link is sent) | See [S1](#s1-raw-markdown-in-the-share-bundle-fixed-in-pr-6b) and [PR 6b status](#pr-6b-status-built) |
 | 6c | *(built, PR open)* Layout: collapsible icon-rail sidebar (per-device, like the theme pref), page switcher popover in the breadcrumb, completion as a check icon by the title; page-list and "Mark as complete" cards removed; full-width content, document centred | `AppShell`, `Sidebar`, `PageReaderPage`; the collapsed flag joins `learning_hub_prefs` |
 | 6d | *(merged, #15)* Inline notes anchored to a text selection (quote + prefix/suffix) in a new `notes.anchor` column; "Unanchored notes" list; notes panel becomes a drawer; never on share pages | See [PR 6d status](#pr-6d-status-built) |
-| 7 | *(built, PR open)* Images in Storage, see [PR 7 status](#pr-7-status-built); then search and settings (+ export images); then polish last | Unchanged from the earlier plan (PRs 7, 8, 9). Polish (9) also gets: reuse `PageSwitcher` on the share page (shared pages only, no badges/checks/+ New page); the one-frame flash of the saved sidebar state and theme on load (both prefs are read async after first paint; accepted in 6c); the share page shows a page's title twice (the page heading plus the content's own first heading, pre-existing). From 6d: on a phone the quote stays selected after adding a note, so a tap on it opens the OS selection menu instead of the note (clear the selection after adding); the "Add note" bubble and the hover card hide on scroll instead of following the text (`shortcut:` comment in `InlineNotes.tsx`). |
+| 7 | *(merged, #16)* Images in Storage, see [PR 7 status](#pr-7-status-built); then **8** search and settings (+ export images, *built, PR open*, see [PR 8 status](#pr-8-status-built)); then polish last | Unchanged from the earlier plan (PRs 7, 8, 9). Polish (9) also gets: reuse `PageSwitcher` on the share page (shared pages only, no badges/checks/+ New page); the one-frame flash of the saved sidebar state and theme on load (both prefs are read async after first paint; accepted in 6c); the share page shows a page's title twice (the page heading plus the content's own first heading, pre-existing). From 6d: on a phone the quote stays selected after adding a note, so a tap on it opens the OS selection menu instead of the note (clear the selection after adding); the "Add note" bubble and the hover card hide on scroll instead of following the text (`shortcut:` comment in `InlineNotes.tsx`). |
 
 ### PR 6a-fix status (built)
 
@@ -780,6 +785,63 @@ Branch `phase7-images`, one commit per concern. Decisions: [D10](#owner-decision
 | TS: local `getSharedMediaUrls` ignores sharing | Vitest `store`: 1 |
 
 **Not verified here**: Supabase mode in a browser (no local stack in this container; the data path is covered by the contract test and API check in CI). Safari's JPEG fallback (needs a real Safari). Real phone paste/drop. The 1 GB quota is a client-side check only (`shortcut:` comment); a policy can't see a file's size. A CSP (PR 9) must allow `img-src` for the Supabase host and `data:` (local demo). Signed URLs already handed out keep working until they expire (up to 1 hour) after a page is unshared. `media_is_shared` reads the raw stored Markdown, so an image on a shared page whose text fails `get_shared`'s sanitizer closed is still signable (its name only appears in that page).
+
+### PR 8 status (built)
+
+Branch `phase8-search-settings`, one commit per concern. Decisions: [D11](#owner-decisions).
+
+| Area | Built |
+|---|---|
+| Schema | Migration `20261205120000_search.sql`. GIN **expression** indexes (no stored column, so `select *` downloads nothing more) on `private.search_doc(title, body)` for topics (name, description), pages (title, content), notes (title, tags + content), snippets (title, language + tags + description + code) and boards (title, `private.board_text(scene)`: the text elements). `search_doc` = `simple` dictionary (no stemming or stop words, code words stay whole), title weight A over body B, after `private.search_words` (link destinations dropped, ASCII punctuation → space, non-ASCII kept). Helpers in `private`, executable by `authenticated` only |
+| `search_workspace(q)` | plpgsql, security invoker (RLS applies), empty unless `is_owner()`. At most 8 words / 200 characters; every word as a prefix (`'w':*` joined with `&`), ranked by `ts_rank`, then `updated_at`; at most 50 rows; excerpt by `ts_headline` with the match between chr(2) and chr(3). Fewer than 5 hits (and a query of 2+ characters): rows holding the whole query as a substring (`ILIKE`, `\`, `%` and `_` escaped, per column) follow as `partial`, excerpt by `private.search_excerpt`. Pages report their effective visibility. Revoked from `public`, `anon`, `authenticated`, granted to `authenticated` |
+| `database_size()` | Security definer, `search_path = ''`; bytes for the Owner, null for anyone else; same explicit revoke/grant |
+| Data layer | `search` (Supabase: one RPC; local: `runOwnerSearch` in `data/search.ts`, the TS twin, own rows only), `getDatabaseSize` (local: null), `exportData` (envelope with board scenes), `downloadMedia`, `importMedia` (original name, `upsert: false`, existing → skipped), `importBackup` in both modes (local: validate, skip existing ids, take the Owner's id, new tokens for link items). Parity fixture `searchParity.fixture.ts` runs against both stores. Link text is matched as written (search is Owner-only, so the L2 resolver went) |
+| Screens | `Ctrl/Cmd+K`: debounced (200 ms, 2+ characters), grouped, excerpts with `<mark>`, "partial match" label, last option "All results for …". `/search?q=&type=` (inside the signed-in shell): type filters with counts (`aria-pressed`), a "Partial matches" section |
+| Export | `data/exportData.ts` + `utils/zip.ts` (stored zip, CRC-32, UTF-8 names, no library). JSON backup without share tokens (plus `exportedAt`); Markdown zip (`topics/NN-topic/NN-page.md` + README, `notes/`, `snippets/` with a fence longer than any backtick run, `boards/*.excalidraw`, `media:` → relative `images/` paths); images zip(s) of at most 250 MB each. A dialog shows size and the 5 GB/month egress before images download |
+| Import | JSON backup in both modes; **Import images**: several files, each checked (name pattern, 2 MB, WebP/JPEG magic bytes), uploaded under its original name, existing names skipped, the batch checked against the 1 GB quota first, progress and a failure list |
+| Settings | Order: Appearance, Account (name, email, Sign out), Storage (images against 1 GB, database against 500 MB from `database_size`), Export, Import, Demo data (local only) |
+
+**Verified**
+
+- Unit (Vitest, 230 pass): search twin (parity cases, Owner-only, excerpt marks the matching word, ranking, cap, blank queries), `SearchExcerpt`, zip (`unzip -t` on the output), export (tokens stripped, relative paths, fences, parts), store (download, export, local import round trip with a foreign `ownerId`, invalid backups, image import and checks).
+- pgTAP (local PostgreSQL 16 stub, CI runs the real stack): 9 files, 208 assertions. New `70_search` (30): anon refused (search, size, helpers), stranger empty and null size, prefix, partial (`type` → `sourcetype`), excerpt markers, all words, board text, snippet code, note tags, effective visibility, title ranks first, destinations not indexed, `%` and `_` literal, operators harmless, blank, 50 cap, partial only below 5. `00_structure` (+1): the new functions' grants, and anon may run only `media_is_shared` in `private`. `plpgsql_check` clean.
+- Contract (CI): search parity on Supabase, size for the Owner only, export with scenes, stranger and anon refused, `downloadMedia`, `importMedia` (new, existing, bad bytes, stranger).
+- API check (CI, raw HTTP): `search_workspace` and `database_size` refuse anon (42501); the stranger gets `[]` and null; the Owner finds the fixture topic.
+- Leak check: on every share route Ctrl+K and Meta+K open nothing (no dialog, search input or search text); `/search` signed out goes to sign-in; Owner positive control finds private items. Passes (21 share routes, 25 app routes).
+- Browser (production build, local mode): Ctrl+K, excerpts, All results, filters, Partial matches, exports (`unzip -t` OK, no `shareToken`), JSON and image import, Sign out, no horizontal overflow on a phone.
+
+**Mutation checks** (each applied alone, then reverted)
+
+| Mutation | Caught by |
+|---|---|
+| SQL: `search_workspace` left executable by anon | pgTAP 00: 1 |
+| SQL: `database_size` not Owner-gated | pgTAP 70: 1 |
+| SQL: `%` / `_` not escaped in partial matches | pgTAP 70: 1 each (`k%t`, `k_a`) |
+| SQL: link destinations indexed | pgTAP 70: 1 |
+| SQL: partial matches never run | pgTAP 70: 5 |
+| SQL: board text dropped | pgTAP 70: 1 |
+| SQL: no prefix match (exact words) | pgTAP 70: 1 (`sourcet` checks `partial = f`; the first version survived through the partial fallback and was tightened) |
+| SQL: search helpers executable by anon | pgTAP 00 + 70 |
+| SQL: partial rows not excluding full-text hits | pgTAP 70 |
+| SQL: title weighted like the body | pgTAP 70: ranking |
+| TS twin: no own-rows filter | Vitest: 4 |
+| TS twin: link destinations searched / partial never runs / exact words / board text dropped / no exclusion / no 50 cap / no title-first ranking | Vitest parity and unit tests (each caught) |
+| Export: share tokens kept in the JSON | Vitest: 2 |
+| Export: image paths one level too deep | Vitest: 2 |
+| Export: fixed ```` ``` ```` fence around code that holds backticks | Vitest: 1 |
+| Zip: CRC-32 without the final XOR / wrong central-directory offset | Vitest: 2 each (incl. `unzip -t`) |
+| Export: images never split into parts | Vitest: 1 |
+| Export: local image download returns empty bytes | Vitest `store`: 1 |
+| Export: title always prepended to pages | Vitest: 1 |
+| Import: existing ids not skipped | Vitest: 1 |
+| Import: link items get no new token | Vitest: 1 |
+| Import: rows keep a foreign `ownerId` | Vitest: 1 (the first fixture already carried the Owner's id and was tightened) |
+| Import images: bytes not checked / no 2 MB check / existing name overwritten | Vitest: 1 each |
+| Import: backup not validated before a local import | Vitest: 1 |
+| UI: a search input on share pages | Leak check: 42 (every share route, Ctrl+K and Meta+K) |
+| UI: `/search` outside the signed-in shell | Leak check: 1 |
+
+**Not verified here**: Supabase mode in a browser (the database meter and the exact "already exists" message from Storage are covered by the contract test in CI only). Excerpts can start mid-word. Tokenisation of non-ASCII text follows the `simple` parser (e.g. CJK without spaces is one word). Markdown export links between items still point at app paths. Images inside board scenes are not exported (boards hold none: the image tool is off).
 
 ### S1. Raw Markdown in the share bundle (fixed in PR 6b)
 

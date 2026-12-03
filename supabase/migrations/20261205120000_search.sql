@@ -5,7 +5,7 @@
 -- whole), the title weighted above the body. An index, not a column, so `select *` downloads nothing more.
 -- Text is first reduced to plain words (`private.search_words`): link destinations are dropped and
 -- every ASCII character that isn't a letter or digit becomes a space. The local demo search
--- (`runAuthorizedSearch` in src/data/queries.ts) splits text the same way; keep the two in step.
+-- (`runOwnerSearch` in src/data/search.ts) splits text the same way; keep the two in step.
 
 create schema if not exists private;
 
