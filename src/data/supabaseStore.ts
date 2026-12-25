@@ -28,7 +28,6 @@ import type {
 import {
   readNotesDrawerOpen,
   readSidebarCollapsed,
-  readThemePreference,
   writeNotesDrawerOpen,
   writeSidebarCollapsed,
   writeThemePreference,
@@ -369,10 +368,6 @@ export class SupabaseStore implements DataStore {
     if (error) {
       throw new Error(error.message);
     }
-  }
-
-  async getTheme(): Promise<ThemeMode> {
-    return readThemePreference();
   }
 
   async saveTheme(theme: ThemeMode): Promise<void> {

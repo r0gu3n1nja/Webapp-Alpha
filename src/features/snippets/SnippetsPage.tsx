@@ -234,7 +234,7 @@ export function SnippetsPage() {
                   >
                     <div className={styles.itemTop}>
                       <span className={styles.itemTitle}>{snippet.title}</span>
-                      <span className={styles.langPill}>{snippet.language}</span>
+                      <span className={styles.langLabel}>{snippet.language}</span>
                     </div>
 
                     <div className={styles.itemMeta}>

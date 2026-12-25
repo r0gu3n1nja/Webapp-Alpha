@@ -67,7 +67,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  font-family: var(--font-heading);
   font-weight: 700;
+  letter-spacing: -0.02em;
   font-size: var(--text-md);
   color: var(--color-text);
 }

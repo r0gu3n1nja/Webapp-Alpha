@@ -10,16 +10,14 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Terminal,
   X,
 } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { isOwner } from '../auth/permissions';
-import { useTheme } from '../context/ThemeContext';
 import { useTopics } from '../hooks/useTopics';
 import styles from './Sidebar.module.css';
-import { ThemeSwitcher } from './ThemeSwitcher';
+import { ThemeToggle } from './ThemeToggle';
 import { TopicIcon } from './TopicIcon';
 
 const NAV_ITEMS = [
@@ -52,7 +50,6 @@ export function Sidebar({
   onToggleCollapsed,
 }: SidebarProps) {
   const { currentUser, effectiveViewer, signOut } = useAuth();
-  const { theme } = useTheme();
   const { data: topics, loading: topicsLoading, error: topicsError } = useTopics();
 
   const viewerIsOwner = isOwner(effectiveViewer);
@@ -67,7 +64,7 @@ export function Sidebar({
       <div className={styles.brandRow}>
         <Link to="/" className={styles.brand} onClick={onNavigate} {...railName('Learning Hub home')}>
           <span className={styles.brandBadge} aria-hidden="true">
-            {theme === 'terminal' ? <Terminal size={16} /> : <ShieldCheck size={17} />}
+            <ShieldCheck size={17} />
           </span>
           <span className={`${styles.brandName} ${styles.label}`}>Learning Hub</span>
         </Link>
@@ -100,7 +97,7 @@ export function Sidebar({
       </div>
 
       <div className={styles.controlsGroup}>
-        {collapsed ? null : <ThemeSwitcher />}
+        <ThemeToggle />
 
         <button
           type="button"
@@ -113,9 +110,7 @@ export function Sidebar({
         >
           <span className={styles.searchLeft}>
             <Search size={15} aria-hidden="true" />
-            <span className={styles.label}>
-              {theme === 'terminal' ? '> search --all' : 'Search workspace…'}
-            </span>
+            <span className={styles.label}>Search workspace…</span>
           </span>
           <kbd className={`${styles.shortcut} ${styles.label}`}>Ctrl K</kbd>
         </button>

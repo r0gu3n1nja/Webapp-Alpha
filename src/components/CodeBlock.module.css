@@ -1,5 +1,5 @@
 .wrapper {
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
   border: 1px solid var(--color-border);
   background-color: var(--color-code-bg);
   overflow: hidden;
@@ -13,11 +13,15 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   background-color: var(--color-code-header);
-  border-bottom: 1px solid var(--color-border);
+}
+
+/* The accent is too dark for a focus ring on the code surface. */
+.wrapper :focus-visible {
+  outline-color: var(--color-code-text);
+  outline-offset: -2px;
 }
 
 .lang {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-code-text);
   opacity: 0.78;
@@ -53,7 +57,7 @@
   padding: var(--space-4);
   overflow-x: auto;
   background-color: var(--color-code-bg);
-  font-size: var(--text-sm);
+  font-size: var(--text-code);
   line-height: var(--leading-normal);
 }
 

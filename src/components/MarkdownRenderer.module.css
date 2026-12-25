@@ -1,6 +1,7 @@
 .markdown {
   color: var(--color-text);
-  font-size: var(--text-base);
+  max-width: var(--reading-width);
+  font-size: var(--text-lg);
   line-height: var(--leading-relaxed);
   word-wrap: break-word;
 }
@@ -11,27 +12,23 @@
 
 .markdown h1 {
   font-size: var(--text-2xl);
-  font-weight: 700;
   margin: var(--space-6) 0 var(--space-3);
-  letter-spacing: -0.02em;
 }
 
 .markdown h2 {
   font-size: var(--text-xl);
-  font-weight: 600;
   margin: var(--space-6) 0 var(--space-3);
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--color-border);
 }
 
 .markdown h3 {
-  font-size: var(--text-lg);
-  font-weight: 600;
+  font-size: 1.25rem;
   margin: var(--space-4) 0 var(--space-2);
 }
 
 .markdown h4 {
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
   margin: var(--space-4) 0 var(--space-2);
 }
@@ -75,7 +72,8 @@
 
 .fallbackPre {
   padding: var(--space-4);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
+  font-size: var(--text-code);
   background-color: var(--color-code-bg);
   color: var(--color-code-text);
   overflow-x: auto;
@@ -95,12 +93,11 @@
   margin-bottom: 0;
 }
 
-/* Semantic Callout Boxes — clean hairline bordered surfaces across all 3 themes */
+/* Callout boxes: a flat fill, no edge */
 .callout {
   margin: var(--space-4) 0;
   padding: var(--space-4);
   border-radius: var(--radius-card);
-  border: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -111,13 +108,9 @@
   align-items: center;
   gap: var(--space-2);
   font-family: var(--font-heading);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.calloutBody {
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
+  font-size: var(--text-md);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .calloutBody p:last-child {
@@ -126,7 +119,6 @@
 
 .calloutTip {
   background-color: var(--color-accent-soft);
-  border-color: var(--color-accent-border);
 }
 
 .calloutTip .calloutHeader {
@@ -140,7 +132,6 @@
 
 .calloutWarning {
   background-color: var(--color-callout-bg);
-  border-color: var(--color-warning);
 }
 
 .calloutWarning .calloutHeader {
@@ -154,7 +145,7 @@
 
 .calloutAnalogy {
   background-color: var(--color-surface-elevated);
-  border-color: var(--color-border-strong);
+  border: 1px solid var(--color-border);
 }
 
 .calloutAnalogy .calloutHeader {
@@ -178,7 +169,7 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
 }
 

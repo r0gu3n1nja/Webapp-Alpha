@@ -30,18 +30,15 @@
 .titleInput {
   flex: 1;
   min-width: 200px;
-  border: none;
-  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-surface);
   font-family: var(--font-heading);
   font-size: var(--text-xl);
   font-weight: 700;
   color: var(--color-text);
-  padding: var(--space-1) 0;
+  padding: var(--space-1) var(--space-3);
   letter-spacing: -0.02em;
-}
-
-.titleInput:focus {
-  outline: none;
 }
 
 .titleInput::placeholder {
@@ -56,7 +53,6 @@
 }
 
 .saveStatus {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   padding-right: var(--space-1);
@@ -83,20 +79,14 @@
 }
 
 .select {
-  min-height: 36px;
+  min-height: var(--touch-target-min);
   max-width: 190px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-control);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   background-color: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
-  transition: border-color var(--transition-fast);
-}
-
-.select:focus {
-  outline: none;
-  border-color: var(--color-accent);
 }
 
 .select:disabled {
@@ -137,11 +127,8 @@
 
 .readTitle {
   margin: 0;
-  font-family: var(--font-heading);
   font-size: var(--text-2xl);
-  font-weight: 700;
   color: var(--color-text);
-  letter-spacing: -0.02em;
 }
 
 .readMetaRow {

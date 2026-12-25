@@ -33,26 +33,20 @@
 
 .searchIcon {
   position: absolute;
-  left: 11px;
+  left: var(--space-4);
   color: var(--color-text-muted);
   pointer-events: none;
 }
 
 .searchInput {
   width: 100%;
-  min-height: 36px;
-  padding: 0 var(--space-3) 0 32px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg);
+  min-height: var(--touch-target-min);
+  padding: 0 var(--space-3) 0 40px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
   color: var(--color-text);
   font-size: var(--text-sm);
-  transition: border-color var(--transition-fast);
-}
-
-.searchInput:focus {
-  outline: none;
-  border-color: var(--color-accent);
 }
 
 .searchInput::placeholder {
@@ -67,18 +61,13 @@
 
 .filterSelect {
   width: 100%;
-  min-height: 34px;
+  min-height: var(--touch-target-min);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
-}
-
-.filterSelect:focus {
-  outline: none;
-  border-color: var(--color-accent);
 }
 
 .newButton {
@@ -93,7 +82,6 @@
 }
 
 .listCount {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
@@ -146,19 +134,15 @@
   white-space: nowrap;
 }
 
-.langPill {
-  font-family: var(--font-mono);
-  font-size: 11px;
+.langLabel {
+  font-size: var(--text-sm);
   color: var(--color-accent);
-  background-color: var(--color-accent-soft);
-  border: 1px solid var(--color-accent-border);
-  border-radius: var(--radius-sm);
-  padding: 1px 6px;
   flex-shrink: 0;
   text-transform: lowercase;
 }
 
 .itemMeta {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -180,7 +164,6 @@
 }
 
 .itemTag {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }

@@ -5,7 +5,6 @@ import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
-import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useHomeData } from '../../hooks/useHomeData';
@@ -19,7 +18,6 @@ type QuickActionKind = 'page' | 'note' | 'snippet' | 'whiteboard';
 
 export function HomePage() {
   const { effectiveViewer } = useAuth();
-  const { theme } = useTheme();
   const { data, loading, error, reload } = useHomeData();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -107,24 +105,12 @@ export function HomePage() {
   const recentSnippets = data?.recentSnippets ?? [];
   const visibleTopicsById = data?.visibleTopicsById ?? {};
   const studyRank = computeStudyRank(topicSummaries);
-  const handleSlug = (effectiveViewer?.name ?? 'learner')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.heroTop}>
           <div className={styles.greetingBlock}>
-            {theme === 'terminal' ? (
-              <p className={styles.terminalPrompt}>
-                <span>{handleSlug || 'learner'}@learning-hub</span>
-                <span className={styles.promptSymbol} aria-hidden="true">
-                  ~ $
-                </span>
-              </p>
-            ) : null}
             <h1 className={styles.heading}>
               Welcome back, {effectiveViewer?.name ?? 'Learner'}
             </h1>

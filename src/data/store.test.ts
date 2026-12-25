@@ -384,21 +384,18 @@ describe('device prefs', () => {
     expect(await store.getNotesDrawerOpen()).toBe(false);
     await store.saveSidebarCollapsed(true);
     await store.saveNotesDrawerOpen(true);
-    await store.saveTheme('terminal');
+    await store.saveTheme('dark');
     expect(await store.getSidebarCollapsed()).toBe(true);
     expect(await store.getNotesDrawerOpen()).toBe(true);
     await store.saveSidebarCollapsed(false);
-    expect(await store.getTheme()).toBe('terminal');
     expect(await store.getNotesDrawerOpen()).toBe(true);
-    expect(JSON.parse(storage.get(PREFS_STORAGE_KEY) ?? '')).toEqual({ theme: 'terminal', sidebarCollapsed: false, notesDrawerOpen: true });
+    expect(JSON.parse(storage.get(PREFS_STORAGE_KEY) ?? '')).toEqual({ theme: 'dark', sidebarCollapsed: false, notesDrawerOpen: true });
   });
 
   it('falls back to defaults for unreadable or invalid prefs', async () => {
     storage.set(PREFS_STORAGE_KEY, '{not json');
-    expect(await store.getTheme()).toBe('cyber-lab');
     expect(await store.getSidebarCollapsed()).toBe(false);
     storage.set(PREFS_STORAGE_KEY, JSON.stringify({ theme: 'neon', sidebarCollapsed: 'yes', notesDrawerOpen: 1 }));
-    expect(await store.getTheme()).toBe('cyber-lab');
     expect(await store.getSidebarCollapsed()).toBe(false);
     expect(await store.getNotesDrawerOpen()).toBe(false);
     await store.saveSidebarCollapsed(true); // an unreadable value is replaced, not merged

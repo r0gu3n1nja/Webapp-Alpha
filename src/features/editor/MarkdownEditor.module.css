@@ -8,18 +8,18 @@
 
 /* Reading styles match MarkdownRenderer so the page looks the same while it is edited. */
 .prose {
-  outline: none;
+  max-width: calc(var(--reading-width) + var(--space-6));
   min-height: 12rem;
   padding-left: var(--space-6);
   color: var(--color-text);
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   line-height: var(--leading-relaxed);
   white-space: pre-wrap;
   word-wrap: break-word;
 }
 
 .prose:focus-visible {
-  outline: 2px solid var(--color-accent-border);
+  outline: 2px solid var(--color-accent);
   outline-offset: var(--space-2);
   border-radius: var(--radius-sm);
 }
@@ -49,7 +49,8 @@
 .prose h5,
 .prose h6 {
   font-family: var(--font-heading);
-  font-size: var(--text-lg);
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
   margin: var(--space-4) 0 var(--space-2);
 }
 
@@ -128,7 +129,7 @@
   width: 100%;
   display: block;
   overflow-x: auto;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
 }
 
 .prose th,
@@ -198,7 +199,7 @@
 .codeBlock {
   margin: var(--space-4) 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
   background-color: var(--color-code-bg);
   overflow: hidden;
 }
@@ -210,7 +211,10 @@
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   background-color: var(--color-code-header);
-  border-bottom: 1px solid var(--color-border);
+}
+
+.codeHeader :focus-visible {
+  outline-color: var(--color-code-text); /* the accent is too dark on the code surface */
 }
 
 .codeBlock pre {
@@ -219,7 +223,7 @@
   overflow-x: auto;
   color: var(--color-code-text);
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--text-code);
   line-height: var(--leading-normal);
   white-space: pre;
 }
@@ -231,11 +235,10 @@
 }
 
 .languageSelect {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-code-text);
-  background-color: var(--color-code-button-bg);
-  border: 1px solid var(--color-border);
+  background-color: var(--color-code-header);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   padding: 2px var(--space-2);
 }
@@ -247,7 +250,6 @@
   font-size: var(--text-xs);
   color: var(--color-code-text);
   background-color: var(--color-code-button-bg);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 2px var(--space-2);
   cursor: pointer;
@@ -271,13 +273,13 @@
 
 .itemBlock .blockAction {
   color: var(--color-text-secondary);
-  background-color: var(--color-surface-elevated);
+  background-color: var(--color-subtle);
 }
 
 .prose :global(.ProseMirror-selectednode) > .itemBlock,
 .prose :global(.ProseMirror-selectednode).codeBlock {
   outline: 2px solid var(--color-accent-border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
 }
 
 /* Block drag handle (Milkdown BlockProvider positions it next to the hovered block). */
@@ -348,7 +350,7 @@
 
 /* Inline note highlight: a decoration only, never part of the page Markdown. */
 .noteMark {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-callout-bg);
   border-bottom: 2px solid var(--color-accent-border);
   border-radius: 2px;
   cursor: pointer;

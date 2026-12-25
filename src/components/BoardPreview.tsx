@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
-import { THEME_OPTIONS } from '../types/models';
 import { readScene } from '../features/whiteboards/sceneAutosave';
 import styles from './ItemEmbed.module.css';
 
@@ -13,7 +12,7 @@ export function BoardPreview({ scene, title }: { scene: unknown; title: string }
   // Follows the latest scene: an empty new board becomes drawable once the Owner draws on it.
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const { theme } = useTheme();
-  const dark = THEME_OPTIONS.find((option) => option.id === theme)?.polarity !== 'Light';
+  const dark = theme === 'dark';
 
   useEffect(() => {
     let cancelled = false;

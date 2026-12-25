@@ -12,12 +12,6 @@ export const MEDIA_STORAGE_KEY = 'learning_hub_media';
 /** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
 export class StoredDataError extends Error {}
 
-const VALID_THEMES: ReadonlySet<string> = new Set<ThemeMode>([
-  'cyber-lab',
-  'terminal',
-  'blueprint',
-]);
-
 type Stored = Record<string, unknown>;
 
 function list(value: unknown): Stored[] {
@@ -149,11 +143,6 @@ function readPrefs(): Record<string, unknown> {
 
 function writePrefs(patch: Record<string, unknown>): void {
   window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...readPrefs(), ...patch }));
-}
-
-export function readThemePreference(): ThemeMode {
-  const { theme } = readPrefs();
-  return typeof theme === 'string' && VALID_THEMES.has(theme) ? (theme as ThemeMode) : 'cyber-lab';
 }
 
 export function writeThemePreference(theme: ThemeMode): void {

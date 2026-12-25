@@ -1,5 +1,5 @@
 export type Visibility = 'private' | 'link';
-export type ThemeMode = 'cyber-lab' | 'terminal' | 'blueprint';
+export type ThemeMode = 'light' | 'dark';
 
 export type TopicIconKey =
   | 'network'
@@ -169,40 +169,4 @@ export const TOPIC_ICON_OPTIONS: ReadonlyArray<{ key: TopicIconKey; label: strin
   { key: 'lock', label: 'Lock' },
   { key: 'terminal', label: 'Terminal' },
   { key: 'database', label: 'Database' },
-];
-
-export interface ThemeMeta {
-  id: ThemeMode;
-  name: string;
-  shortLabel: string;
-  polarity: 'Dark' | 'Light';
-  description: string;
-  swatches: readonly [string, string, string];
-}
-
-export const THEME_OPTIONS: ReadonlyArray<ThemeMeta> = [
-  {
-    id: 'cyber-lab',
-    name: 'Cyber Lab',
-    shortLabel: 'Lab',
-    polarity: 'Dark',
-    description: 'Deep obsidian-slate canvas, subtle dot-grid, and calm phosphor teal accents.',
-    swatches: ['#0B1017', '#131B26', '#14B8A6'],
-  },
-  {
-    id: 'terminal',
-    name: 'Hacker Terminal',
-    shortLabel: 'Term',
-    polarity: 'Dark',
-    description: 'Matte charcoal wireframe surfaces, phosphor lime accents, and segmented progress tracks.',
-    swatches: ['#0A0D0C', '#121815', '#4ADE80'],
-  },
-  {
-    id: 'blueprint',
-    name: 'Cyber Blueprint',
-    shortLabel: 'Light',
-    polarity: 'Light',
-    description: 'Crisp engineering dot-grid daylight theme with tactile borders and electric teal.',
-    swatches: ['#F3F6FA', '#FFFFFF', '#0D9488'],
-  },
 ];

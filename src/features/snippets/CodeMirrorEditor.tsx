@@ -66,12 +66,14 @@ const HUB_EDITOR_THEME = EditorView.theme(
       backgroundColor: 'var(--color-code-bg)',
       color: 'var(--color-code-text)',
       fontFamily: 'var(--font-mono)',
-      fontSize: 'var(--text-sm)',
+      fontSize: 'var(--text-code)',
+      fontVariantLigatures: 'none',
       lineHeight: '1.6',
       minHeight: '280px',
     },
     '&.cm-focused': {
-      outline: 'none',
+      outline: '2px solid var(--color-code-text)',
+      outlineOffset: '-2px',
     },
     '.cm-scroller': {
       fontFamily: 'var(--font-mono)',
@@ -81,34 +83,34 @@ const HUB_EDITOR_THEME = EditorView.theme(
     },
     '.cm-content': {
       padding: '12px 0',
-      caretColor: 'var(--color-accent)',
+      caretColor: 'var(--color-code-text)',
     },
     '.cm-line': {
       padding: '0 14px',
     },
     '.cm-gutters': {
       backgroundColor: 'var(--color-code-header)',
-      color: 'var(--color-text-muted)',
-      borderRight: '1px solid var(--color-border)',
+      color: 'var(--color-code-muted)',
+      borderRight: 'none',
       fontFamily: 'var(--font-mono)',
-      fontSize: 'var(--text-xs)',
+      fontSize: 'var(--text-code)',
     },
     '.cm-activeLineGutter': {
-      backgroundColor: 'var(--color-subtle)',
+      backgroundColor: 'var(--color-code-button-bg)',
       color: 'var(--color-code-text)',
     },
     '.cm-activeLine': {
-      backgroundColor: 'var(--color-accent-soft)',
+      backgroundColor: 'rgba(255, 255, 255, 0.03)',
     },
     '.cm-cursor, .cm-dropCursor': {
-      borderLeftColor: 'var(--color-accent)',
+      borderLeftColor: 'var(--color-code-text)',
       borderLeftWidth: '2px',
     },
     '.cm-selectionBackground, ::selection': {
-      backgroundColor: 'var(--color-accent-border)',
+      backgroundColor: 'var(--color-code-selection)',
     },
     '.cm-placeholder': {
-      color: 'var(--color-text-muted)',
+      color: 'var(--color-code-muted)',
       fontStyle: 'italic',
     },
   },
