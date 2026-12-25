@@ -215,7 +215,7 @@
   background-color: var(--color-code-header);
 }
 
-.codeHeader :focus-visible {
+.codeBlock :focus-visible {
   outline-color: var(--color-code-text); /* the accent is too dark on the code surface */
   outline-offset: -2px;
 }
@@ -330,6 +330,9 @@
 }
 
 .slashItem {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);

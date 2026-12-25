@@ -12,7 +12,10 @@ export function AppShell() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setSearchOpen(true);
+        // Excalidraw's colour pickers carry role=dialog all the time; only its modal ones count.
+        if (!document.querySelector('[aria-modal="true"], [role="dialog"]:not(.excalidraw *)')) {
+          setSearchOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);

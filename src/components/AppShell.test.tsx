@@ -37,3 +37,29 @@ it.each(['ctrlKey', 'metaKey'])('search opened with %s+K from an open menu gives
   await act(async () => root.unmount());
   host.remove();
 });
+
+it('ignores the search shortcut while a dialog is open, and still blocks the browser default', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<MemoryRouter><AppShell /></MemoryRouter>));
+  const overlay = document.createElement('div');
+  overlay.setAttribute('role', 'dialog');
+  document.body.append(overlay);
+  const press = async () => {
+    const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => document.body.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+  };
+
+  await press();
+  expect(document.getElementById('quick-search-input')).toBeNull();
+  overlay.innerHTML = '<div class="excalidraw"><div role="dialog"></div></div>';
+  overlay.removeAttribute('role'); // only a colour picker left: not a dialog
+  await press();
+  expect(document.getElementById('quick-search-input')).not.toBeNull();
+
+  await act(async () => root.unmount());
+  overlay.remove();
+  host.remove();
+});

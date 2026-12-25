@@ -28,6 +28,7 @@ export function Modal({ open, title, onClose, children, maxWidth = 'md' }: Modal
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
+          event.preventDefault(); // the press would move focus to the page after it went back to the opener
           onClose();
         }
       }}

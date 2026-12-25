@@ -1,5 +1,5 @@
 import { MessageSquarePlus } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -252,18 +252,30 @@ export function useInlineNotes({ topicId, pageId, pageTitle, notes }: UseInlineN
   };
 }
 
-/** Below the point (the phone's own selection menu sits above it), kept inside the viewport. */
-function place(at: PopoverPoint, width: number) {
+/** Below the point (the phone's own selection menu sits above it) if it fits there, else above, always inside the viewport. */
+function place(at: PopoverPoint, width: number, height = 160) {
   const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8));
-  const below = at.bottom + 8;
-  return below + 160 < window.innerHeight ? { left, top: below } : { left, bottom: Math.max(8, window.innerHeight - at.top + 8) };
+  const top = Math.max(8, at.bottom + 8);
+  if (top + height + 8 <= window.innerHeight) {
+    return { left, top, maxHeight: window.innerHeight - top - 8 };
+  }
+  const above = Math.max(8, window.innerHeight - at.top + 8);
+  const bottom = above + height + 8 <= window.innerHeight ? above : 8;
+  return { left, bottom, maxHeight: window.innerHeight - bottom - 8 };
 }
 
 function NotePopover({ title, at, onClose, children }: { title: string; at: PopoverPoint; onClose: () => void; children: ReactNode }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+
+  // The content decides the height, so measure it (max-height may be cutting it off) before the first paint.
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    setHeight(el.scrollHeight + el.offsetHeight - el.clientHeight);
+  }, []);
 
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('textarea, button')?.focus();
@@ -300,7 +312,7 @@ function NotePopover({ title, at, onClose, children }: { title: string; at: Popo
   };
 
   return (
-    <div ref={ref} className={styles.popover} style={place(at, 320)} role="dialog" aria-labelledby={titleId} onKeyDown={trapTab}>
+    <div ref={ref} className={styles.popover} style={place(at, 320, height)} role="dialog" aria-labelledby={titleId} onKeyDown={trapTab}>
       <h2 id={titleId} className={styles.popoverTitle}>
         {title}
       </h2>

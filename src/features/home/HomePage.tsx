@@ -314,7 +314,11 @@ export function HomePage() {
         <NewTopicModal
           open={newTopicOpen}
           onClose={() => setNewTopicOpen(false)}
-          onCreated={(topic) => navigate(`/topics/${topic.id}`)}
+          onCreated={(topic) => {
+            navigate(`/topics/${topic.id}`);
+            // The opener goes away with this screen.
+            document.getElementById('main')?.focus({ preventScroll: true });
+          }}
         />
       ) : null}
     </div>

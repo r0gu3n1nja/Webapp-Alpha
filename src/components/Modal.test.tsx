@@ -114,6 +114,16 @@ describe('Modal focus', () => {
     window.removeEventListener('keydown', behind);
   });
 
+  it('returns to the opener when the backdrop is pressed', async () => {
+    await render();
+    await click('open');
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    await act(async () => dialogs()[0].parentElement!.dispatchEvent(press));
+    expect(dialogs()).toHaveLength(0);
+    expect(press.defaultPrevented).toBe(true); // else the browser would then focus #main
+    expect(document.activeElement).toBe(el('open'));
+  });
+
   it('falls back to the main region when the opener is gone', async () => {
     await render();
     await click('open');

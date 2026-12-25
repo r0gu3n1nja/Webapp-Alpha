@@ -14,9 +14,9 @@ function tabbables(panel: HTMLElement) {
 
 /**
  * Focus for a modal dialog: moves into `panelRef` (it needs tabIndex -1) unless an autoFocus field has it,
- * keeps Tab inside, and goes back to the opener on close. Without `onClose`, Escape is left to the content.
+ * keeps Tab inside, closes on Escape, and goes back to the opener on close.
  */
-export function useDialog(open: boolean, panelRef: RefObject<HTMLElement | null>, onClose?: () => void) {
+export function useDialog(open: boolean, panelRef: RefObject<HTMLElement | null>, onClose: () => void) {
   const openerRef = useRef<Element | null>(null);
   const wasOpenRef = useRef(false);
   const closeRef = useRef(onClose);
@@ -42,7 +42,7 @@ export function useDialog(open: boolean, panelRef: RefObject<HTMLElement | null>
       if (openPanels[openPanels.length - 1] !== panel) {
         return;
       }
-      if (event.key === 'Escape' && closeRef.current) {
+      if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation(); // nothing behind the dialog may react to this Escape
         closeRef.current();
@@ -53,9 +53,6 @@ export function useDialog(open: boolean, panelRef: RefObject<HTMLElement | null>
       }
       const active = document.activeElement;
       const inside = panel.contains(active);
-      if (!inside && active?.closest('[aria-modal="true"]')) {
-        return; // a dialog of Excalidraw's, which keeps its own focus
-      }
       const items = tabbables(panel);
       const edge = event.shiftKey ? items[0] : items[items.length - 1];
       if (!inside || active === edge || (event.shiftKey && active === panel) || items.length === 0) {
