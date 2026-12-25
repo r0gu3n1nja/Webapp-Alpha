@@ -64,12 +64,12 @@
 }
 
 .swatch:hover {
-  background-color: var(--color-subtle);
+  background-color: var(--color-hover);
 }
 
 .swatchSelected {
   border-color: var(--color-accent-border);
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-hover);
   color: var(--color-text);
   font-weight: 500;
 }

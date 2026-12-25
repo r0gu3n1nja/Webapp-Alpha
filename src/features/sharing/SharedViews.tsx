@@ -124,7 +124,7 @@ function TopicOverview({ view, token }: { view: SharedTopicView; token: string }
                   {board.title}
                 </Link>
                 {board.pageId && (
-                  <Link to={`${base(token)}/pages/${board.pageId}`} className={styles.meta}>
+                  <Link to={`${base(token)}/pages/${board.pageId}`} className={`${styles.meta} ${styles.pageLink}`}>
                     {pageTitle(board.pageId)}
                   </Link>
                 )}

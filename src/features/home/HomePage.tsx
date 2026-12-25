@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { NewTopicModal } from '../../components/NewTopicModal';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
+import type { AsyncResourceState } from '../../hooks/useAsyncResource';
 import { useHomeData } from '../../hooks/useHomeData';
 import { formatRelativeTime } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
@@ -19,7 +20,7 @@ type QuickActionKind = 'page' | 'note' | 'snippet' | 'whiteboard';
 
 export function HomePage() {
   const { effectiveViewer } = useAuth();
-  const { data, loading, error, reload } = useHomeData();
+  const { topics, notes, snippets, reloadAll } = useHomeData();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -35,7 +36,7 @@ export function HomePage() {
     try {
       setCreating(kind);
       if (kind === 'page') {
-        const firstTopic = data?.topicSummaries[0]?.topic;
+        const firstTopic = topics.data?.[0]?.topic;
         if (!firstTopic) {
           showToast('Create a topic first before adding a page.', 'error');
           return;
@@ -75,7 +76,7 @@ export function HomePage() {
     }
   };
 
-  if (loading && !data) {
+  if (topics.loading && !topics.data) {
     return (
       <div className={styles.page}>
         <div className={styles.loadingBlock} role="status">
@@ -85,15 +86,15 @@ export function HomePage() {
     );
   }
 
-  if (error) {
+  if (topics.error) {
     return (
       <div className={styles.page}>
         <EmptyState
           tone="error"
           title="Unable to load Home"
-          description={error}
+          description={topics.error}
           action={
-            <Button variant="secondary" onClick={() => void reload()}>
+            <Button variant="secondary" onClick={reloadAll}>
               Retry
             </Button>
           }
@@ -102,10 +103,11 @@ export function HomePage() {
     );
   }
 
-  const topicSummaries = data?.topicSummaries ?? [];
-  const recentNotes = data?.recentNotes ?? [];
-  const recentSnippets = data?.recentSnippets ?? [];
-  const visibleTopicsById = data?.visibleTopicsById ?? {};
+  const topicSummaries = topics.data ?? [];
+  const recentNotes = notes.data ?? [];
+  const recentSnippets = snippets.data ?? [];
+  // Only the topics the active viewer can access, so inaccessible topic titles never leak.
+  const visibleTopicsById = new Map(topicSummaries.map(({ topic }) => [topic.id, topic]));
   const studyRank = computeStudyRank(topicSummaries);
   const newTopicButton = viewerIsOwner ? (
     <Button variant="secondary" onClick={() => setNewTopicOpen(true)}>
@@ -186,7 +188,7 @@ export function HomePage() {
           <h2 id="topics-heading" className={styles.sectionTitle}>
             Topics
           </h2>
-          {newTopicButton}
+          {topicSummaries.length > 0 ? newTopicButton : null}
         </div>
 
         {topicSummaries.length === 0 ? (
@@ -220,12 +222,14 @@ export function HomePage() {
             </Link>
           </div>
 
-          {recentNotes.length === 0 ? (
+          {notes.error || (notes.loading && !notes.data) ? (
+            <PanelStatus resource={notes} />
+          ) : recentNotes.length === 0 ? (
             <p className={styles.panelEmpty}>No accessible notes yet.</p>
           ) : (
             <ul className={styles.itemList}>
               {recentNotes.map((note) => {
-                const linkedTopic = note.topicId ? visibleTopicsById[note.topicId] : undefined;
+                const linkedTopic = note.topicId ? visibleTopicsById.get(note.topicId) : undefined;
                 return (
                   <li key={note.id} className={styles.itemRow}>
                     <Link to={`/notes/${note.id}`} className={styles.itemLink}>
@@ -265,13 +269,15 @@ export function HomePage() {
             </Link>
           </div>
 
-          {recentSnippets.length === 0 ? (
+          {snippets.error || (snippets.loading && !snippets.data) ? (
+            <PanelStatus resource={snippets} />
+          ) : recentSnippets.length === 0 ? (
             <p className={styles.panelEmpty}>No accessible snippets yet.</p>
           ) : (
             <ul className={styles.itemList}>
               {recentSnippets.map((snippet) => {
                 const linkedTopic = snippet.topicId
-                  ? visibleTopicsById[snippet.topicId]
+                  ? visibleTopicsById.get(snippet.topicId)
                   : undefined;
                 return (
                   <li key={snippet.id} className={styles.itemRow}>
@@ -311,6 +317,25 @@ export function HomePage() {
           onCreated={(topic) => navigate(`/topics/${topic.id}`)}
         />
       ) : null}
+    </div>
+  );
+}
+
+/** A panel that has nothing to list yet: still loading, or failed with its own Retry. */
+function PanelStatus({ resource }: { resource: AsyncResourceState<unknown> }) {
+  if (!resource.error) {
+    return (
+      <p className={styles.panelEmpty} role="status">
+        Loading…
+      </p>
+    );
+  }
+  return (
+    <div className={styles.panelError}>
+      <p role="alert">{resource.error}</p>
+      <Button variant="secondary" size="sm" onClick={() => void resource.reload()}>
+        Retry
+      </Button>
     </div>
   );
 }

@@ -51,7 +51,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 0 var(--space-1) var(--space-2);
+  padding: 0 var(--space-1) var(--space-1);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -59,6 +59,9 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
 }
 
 .overviewLink:hover {
@@ -93,12 +96,12 @@
 }
 
 .item:hover {
-  background-color: var(--color-subtle);
+  background-color: var(--color-hover);
   color: var(--color-text);
 }
 
 .itemActive {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-hover);
   border-color: var(--color-accent-border);
   color: var(--color-accent);
   font-weight: 600;
@@ -106,7 +109,6 @@
 
 .index {
   font-size: var(--text-xs);
-  opacity: 0.72;
   flex-shrink: 0;
 }
 
@@ -145,7 +147,7 @@
 }
 
 .newPage:hover:not(:disabled) {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-hover);
 }
 
 /* Narrow screens: anchor to the breadcrumb (position: relative) so the panel spans its width. */

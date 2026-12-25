@@ -73,11 +73,12 @@
   background-color: var(--color-surface-elevated);
   text-align: left;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  outline-offset: -2px; /* the list clips an outer ring */
 }
 
 .boardItem:hover {
   border-color: var(--color-accent-border);
-  background-color: var(--color-subtle);
+  background-color: var(--color-hover);
 }
 
 .boardIcon {

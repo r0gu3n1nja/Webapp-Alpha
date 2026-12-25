@@ -100,6 +100,7 @@
 .itemMeta {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .itemTitle {

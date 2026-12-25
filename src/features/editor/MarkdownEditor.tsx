@@ -24,6 +24,7 @@ import { useToast } from '../../context/ToastContext';
 import { batchMediaUrls, mediaSrc } from '../../data/media';
 import { dataStore } from '../../data/store';
 import { compressImage } from '../../utils/imageCompress';
+import { useDialog } from '../../hooks/useDialog';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { InternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { ItemBlock, ItemBlockKind } from '../../utils/itemBlock';
@@ -175,6 +176,8 @@ export default function MarkdownEditor({
   const [pickItems, setPickItems] = useState<PickerItem[] | null>(null);
   /** A board just created from the picker, open full-screen for drawing. */
   const [drawing, setDrawing] = useState<string | null>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useDialog(drawing !== null, overlayRef);
   const dismissedAt = useRef<number | null>(null);
 
   const commands = useMemo(() => slashCommands(topicId), [topicId]);
@@ -502,7 +505,7 @@ export default function MarkdownEditor({
 
       {drawing
         ? createPortal(
-            <div className={styles.boardOverlay} role="dialog" aria-modal="true" aria-label="Draw on the new whiteboard">
+            <div ref={overlayRef} className={styles.boardOverlay} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Draw on the new whiteboard">
               <Suspense fallback={<p role="status">Loading whiteboard…</p>}>
                 <WhiteboardPage
                   boardId={drawing}

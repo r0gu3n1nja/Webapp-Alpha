@@ -47,7 +47,7 @@ export function ItemEmbed({ block, resolve, source }: ItemEmbedProps) {
   }
   return (
     <figure className={styles.embed}>
-      <figcaption className={styles.caption}>{header}</figcaption>
+      <figcaption>{header}</figcaption>
       <EmbedBody block={block} title={link.label} source={source} />
     </figure>
   );

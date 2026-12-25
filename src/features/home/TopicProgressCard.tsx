@@ -16,7 +16,7 @@ export function TopicProgressCard({ summary }: TopicProgressCardProps) {
   return (
     <div className={styles.card}>
       <div className={styles.topRow}>
-        <Link to={`/topics/${topic.id}`} className={styles.topicTag}>
+        <Link to={`/topics/${topic.id}`} className={`${styles.topicTag} ${currentPage ? '' : styles.cover}`}>
           <span
             className={styles.iconFrame}
             style={{ color: topic.color }}
@@ -30,7 +30,7 @@ export function TopicProgressCard({ summary }: TopicProgressCardProps) {
       </div>
 
       {currentPage ? (
-        <Link to={`/topics/${topic.id}/${currentPage.id}`} className={styles.pageTitle}>
+        <Link to={`/topics/${topic.id}/${currentPage.id}`} className={`${styles.pageTitle} ${styles.cover}`}>
           {currentPage.title}
         </Link>
       ) : (

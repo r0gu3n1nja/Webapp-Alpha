@@ -1,5 +1,5 @@
 import { ArrowRight, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
@@ -32,7 +32,6 @@ export const GROUP_ORDER: ReadonlyArray<SearchResultType> = [
 
 export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
   const navigate = useNavigate();
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -42,9 +41,7 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
     if (!open) {
       setQuery('');
       setActiveIndex(0);
-      return;
     }
-    window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
   useEffect(() => setActiveIndex(0), [results]);
@@ -100,7 +97,6 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
             Search topics, pages, notes, snippets, and whiteboards
           </label>
           <input
-            ref={inputRef}
             id="quick-search-input"
             type="search"
             className={styles.input}
@@ -109,6 +105,7 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
             onKeyDown={handleKeyDown}
             placeholder="Search titles, tags, notes, or snippet code…"
             autoComplete="off"
+            autoFocus
           />
         </div>
 

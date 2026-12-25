@@ -79,11 +79,16 @@
   gap: var(--space-3);
   text-align: left;
   transition: background-color var(--transition-fast);
+  outline-offset: -2px; /* the list clips an outer ring */
 }
 
 .resultButton:hover,
 .resultActive {
-  background-color: var(--color-subtle);
+  background-color: var(--color-hover);
+}
+
+.resultActive {
+  box-shadow: inset 0 0 0 2px var(--color-accent); /* the fill alone is too faint */
 }
 
 .resultMain {

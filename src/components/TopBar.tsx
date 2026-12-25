@@ -25,7 +25,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           className={styles.search}
           aria-label="Search workspace"
           aria-haspopup="dialog"
-          aria-keyshortcuts="Control+K"
+          aria-keyshortcuts="Control+K Meta+K"
           onClick={onOpenSearch}
         >
           <Search size={18} aria-hidden="true" />
@@ -78,6 +78,8 @@ function OwnerMenu() {
         if (event.key === 'Escape' && open) {
           event.stopPropagation(); // nothing behind the menu may react to this Escape
           closeToButton();
+        } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && open) {
+          closeToButton(); // the search gives focus back to the button; the item is gone by then
         }
       }}
       onBlur={(event) => {

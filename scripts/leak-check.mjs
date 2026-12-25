@@ -294,8 +294,9 @@ async function run() {
           dialogs: document.querySelectorAll('[role="dialog"]').length,
           inputs: document.querySelectorAll('input[type="search"], #quick-search-input, #search-page-input').length,
           text: /Search workspace|All results for/.test(document.body.innerText),
+          buttons: document.querySelectorAll('button[aria-label="Search workspace"]').length,
         }));
-        if (search.dialogs || search.inputs || search.text) fail(`anonymous ${route} offers search: ${JSON.stringify(search)}`);
+        if (search.dialogs || search.inputs || search.text || search.buttons) fail(`anonymous ${route} offers search: ${JSON.stringify(search)}`);
         if (route === `${T}/pages/${linkPage2.id}`) {
           const shown = await page.$$eval('article img', (imgs) => imgs.map((img) => [img.getAttribute('src'), img.naturalWidth]));
           if (!shown.some(([src, width]) => src === MEDIA_SHARED_URL && width > 0)) fail(`${route}: the shared image did not render (${JSON.stringify(shown)})`);

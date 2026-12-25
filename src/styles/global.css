@@ -71,13 +71,18 @@ button {
   min-height: var(--touch-target-min);
   margin-right: var(--space-3);
   padding: 0 var(--space-4);
-  border: none;
+  border: 1px solid var(--color-quiet-border);
   border-radius: var(--radius-pill);
   background-color: var(--color-subtle);
   color: var(--color-text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
 }
 
 button:disabled {

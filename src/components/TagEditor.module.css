@@ -33,6 +33,9 @@
   background-color: var(--color-subtle);
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--color-quiet-border); /* a border would make the chip taller than 44px */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .removeButton {
@@ -44,6 +47,7 @@
   border-radius: var(--radius-pill);
   color: var(--color-text-muted);
   transition: color var(--transition-fast), background-color var(--transition-fast);
+  flex-shrink: 0;
 }
 
 .removeButton:hover {
@@ -60,10 +64,6 @@
   font-size: var(--text-xs);
   padding: 4px 2px;
   outline: none;
-}
-
-.input::placeholder {
-  color: var(--color-text-muted);
 }
 
 .readOnlyList {

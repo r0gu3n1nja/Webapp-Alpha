@@ -8,7 +8,7 @@ Snapshot of the code after v2 step 2 (new style and navigation; see [V2.md](V2.m
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 230 tests pass, 17 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom), `search`, `SearchExcerpt`, `zip`, `exportData`. `supabaseStore.test.ts` (17 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm test` (Vitest) | 259 tests pass, 17 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom), `search`, `SearchExcerpt`, `zip`, `exportData`, and in jsdom `theme`, `TopBar`, `AppShell`, `Modal`, `HomePage`. `supabaseStore.test.ts` (17 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
 | `npm run build` | Passes. Main chunk 340 kB (local mode); `/search` a 3 kB lazy chunk; share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 379 kB / 118 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
 | `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
 
@@ -75,7 +75,7 @@ src/
 
 ### Navigation
 
-`AppShell` = skip link, `TopBar`, `<main>` (at most 1280 px) and the quick search (`Ctrl/Cmd+K`). `Modal` handles `Esc`.
+`AppShell` = skip link, `TopBar`, `<main>` (at most 1280 px) and the quick search (`Ctrl/Cmd+K`). `useDialog` (used by `Modal` and the full-screen board overlay) moves focus into a dialog, keeps `Tab` inside, handles `Esc` for the top dialog only and returns focus on close.
 
 - `TopBar`: "Learning Hub" (Home), a search field that is a button opening the quick search, `ThemeToggle`, and a round button with the Owner's initial. That button opens a menu (Notes, Snippets, Boards, Settings, Sign out) with the same disclosure pattern as `PageSwitcher`: `Esc` closes it and returns focus to the button.
 - From 900 px up the bar is one row and stays pinned. Below that it is two rows and scrolls away.

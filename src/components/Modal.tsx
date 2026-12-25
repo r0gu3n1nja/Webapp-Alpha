@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { useDialog } from '../hooks/useDialog';
 import styles from './Modal.module.css';
 
 interface ModalProps {
@@ -15,25 +16,7 @@ export function Modal({ open, title, onClose, children, maxWidth = 'md' }: Modal
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus();
-    };
-  }, [open, onClose]);
+  useDialog(open, panelRef, onClose);
 
   if (!open) {
     return null;
@@ -54,6 +37,7 @@ export function Modal({ open, title, onClose, children, maxWidth = 'md' }: Modal
         className={`${styles.panel} ${styles[maxWidth]}`}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={titleId}
       >
         <div className={styles.header}>

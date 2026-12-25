@@ -75,7 +75,7 @@ const HUB_EDITOR_THEME = EditorView.theme(
       fontSize: 'var(--text-code)',
       fontVariantLigatures: 'none',
       lineHeight: '1.6',
-      minHeight: '280px',
+      minHeight: '264px',
     },
     '&.cm-focused': {
       outline: '2px solid var(--color-code-text)',
@@ -83,7 +83,7 @@ const HUB_EDITOR_THEME = EditorView.theme(
     },
     '.cm-scroller': {
       fontFamily: 'var(--font-mono)',
-      minHeight: '280px',
+      minHeight: '264px',
       maxHeight: '520px',
       overflow: 'auto',
     },

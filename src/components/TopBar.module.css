@@ -112,11 +112,11 @@
 }
 
 .item:hover {
-  background-color: var(--color-subtle);
+  background-color: var(--color-hover);
 }
 
 .item[aria-current='page'] {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-hover);
   color: var(--color-accent);
   font-weight: 600;
 }

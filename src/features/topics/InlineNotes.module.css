@@ -121,6 +121,9 @@
   font-size: var(--text-xs);
   color: var(--color-accent);
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
 }
 
 .attachList {

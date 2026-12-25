@@ -40,10 +40,6 @@
   letter-spacing: -0.02em;
 }
 
-.titleInput::placeholder {
-  color: var(--color-text-muted);
-}
-
 .headerActions {
   display: inline-flex;
   align-items: center;

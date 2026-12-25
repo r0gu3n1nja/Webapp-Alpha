@@ -8,6 +8,8 @@
   --color-border: #CBD7D3; /* divider only, below 3:1 */
   --color-border-strong: #6B7F79; /* edge of fields and outlined controls */
   --color-subtle: #DCEBE7;
+  --color-hover: #DCEBE7; /* hover and selected fills on raised surfaces */
+  --color-quiet-border: transparent; /* edge of quiet buttons and tag chips */
 
   --color-text: #10211F;
   --color-text-secondary: #33463F;
@@ -127,6 +129,8 @@
   --color-border: #2A2C31;
   --color-border-strong: #767B86;
   --color-subtle: #1C1D22;
+  --color-hover: #2A2C31;
+  --color-quiet-border: #3A3D45;
 
   --color-text: #F4F5F7;
   --color-text-secondary: #CDD0D6;
