@@ -85,7 +85,7 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 The phase notes below describe how features were first built; mentions of Friends there are historical.
 
 Implemented through Phase 4:
-- **Phase 1 — Shell + Multi-Theme Cyber UI**: Three switchable themes via `data-theme` (**Cyber Lab**, **Hacker Terminal**, **Cyber Blueprint**), responsive collapsible sidebar (`260px`, drawer under `900px`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard with grounded Study Rank, Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
+- **Phase 1 — Shell**: Light and dark theme via `data-theme`, top bar with search and a menu (both redesigned in v2 step 2, see `docs/V2.md`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard with grounded Study Rank, Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
 - **Phase 2 — Topics & Pages**:
   - **Topic Overview (`/topics/:topicId`)**: topic header with security icon, progress bar, Owner visibility selector, edit/delete topic modals, ordered page list with completion badges, effective-visibility hints, page reordering, and delete confirmation.
   - **Markdown Importer**: paste Markdown or upload a `.md` file; splits cleanly at top-level `## ` headings (ignoring fenced code blocks) with live preview, optional topic description extraction from preamble text, and choice of **Append** or **Replace**.
@@ -111,7 +111,7 @@ scripts/                   # copy-excalidraw-assets.mjs (pre-dev/build), check-e
 src/
   main.tsx, App.tsx, routes.tsx
   types/
-    models.ts              # Shared domain interfaces, theme metadata, and DTO types
+    models.ts              # Shared domain interfaces and DTO types
   data/
     envelope.ts            # Versioned localStorage envelope (v2 migration), session, prefs and draft backups
     drafts.ts              # saveWithDraft / takeDraft (M6)
@@ -129,10 +129,10 @@ src/
     permissions.ts         # Centralized canView / canViewPage / canEdit / canTrackProgress / share-token checks
     AuthContext.tsx        # Current Owner (via DataStore), sign-in / sign-out, No access state
   context/
-    ThemeContext.tsx       # Multi-theme data-theme attribute provider (cyber-lab, terminal, blueprint)
+    ThemeContext.tsx       # Follows data-theme (light, dark); public/theme.js sets it before first paint
     ToastContext.tsx       # Accessible toast notifications with optional action button
   components/
-    AppShell.tsx, Sidebar.tsx, ThemeSwitcher.tsx, TopicIcon.tsx
+    AppShell.tsx, TopBar.tsx, ThemeToggle.tsx, TopicIcon.tsx
     Button.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
     MarkdownRenderer.tsx, CodeBlock.tsx, ItemEmbed.tsx, BoardPreview.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
   features/

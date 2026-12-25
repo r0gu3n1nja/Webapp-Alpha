@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code on branch `phase9a-headers` (PR 9a). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code after v2 step 2 (new style and navigation; see [V2.md](V2.md)). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -15,6 +15,8 @@ Snapshot of the code on branch `phase9a-headers` (PR 9a). The sections from "Bui
 ## Folder map
 
 ```text
+public/
+  theme.js              sets the theme before first paint; carries over the old theme names
 scripts/
   copy-excalidraw-assets.mjs  predev/prebuild: Excalidraw fonts → public/excalidraw-assets/ (git-ignored)
 src/
@@ -22,7 +24,7 @@ src/
   main.tsx              createRoot + StrictMode, imports tokens.css + global.css
   App.tsx               ToastProvider > ThemeProvider > BrowserRouter > AppRoutes
   routes.tsx            all routes; main screens are React.lazy
-  types/models.ts       domain types, Viewer, DataEnvelope, theme metadata, topic palette/icons
+  types/models.ts       domain types, Viewer, DataEnvelope, ThemeMode, topic palette/icons
   data/
     store.ts            DataStore interface, LocalStorageStore, backend selection (VITE_DATA_BACKEND)
     supabaseStore.ts    SupabaseStore: row mapping, queries, import (supabase-js via import())
@@ -41,17 +43,17 @@ src/
     permissions.ts      all view/edit/share-token checks
     AuthContext.tsx     current Owner via DataStore, signIn / signOut, noAccess; effectiveViewer = signed-in Owner
   context/              ThemeContext, ToastContext
-  components/           shared UI (AppShell, Sidebar, MarkdownRenderer, ItemEmbed, BoardPreview, CodeBlock, Modal, …)
+  components/           shared UI (AppShell, TopBar, ThemeToggle, MarkdownRenderer, ItemEmbed, BoardPreview, CodeBlock, Modal, …)
   features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
   features/editor/      MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown, slash menu, portal node views), milkdownSetup, markdownStyle, EditorModals
   utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection, zip (stored zip writer), saveFile, imageCompress (browser re-encode), markdownBreaks (<br> → line break)
-  styles/               tokens.css (3 themes), global.css
+  styles/               tokens.css (light and dark), global.css
 ```
 
 ## Providers and routing
 
-- `ThemeProvider` sets `data-theme` on the document; theme stored via `dataStore.saveTheme`.
+- `ThemeProvider` follows the document's `data-theme` attribute and saves a choice through `dataStore.saveTheme` (see [Theme system](#theme-system)).
 - `ToastProvider` exposes `showToast(message, tone, action?)`.
 - `AuthProvider` wraps every route **except** `/s/:token/*`, so share views never sign in or read the Owner's data. `AuthGate` (in `routes.tsx`) shows `AuthErrorScreen` when the session can't load (with "Back up and reset" when local data is unreadable) or when a signed-in account is not the Owner ("No access" + Sign out), and sends signed-out visitors to `/signin`.
 - `AppShell` wraps its `<Outlet />` in `Suspense` for the lazy screens.
@@ -71,7 +73,15 @@ src/
 | `/settings` | `SettingsPage` |
 | `*` | "Not available" placeholder |
 
-`AppShell` handles `Ctrl/Cmd+K` (quick search) and `Esc` (close mobile menu); `Modal` handles `Esc`.
+### Navigation
+
+`AppShell` = skip link, `TopBar`, `<main>` (at most 1280 px) and the quick search (`Ctrl/Cmd+K`). `Modal` handles `Esc`.
+
+- `TopBar`: "Learning Hub" (Home), a search field that is a button opening the quick search, `ThemeToggle`, and a round button with the Owner's initial. That button opens a menu (Notes, Snippets, Boards, Settings, Sign out) with the same disclosure pattern as `PageSwitcher`: `Esc` closes it and returns focus to the button.
+- From 900 px up the bar is one row and stays pinned. Below that it is two rows and scrolls away.
+- `--topbar-height`, `--sticky-top` and `--fill-height` in `tokens.css` carry its size, so full-height screens (boards, notes, snippets) and sticky panels follow it.
+- Home lists every topic and creates new ones. A card's topic name opens the overview, its page title opens the current page.
+- Share views, sign-in and the auth error screen have no top bar.
 
 ## Data layer
 
@@ -79,7 +89,7 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 | Group | Methods |
 |---|---|
-| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `getTheme`, `saveTheme`, `getSidebarCollapsed`, `saveSidebarCollapsed`, `getNotesDrawerOpen`, `saveNotesDrawerOpen` |
+| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `saveTheme`, `getNotesDrawerOpen`, `saveNotesDrawerOpen` |
 | Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
 | Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
@@ -93,9 +103,9 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
-**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, sidebarCollapsed, notesDrawerOpen }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends), `learning_hub_media` (local demo images: `{ name: { dataUrl, size, createdAt } }`, capped at 3,000,000 data-URL characters). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
+**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, notesDrawerOpen }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends), `learning_hub_media` (local demo images: `{ name: { dataUrl, size, createdAt } }`, capped at 3,000,000 data-URL characters). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
 
-`localStorage` is referenced only in `src/data/envelope.ts` (and inside supabase-js). UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
+`localStorage` is referenced only in `src/data/envelope.ts`, in `public/theme.js` (reads the theme before the app loads) and inside supabase-js. UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
 
 **SupabaseStore specifics**: writes never send `owner_id` (database default `auth.uid()`) or `share_token` (trigger-managed: issued on entering `link`, cleared on leaving); the returned row is the result. List queries skip board scenes. Progress summaries load all six tables (no scenes) and reuse `queries.ts`; `search` is one `search_workspace` RPC. Malformed ids read as "not found". Deletes always filter by id. `reorderPages` and Markdown import are several requests, not one transaction (`shortcut:` comments). `getCurrentUser` = `auth.getSession()` + `rpc('is_owner')`; `false` throws `NotOwnerError`. Magic links use PKCE, `shouldCreateUser: false` and `emailRedirectTo: location.origin`.
 
@@ -119,11 +129,17 @@ Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `
 
 Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) uses it. Search is Owner-only (PR 8), so it matches link text as written.
 
-UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings, Sidebar use `isOwner(effectiveViewer)`. Their non-owner branches (read-only views, "shared notes" empty states) can no longer be reached and are left for PR 5c/9 to remove or reuse.
+UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings use `isOwner(effectiveViewer)`. Their non-owner branches (read-only views, "shared notes" empty states) can no longer be reached and are left for PR 5c/9 to remove or reuse.
 
 ## Theme system
 
-`tokens.css` defines colour, type, spacing and radius tokens on `:root, [data-theme="cyber-lab"]`, and overrides on `[data-theme="terminal"]` and `[data-theme="blueprint"]` (the only light theme). Code surfaces use `--color-code-bg`, which is dark in all three themes, so the One Dark (CodeMirror) and Night Owl (Prism) highlight styles stay readable everywhere.
+Two themes, `light` and `dark`. Values and rules are in [V2.md](V2.md#design); `tokens.css` defines them on `:root, [data-theme="light"]` and overrides colours on `[data-theme="dark"]`, each with its `color-scheme`.
+
+- `public/theme.js` is a blocking script in the head of `index.html`, so the right theme is there on first paint. It is a file because the CSP blocks inline scripts.
+- It uses the choice saved in `learning_hub_prefs`. The old names carry over: `blueprint` is light, `cyber-lab` and `terminal` are dark. With nothing saved it follows the device setting, also while the app is open.
+- The `data-theme` attribute is the source of truth. `ThemeContext` observes it, and `ThemeToggle` sets it.
+- Boards and board previews pass the theme to Excalidraw. Saved scenes don't change.
+- Code surfaces are dark in both themes, so the CodeMirror and Prism colours work in both.
 
 ## Data model (as implemented)
 
