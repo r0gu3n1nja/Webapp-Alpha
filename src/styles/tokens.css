@@ -87,9 +87,12 @@
   --space-8: 32px;
 
   /* Layout */
-  --sidebar-width: 260px;
-  --sidebar-rail-width: 64px;
-  --mobile-header-height: 56px;
+  --topbar-height: 68px;
+  --sticky-top: var(--topbar-height); /* what the pinned bar covers */
+  --shell-padding-block: var(--space-8);
+  --shell-padding-inline: var(--space-6);
+  /* The height left for a full-height screen inside the shell. */
+  --fill-height: calc(100dvh - var(--topbar-height) - 2 * var(--shell-padding-block));
   --content-max-width: 1280px;
   --reading-width: 700px;
   --touch-target-min: 44px;
@@ -100,8 +103,19 @@
 
   /* Z-index layers */
   --z-drawer: 40;
+  --z-topbar: 45;
   --z-modal: 60;
   --z-toast: 80;
+}
+
+/* Phones: the bar has two rows and scrolls away. */
+@media (max-width: 899px) {
+  :root {
+    --topbar-height: 112px;
+    --sticky-top: 0px;
+    --shell-padding-block: var(--space-6);
+    --shell-padding-inline: var(--space-4);
+  }
 }
 
 [data-theme="dark"] {

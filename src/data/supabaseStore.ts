@@ -27,9 +27,7 @@ import type {
 } from '../types/models';
 import {
   readNotesDrawerOpen,
-  readSidebarCollapsed,
   writeNotesDrawerOpen,
-  writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
 import { checkImportImage, MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
@@ -372,14 +370,6 @@ export class SupabaseStore implements DataStore {
 
   async saveTheme(theme: ThemeMode): Promise<void> {
     writeThemePreference(theme);
-  }
-
-  async getSidebarCollapsed(): Promise<boolean> {
-    return readSidebarCollapsed();
-  }
-
-  async saveSidebarCollapsed(collapsed: boolean): Promise<void> {
-    writeSidebarCollapsed(collapsed);
   }
 
   async getNotesDrawerOpen(): Promise<boolean> {

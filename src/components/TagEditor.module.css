@@ -28,9 +28,8 @@
 .editableTag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
+  padding-left: var(--space-3);
+  border-radius: var(--radius-pill);
   background-color: var(--color-subtle);
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
@@ -40,9 +39,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-sm);
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+  border-radius: var(--radius-pill);
   color: var(--color-text-muted);
   transition: color var(--transition-fast), background-color var(--transition-fast);
 }

@@ -18,8 +18,12 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html {
+  scroll-padding-top: var(--sticky-top); /* focused and linked items never stop under the bar */
+}
+
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 h1,
@@ -60,6 +64,19 @@ button {
   background: none;
   border: none;
   padding: 0;
+  cursor: pointer;
+}
+
+::file-selector-button {
+  min-height: var(--touch-target-min);
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 

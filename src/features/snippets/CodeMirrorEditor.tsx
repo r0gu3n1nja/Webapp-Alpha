@@ -4,6 +4,7 @@ import { python } from '@codemirror/lang-python';
 import { sql } from '@codemirror/lang-sql';
 import { yaml } from '@codemirror/lang-yaml';
 import {
+  HighlightStyle,
   StreamLanguage,
   bracketMatching,
   defaultHighlightStyle,
@@ -59,6 +60,11 @@ function getLanguageExtension(rawLanguage: string): Extension {
       return [];
   }
 }
+
+// One Dark's comment grey falls under 4.5:1 on the active line.
+const HUB_HIGHLIGHT = HighlightStyle.define(
+  oneDarkHighlightStyle.specs.map((spec) => (spec.color === '#7d8799' ? { ...spec, color: 'var(--color-code-muted)' } : spec)),
+);
 
 const HUB_EDITOR_THEME = EditorView.theme(
   {
@@ -149,9 +155,10 @@ export default function CodeMirrorEditor({
         indentOnInput(),
         bracketMatching(),
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
-        syntaxHighlighting(oneDarkHighlightStyle),
+        syntaxHighlighting(HUB_HIGHLIGHT),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         HUB_EDITOR_THEME,
+        EditorView.scrollMargins.of(() => ({ top: 76 })), // clears the pinned top bar (68px, --topbar-height)
         EditorView.contentAttributes.of({ 'aria-label': ariaLabel }),
         cmPlaceholder('Paste or write your command, config, or query…'),
         langCompartment.of(getLanguageExtension(language)),

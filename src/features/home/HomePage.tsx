@@ -1,10 +1,11 @@
-import { ArrowRight, Award, Code2, FilePlus2, FileText, PenTool } from 'lucide-react';
+import { ArrowRight, Award, Code2, FilePlus2, FileText, PenTool, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
+import { NewTopicModal } from '../../components/NewTopicModal';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
 import { useHomeData } from '../../hooks/useHomeData';
@@ -23,6 +24,7 @@ export function HomePage() {
   const navigate = useNavigate();
 
   const [creating, setCreating] = useState<QuickActionKind | null>(null);
+  const [newTopicOpen, setNewTopicOpen] = useState(false);
   const viewerIsOwner = isOwner(effectiveViewer);
 
   const handleQuickCreate = async (kind: QuickActionKind) => {
@@ -105,6 +107,12 @@ export function HomePage() {
   const recentSnippets = data?.recentSnippets ?? [];
   const visibleTopicsById = data?.visibleTopicsById ?? {};
   const studyRank = computeStudyRank(topicSummaries);
+  const newTopicButton = viewerIsOwner ? (
+    <Button variant="secondary" onClick={() => setNewTopicOpen(true)}>
+      <Plus size={15} aria-hidden="true" />
+      <span>New topic</span>
+    </Button>
+  ) : null;
 
   return (
     <div className={styles.page}>
@@ -173,11 +181,12 @@ export function HomePage() {
         ) : null}
       </header>
 
-      <section className={styles.section} aria-labelledby="continue-learning-heading">
+      <section className={styles.section} aria-labelledby="topics-heading">
         <div className={styles.sectionHeader}>
-          <h2 id="continue-learning-heading" className={styles.sectionTitle}>
-            Continue learning
+          <h2 id="topics-heading" className={styles.sectionTitle}>
+            Topics
           </h2>
+          {newTopicButton}
         </div>
 
         {topicSummaries.length === 0 ? (
@@ -185,9 +194,10 @@ export function HomePage() {
             title="No topics available"
             description={
               viewerIsOwner
-                ? 'Use "+ New topic" in the sidebar to start organizing your study material.'
+                ? 'Create a topic to start organizing your study material.'
                 : 'No topics have been shared with you yet.'
             }
+            action={newTopicButton}
           />
         ) : (
           <div className={styles.topicGrid}>
@@ -293,6 +303,14 @@ export function HomePage() {
           )}
         </section>
       </div>
+
+      {viewerIsOwner ? (
+        <NewTopicModal
+          open={newTopicOpen}
+          onClose={() => setNewTopicOpen(false)}
+          onCreated={(topic) => navigate(`/topics/${topic.id}`)}
+        />
+      ) : null}
     </div>
   );
 }

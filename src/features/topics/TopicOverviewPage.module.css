@@ -269,8 +269,8 @@
 }
 
 .iconAction {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
   border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
@@ -304,4 +304,17 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* Phones: the row's buttons go under the title, which would otherwise be cut to a few letters. */
+@media (max-width: 640px) {
+  .pageRow {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .pageRowLink {
+    flex-basis: 100%;
+    padding-bottom: 0;
+  }
 }

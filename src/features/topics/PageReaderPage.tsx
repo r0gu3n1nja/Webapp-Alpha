@@ -45,7 +45,7 @@ export function PageReaderPage() {
     notes: data?.pageNotes ?? [],
   });
 
-  // Narrow screens show the drawer over the page; there it starts closed and isn't remembered (like the sidebar).
+  // Narrow screens show the drawer over the page; there it starts closed and isn't remembered.
   const [overlay, setOverlay] = useState(() => window.matchMedia(NARROW).matches);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);

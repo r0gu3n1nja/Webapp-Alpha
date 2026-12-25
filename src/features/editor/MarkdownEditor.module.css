@@ -209,7 +209,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
+  min-height: var(--touch-target-min);
+  padding-left: var(--space-3);
   background-color: var(--color-code-header);
 }
 
@@ -249,9 +250,9 @@
   gap: var(--space-1);
   font-size: var(--text-xs);
   color: var(--color-code-text);
-  background-color: var(--color-code-button-bg);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--space-2);
+  min-height: var(--touch-target-min);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-3);
   cursor: pointer;
 }
 
@@ -344,6 +345,7 @@
   inset: 0;
   z-index: var(--z-modal);
   padding: var(--space-8) var(--space-6);
+  --fill-height: calc(100dvh - 2 * var(--space-8)); /* no top bar here */
   background-color: var(--color-bg);
   overflow: auto;
 }

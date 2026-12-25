@@ -29,7 +29,7 @@ function load(stored: string | null, deviceDark: boolean, storageBlocked = false
   };
 }
 
-const prefs = (theme: unknown) => JSON.stringify({ theme, sidebarCollapsed: true });
+const prefs = (theme: unknown) => JSON.stringify({ theme, notesDrawerOpen: true });
 
 describe('public/theme.js', () => {
   it.each([
@@ -47,7 +47,7 @@ describe('public/theme.js', () => {
     ['nothing saved', null],
     ['invalid JSON', '{not json'],
     ['null', 'null'],
-    ['no theme among the prefs', '{"sidebarCollapsed":true}'],
+    ['no theme among the prefs', '{"notesDrawerOpen":true}'],
     ['an unknown theme', prefs('neon')],
     ['an Object.prototype name', prefs('constructor')],
     ['a theme that is not text', prefs(1)],

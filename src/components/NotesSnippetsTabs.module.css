@@ -9,7 +9,7 @@
 }
 
 .tab {
-  min-height: 36px;
+  min-height: var(--touch-target-min);
   display: inline-flex;
   align-items: center;
   justify-content: center;

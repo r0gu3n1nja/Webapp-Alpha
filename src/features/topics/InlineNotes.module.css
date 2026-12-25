@@ -18,8 +18,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
-  /* A comfortable target on touch screens. */
-  min-height: 36px;
+  min-height: var(--touch-target-min);
 }
 
 .bubble:hover {
@@ -145,6 +144,7 @@
 
 .attachButton {
   width: 100%;
+  min-height: var(--touch-target-min);
   text-align: left;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-control);

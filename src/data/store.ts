@@ -31,13 +31,11 @@ import {
   readLocalMedia,
   readSessionStorage,
   readNotesDrawerOpen,
-  readSidebarCollapsed,
   writeEnvelope,
   writeLocalMedia,
   writeSessionStorage,
   StoredDataError,
   writeNotesDrawerOpen,
-  writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
 import { validateBackup } from './ownerImport';
@@ -138,9 +136,6 @@ export interface DataStore {
   signIn(email?: string): Promise<void>;
   signOut(): Promise<void>;
   saveTheme(theme: ThemeMode): Promise<void>;
-  /** Device preference: the desktop sidebar shows as an icon rail. */
-  getSidebarCollapsed(): Promise<boolean>;
-  saveSidebarCollapsed(collapsed: boolean): Promise<void>;
   /** The page notes drawer, per device (closed until opened). */
   getNotesDrawerOpen(): Promise<boolean>;
   saveNotesDrawerOpen(open: boolean): Promise<void>;
@@ -326,14 +321,6 @@ export class LocalStorageStore implements DataStore {
 
   async saveTheme(theme: ThemeMode): Promise<void> {
     writeThemePreference(theme);
-  }
-
-  async getSidebarCollapsed(): Promise<boolean> {
-    return readSidebarCollapsed();
-  }
-
-  async saveSidebarCollapsed(collapsed: boolean): Promise<void> {
-    writeSidebarCollapsed(collapsed);
   }
 
   async getNotesDrawerOpen(): Promise<boolean> {

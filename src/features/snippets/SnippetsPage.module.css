@@ -7,7 +7,7 @@
 
 .rail {
   position: sticky;
-  top: var(--space-4);
+  top: calc(var(--sticky-top) + var(--shell-padding-block));
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -16,7 +16,7 @@
   border: 1px solid var(--color-border);
   background-color: var(--color-surface);
   box-shadow: var(--shadow-card);
-  max-height: calc(100vh - 64px);
+  max-height: var(--fill-height);
 }
 
 .railControls {
@@ -189,6 +189,7 @@
 
 .main {
   min-width: 0;
+  min-height: var(--fill-height);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -205,7 +206,7 @@
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--color-accent);
-  min-height: 36px;
+  min-height: var(--touch-target-min);
 }
 
 .statusShell {

@@ -1,20 +1,18 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-4);
   border-radius: var(--radius-card);
   border: 1px solid var(--color-border);
   background-color: var(--color-surface);
   box-shadow: var(--shadow-card);
-  transition:
-    border-color var(--transition-fast),
-    transform var(--transition-fast);
 }
 
-.card:hover {
-  border-color: var(--color-border-strong);
-  transform: translateY(-2px);
+.topicTag:hover .topicName,
+a.pageTitle:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
 }
 
 .topRow {
@@ -29,6 +27,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  min-height: var(--touch-target-min);
 }
 
 .iconFrame {
@@ -53,6 +52,7 @@
 }
 
 .pageTitle {
+  line-height: var(--touch-target-min);
   font-size: var(--text-base);
   font-weight: 500;
   color: var(--color-text-secondary);
