@@ -150,14 +150,16 @@ export function PageSwitcher({
                       {String(index + 1).padStart(2, '0')}
                     </span>
                     <span className={styles.title}>{page.title}</span>
-                    <span className={completed ? styles.checkDone : styles.checkTodo}>
-                      {completed ? (
-                        <CheckCircle2 size={14} aria-hidden="true" />
-                      ) : (
-                        <Circle size={14} aria-hidden="true" />
-                      )}
-                      <span className="sr-only">{completed ? 'Completed' : 'Not completed'}</span>
-                    </span>
+                    {page.format === 'html' ? null : (
+                      <span className={completed ? styles.checkDone : styles.checkTodo}>
+                        {completed ? (
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                        ) : (
+                          <Circle size={14} aria-hidden="true" />
+                        )}
+                        <span className="sr-only">{completed ? 'Completed' : 'Not completed'}</span>
+                      </span>
+                    )}
                     <VisibilityBadge visibility={getEffectivePageVisibility(page, topic)} compact />
                   </Link>
                 </li>

@@ -17,7 +17,10 @@ export function stricterVisibility(a: Visibility, b: Visibility): Visibility {
  * If a topic is missing or private, the page is effectively private.
  * An HTML page is always private: no share link includes one until documents get their own (v2 step 5).
  */
-export function getEffectivePageVisibility(page: Page, topic: Topic | undefined): Visibility {
+export function getEffectivePageVisibility(
+  page: Pick<Page, 'format' | 'visibility'>,
+  topic: Topic | undefined,
+): Visibility {
   if (!topic || page.format === 'html') {
     return 'private';
   }

@@ -135,7 +135,7 @@ describe('share tokens are owner-only', () => {
       ...(await store.getNotes(STRANGER)),
       ...(await store.getSnippets(STRANGER)),
       ...(await store.getWhiteboards(STRANGER)),
-      ...(await store.getTopicProgressSummaries(STRANGER)).flatMap((s) => [s.topic, ...(s.currentPage ? [s.currentPage] : [])]),
+      ...(await store.getLibrary(STRANGER)),
     ];
     // Link-only model: a signed-in non-owner sees nothing at all, tokens included.
     expect(records).toEqual([]);

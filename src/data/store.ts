@@ -21,7 +21,6 @@ import type {
   ThemeMode,
   Topic,
   TopicIconKey,
-  TopicProgressSummary,
   User,
   Viewer,
   Visibility,
@@ -50,7 +49,6 @@ import type { ImportCounts, ImportTable } from './ownerImport';
 import { checkImportImage, isMediaShared, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
-import { buildTopicProgressSummaries } from './queries';
 import { runOwnerSearch, searchRowToResult } from './search';
 import { createSeedData } from './seed';
 import { buildSharedBoard, buildSharedView } from './sharedView';
@@ -226,7 +224,6 @@ export interface DataStore {
 
   getProgress(viewer: Viewer): Promise<Progress[]>;
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
-  getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]>;
 
   /** Owner: stores an already compressed image and returns its file name (`<uuid>.webp|jpg`). */
   uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string>;
@@ -715,14 +712,6 @@ export class LocalStorageStore implements DataStore {
     writeEnvelope(nextEnvelope);
     this.notify();
     return completed;
-  }
-
-  async getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]> {
-    return buildTopicProgressSummaries(readEnvelope(), viewer).map((summary) => ({
-      ...summary,
-      topic: forViewer(viewer, summary.topic),
-      currentPage: summary.currentPage ? forViewer(viewer, summary.currentPage) : null,
-    }));
   }
 
   async uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string> {

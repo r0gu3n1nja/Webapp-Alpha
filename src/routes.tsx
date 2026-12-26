@@ -10,7 +10,9 @@ import { SignInPage } from './features/auth/SignInPage';
 const PublicSharePage = lazy(() =>
   import('./features/sharing/PublicSharePage').then((m) => ({ default: m.PublicSharePage })),
 );
-const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
+const LibraryPage = lazy(() =>
+  import('./features/library/LibraryPage').then((m) => ({ default: m.LibraryPage })),
+);
 const NotesPage = lazy(() => import('./features/notes/NotesPage').then((m) => ({ default: m.NotesPage })));
 const PageReaderPage = lazy(() =>
   import('./features/topics/PageReaderPage').then((m) => ({ default: m.PageReaderPage })),
@@ -69,7 +71,7 @@ export function AppRoutes() {
         <Route path="/signin" element={<SignInPage />} />
 
         <Route element={<AppShell />}>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<LibraryPage />} />
           <Route path="/topics/:topicId" element={<TopicOverviewPage />} />
           <Route path="/topics/:topicId/:pageId" element={<PageReaderPage />} />
           <Route path="/notes" element={<NotesPage />} />

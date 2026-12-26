@@ -22,7 +22,6 @@ import type {
   ThemeMode,
   Topic,
   TopicIconKey,
-  TopicProgressSummary,
   User,
   Viewer,
   Visibility,
@@ -43,7 +42,6 @@ import { validateBackup } from './ownerImport';
 import type { ImportCounts, ImportTable } from './ownerImport';
 import { applyUpdateNote, applyUpdateSnippet, newNote, newSnippet } from './noteSnippetMutations';
 import type { UpdateNotePatch, UpdateSnippetPatch } from './noteSnippetMutations';
-import { buildTopicProgressSummaries } from './queries';
 import { searchRowToResult } from './search';
 import type { SearchRow } from './search';
 import { CURRENT_SCHEMA_VERSION } from './seed';
@@ -439,15 +437,15 @@ export class SupabaseStore implements DataStore {
     return row ? [fromRow.page(row)] : [];
   }
 
-  /** Everything; board scenes only when asked (the export), not for progress summaries. */
-  private async loadEnvelope(scenes = false): Promise<DataEnvelope> {
+  /** Everything, board scenes included (the export). */
+  private async loadEnvelope(): Promise<DataEnvelope> {
     const db = await this.db();
     const [topics, pages, notes, snippets, whiteboards, progress] = await Promise.all([
       db.from('topics').select('*'),
       db.from('pages').select('*'),
       db.from('notes').select('*'),
       db.from('snippets').select('*'),
-      db.from('whiteboards').select(scenes ? '*' : BOARD_LIST_COLUMNS),
+      db.from('whiteboards').select('*'),
       db.from('progress').select('*'),
     ]);
     return envelopeWith({
@@ -891,10 +889,6 @@ export class SupabaseStore implements DataStore {
     return done.length === 0;
   }
 
-  async getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]> {
-    return viewer ? buildTopicProgressSummaries(await this.loadEnvelope(), viewer) : [];
-  }
-
   async search(viewer: Viewer, query: string): Promise<SearchResult[]> {
     if (!viewer || !query.trim()) {
       return [];
@@ -1011,7 +1005,7 @@ export class SupabaseStore implements DataStore {
 
   async exportData(viewer: Viewer): Promise<Backup> {
     requireViewer(viewer);
-    const envelope = await this.loadEnvelope(true);
+    const envelope = await this.loadEnvelope();
     const htmlSources: Record<string, string> = {};
     // One at a time: a file can be 5 MB.
     for (const page of envelope.pages.filter((item) => item.format === 'html')) {

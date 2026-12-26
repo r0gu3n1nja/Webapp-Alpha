@@ -192,12 +192,11 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     await store.deleteTopic(owner, topic.id);
   });
 
-  it('toggles Owner progress and reports it in topic summaries', async () => {
+  it('toggles Owner progress and reports it', async () => {
     const topic = await store.createTopic(owner, { name: `${run} progress`, description: '', color: '#14B8A6', visibility: 'private' });
     const page = await store.createPage(owner, { topicId: topic.id, title: 'P' });
     expect(await store.togglePageProgress(owner, topic.id, page.id)).toBe(true);
-    const summary = (await store.getTopicProgressSummaries(owner)).find((s) => s.topic.id === topic.id);
-    expect(summary).toMatchObject({ totalPages: 1, completedPages: 1 });
+    expect((await store.getProgress(owner)).some((p) => p.pageId === page.id)).toBe(true);
     expect(await store.togglePageProgress(owner, topic.id, page.id)).toBe(false);
     await store.deleteTopic(owner, topic.id);
   });

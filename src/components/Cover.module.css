@@ -1,0 +1,31 @@
+.cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 360 / 220;
+  overflow: hidden;
+  border-radius: var(--radius-dialog);
+  background-color: var(--ground);
+  stroke-linecap: round;
+}
+
+.lineA,
+.lineB {
+  fill: none;
+}
+
+.lineA {
+  stroke: var(--a);
+}
+
+.lineB {
+  stroke: var(--b);
+}
+
+.fillA {
+  fill: var(--a);
+}
+
+.fillB {
+  fill: var(--b);
+}

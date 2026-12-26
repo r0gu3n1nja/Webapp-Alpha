@@ -36,7 +36,7 @@ export function PhasePlaceholder({
         action={
           showHomeLink ? (
             <Link to="/" className={styles.homeLink}>
-              Back to Home
+              Back to library
             </Link>
           ) : undefined
         }
@@ -52,7 +52,7 @@ export function PhasePlaceholder({
         action={
           showHomeLink ? (
             <Link to="/" className={styles.homeLink}>
-              Back to Home
+              Back to library
             </Link>
           ) : undefined
         }
@@ -67,7 +67,7 @@ export function PhasePlaceholder({
       action={
         showHomeLink ? (
           <Link to="/" className={styles.homeLink}>
-            Back to Home
+            Back to library
           </Link>
         ) : undefined
       }

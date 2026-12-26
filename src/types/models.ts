@@ -114,14 +114,6 @@ export interface DataEnvelope {
 /** What an export holds and an import reads: the envelope plus each HTML document's file by page id. */
 export type Backup = DataEnvelope & { htmlSources: Record<string, string> };
 
-export interface TopicProgressSummary {
-  topic: Topic;
-  totalPages: number;
-  completedPages: number;
-  currentPage: Page | null;
-  currentPageNumber: number;
-}
-
 // What a share link returns: the get_shared / get_shared_board JSON (display fields only).
 interface SharedSnippetFields {
   title: string;

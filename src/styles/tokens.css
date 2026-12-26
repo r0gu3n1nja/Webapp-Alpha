@@ -44,6 +44,26 @@
   --topic-violet: #7C3AED;
   --topic-cobalt: #2563EB;
 
+  /* Covers: ground and two drawing colours per palette */
+  --cover-1-ground: #0B4F4B;
+  --cover-1-a: #8FD6C9;
+  --cover-1-b: #F4BE55;
+  --cover-2-ground: #F4BE55;
+  --cover-2-a: #10211F;
+  --cover-2-b: #A3480F;
+  --cover-3-ground: #C9DDD8;
+  --cover-3-a: #0B4F4B;
+  --cover-3-b: #C75B1E;
+  --cover-4-ground: #B8501B;
+  --cover-4-a: #F0B48F;
+  --cover-4-b: #FFE3B0;
+  --cover-5-ground: #DDE7E4;
+  --cover-5-a: #5E8F88;
+  --cover-5-b: #0B4F4B;
+  --cover-6-ground: #24564F;
+  --cover-6-a: #8FD6C9;
+  --cover-6-b: #F4BE55;
+
   /* Shadows & Elevation */
   --color-backdrop: rgba(16, 33, 31, 0.45);
   --shadow-card: none;
@@ -152,6 +172,26 @@
   --color-code-text: #F4F5F7;
   --color-code-muted: #A1A6B0;
   --color-code-selection: #3B2F63;
+
+  /* Covers: ground and two drawing colours per palette */
+  --cover-1-ground: #2A1F4D;
+  --cover-1-a: #B79CFF;
+  --cover-1-b: #F5BD55;
+  --cover-2-ground: #B79CFF;
+  --cover-2-a: #16083A;
+  --cover-2-b: #5A35B5;
+  --cover-3-ground: #1C1D22;
+  --cover-3-a: #B79CFF;
+  --cover-3-b: #F5BD55;
+  --cover-4-ground: #F5BD55;
+  --cover-4-a: #CF8F22;
+  --cover-4-b: #2A1F4D;
+  --cover-5-ground: #DDD3FA;
+  --cover-5-a: #9A7FE0;
+  --cover-5-b: #2A1F4D;
+  --cover-6-ground: #4B3791;
+  --cover-6-a: #D3C4FF;
+  --cover-6-b: #F5BD55;
 
   /* Surfaces and borders separate the layers in the dark, not shadows. */
   --color-backdrop: rgba(0, 0, 0, 0.7);

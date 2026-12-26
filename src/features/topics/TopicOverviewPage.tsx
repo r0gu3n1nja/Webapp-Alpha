@@ -7,6 +7,7 @@ import {
   FileUp,
   Pencil,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -16,6 +17,7 @@ import {
   getEffectivePageVisibility,
 } from '../../auth/permissions';
 import { Button } from '../../components/Button';
+import { ButtonLink } from '../../components/ButtonLink';
 import { EmptyState } from '../../components/EmptyState';
 import { Modal } from '../../components/Modal';
 import { TopicIcon } from '../../components/TopicIcon';
@@ -74,7 +76,7 @@ export function TopicOverviewPage() {
         description="This topic does not exist or you do not have permission to view it."
         action={
           <Link to="/" className={styles.backLink}>
-            Back to Home
+            Back to library
           </Link>
         }
       />
@@ -83,8 +85,9 @@ export function TopicOverviewPage() {
 
   const pages = data?.pages ?? [];
   const completedSet = new Set(data?.completedPageIds ?? []);
-  const completedCount = pages.filter((page) => completedSet.has(page.id)).length;
-  const percent = pages.length > 0 ? Math.round((completedCount / pages.length) * 100) : 0;
+  const trackedPages = pages.filter((page) => page.format !== 'html'); // HTML documents have no progress
+  const completedCount = trackedPages.filter((page) => completedSet.has(page.id)).length;
+  const percent = trackedPages.length > 0 ? Math.round((completedCount / trackedPages.length) * 100) : 0;
   const editable = canEdit(effectiveViewer, topic);
 
   const handleVisibilityChange = async (next: Visibility) => {
@@ -163,7 +166,7 @@ export function TopicOverviewPage() {
     <div className={styles.page}>
       <nav className={styles.breadcrumb} aria-label="Breadcrumb">
         <Link to="/" className={styles.crumbLink}>
-          Topics
+          Library
         </Link>
         <span aria-hidden="true">/</span>
         <span className={styles.crumbCurrent}>{topic.name}</span>
@@ -225,8 +228,8 @@ export function TopicOverviewPage() {
         <div className={styles.progressRow}>
           <div className={styles.progressLabels}>
             <span className="tabular-nums">
-              {completedCount} of {pages.length}{' '}
-              {pages.length === 1 ? 'page' : 'pages'} completed
+              {completedCount} of {trackedPages.length}{' '}
+              {trackedPages.length === 1 ? 'page' : 'pages'} completed
             </span>
             <span className="tabular-nums">{percent}%</span>
           </div>
@@ -263,6 +266,10 @@ export function TopicOverviewPage() {
               <FileUp size={15} aria-hidden="true" />
               <span>Import Markdown</span>
             </Button>
+            <ButtonLink to={`/upload?topic=${topic.id}`}>
+              <Upload size={15} aria-hidden="true" />
+              <span>Upload</span>
+            </ButtonLink>
           </div>
         ) : null}
       </header>
@@ -294,6 +301,7 @@ export function TopicOverviewPage() {
                   <Button variant="secondary" onClick={() => setImportOpen(true)}>
                     Import Markdown
                   </Button>
+                  <ButtonLink to={`/upload?topic=${topic.id}`}>Upload</ButtonLink>
                 </div>
               ) : undefined
             }
@@ -314,16 +322,20 @@ export function TopicOverviewPage() {
                     <span className={`${styles.pageIndex} tabular-nums`}>
                       {String(index + 1).padStart(2, '0')}
                     </span>
-                    <span
-                      className={isCompleted ? styles.statusDone : styles.statusTodo}
-                      aria-label={isCompleted ? 'Completed' : 'Not completed'}
-                    >
-                      {isCompleted ? (
-                        <CheckCircle2 size={16} aria-hidden="true" />
-                      ) : (
-                        <Circle size={16} aria-hidden="true" />
-                      )}
-                    </span>
+                    {page.format === 'html' ? (
+                      <span className={styles.statusNone} />
+                    ) : (
+                      <span
+                        className={isCompleted ? styles.statusDone : styles.statusTodo}
+                        aria-label={isCompleted ? 'Completed' : 'Not completed'}
+                      >
+                        {isCompleted ? (
+                          <CheckCircle2 size={16} aria-hidden="true" />
+                        ) : (
+                          <Circle size={16} aria-hidden="true" />
+                        )}
+                      </span>
+                    )}
                     <div className={styles.pageInfo}>
                       <span className={styles.pageTitle}>{page.title}</span>
                       <span className={styles.pageSubmeta}>
@@ -332,6 +344,12 @@ export function TopicOverviewPage() {
                           <span className={styles.inheritedHint}>
                             (parent topic is {topic.visibility})
                           </span>
+                        ) : null}
+                        {page.format === 'html' ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>HTML</span>
+                          </>
                         ) : null}
                         <span aria-hidden="true">·</span>
                         <time dateTime={page.updatedAt} className="tabular-nums">

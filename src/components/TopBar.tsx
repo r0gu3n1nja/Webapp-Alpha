@@ -1,7 +1,8 @@
-import { Code2, FileText, LogOut, PenTool, Search, Settings } from 'lucide-react';
+import { Code2, FileText, LogOut, PenTool, Search, Settings, Upload } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { ButtonLink } from './ButtonLink';
 import { ThemeToggle } from './ThemeToggle';
 import styles from './TopBar.module.css';
 
@@ -34,6 +35,10 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
         </button>
 
         <div className={styles.actions}>
+          <ButtonLink to="/upload" variant="primary" aria-label="Upload">
+            <Upload size={18} aria-hidden="true" />
+            <span className={styles.uploadLabel}>Upload</span>
+          </ButtonLink>
           <ThemeToggle />
           <OwnerMenu />
         </div>
