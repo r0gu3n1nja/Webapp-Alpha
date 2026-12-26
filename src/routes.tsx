@@ -33,6 +33,7 @@ const WhiteboardsListPage = lazy(() =>
 const TopicOverviewPage = lazy(() =>
   import('./features/topics/TopicOverviewPage').then((m) => ({ default: m.TopicOverviewPage })),
 );
+const UploadPage = lazy(() => import('./features/upload/UploadPage').then((m) => ({ default: m.UploadPage })));
 
 function AuthGate() {
   const { error, noAccess, loading, currentUser } = useAuth();
@@ -72,6 +73,7 @@ export function AppRoutes() {
 
         <Route element={<AppShell />}>
           <Route path="/" element={<LibraryPage />} />
+          <Route path="/upload" element={<UploadPage />} />
           <Route path="/topics/:topicId" element={<TopicOverviewPage />} />
           <Route path="/topics/:topicId/:pageId" element={<PageReaderPage />} />
           <Route path="/notes" element={<NotesPage />} />

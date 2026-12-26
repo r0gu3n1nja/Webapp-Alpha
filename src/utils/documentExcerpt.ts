@@ -5,7 +5,7 @@ const EXCERPT_CHARS = 140;
 
 /** Order matters: whole blocks go first, then inline markup. An open block or link may end at the cut. */
 function markdownToText(markdown: string): string {
-  return markdown
+  const inline = markdown
     .replace(/^\s*#[ \t][^\n]*/, '') // the leading heading repeats the title
     .replace(/^[ \t]*(?:>[ \t]?)+/gm, '')
     .replace(/^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|$)/gm, '')
@@ -13,7 +13,13 @@ function markdownToText(markdown: string): string {
     .replace(/^[ \t]*\|.*$/gm, '')
     .replace(/^[ \t]*\[[^\]\n]+\]:.*$/gm, '') // link definitions
     .replace(/^[ \t]*[-*_=](?:[ \t]*[-*_=]){2,}[ \t]*$/gm, '') // rules and heading underlines
-    .replace(/^[ \t]*(?:#{1,6}|(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?)[ \t]+/gm, '')
+    .replace(/^[ \t]*(?:#{1,6}|(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?)[ \t]+/gm, '');
+  return inlineMarkdownToText(inline);
+}
+
+/** Inline markup only. Meant for short text: the link patterns are slow on megabytes. */
+export function inlineMarkdownToText(markdown: string): string {
+  return markdown
     .replace(/!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*(?:\)|$)|\[[^\]]*\])?/g, '')
     .replace(/\[([^\]]*)\](?:\((?:[^()]|\([^()]*\))*(?:\)|$)|\[[^\]]*\])/g, '$1')
     .replace(/<!--[\s\S]*?(?:-->|$)|<\/?[a-z][^>]*>/gi, ' ')

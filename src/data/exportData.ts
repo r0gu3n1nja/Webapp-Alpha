@@ -32,7 +32,7 @@ export function toExportJson(data: DataEnvelope, now = new Date()): string {
   );
 }
 
-function slug(text: string): string {
+export function slug(text: string): string {
   const s = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
   return s || 'untitled';
 }

@@ -17,6 +17,7 @@ import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import { usePageReaderData } from '../../hooks/useTopicData';
 import type { Visibility } from '../../types/models';
 import { formatRelativeTime } from '../../utils/dates';
+import { HtmlDocumentPage } from './HtmlDocumentPage';
 import { useInlineNotes } from './InlineNotes';
 import { NOTES_DRAWER_ID, PageNotesPanel } from './PageNotesPanel';
 import { PageSwitcher } from './PageSwitcher';
@@ -142,6 +143,20 @@ export function PageReaderPage() {
 
   const pages = data?.pages ?? [];
   const completedSet = new Set(data?.completedPageIds ?? []);
+
+  if (page.format === 'html') {
+    return (
+      <HtmlDocumentPage
+        key={page.id}
+        topic={topic}
+        page={page}
+        pages={pages}
+        completedPageIds={completedSet}
+        editable={editable}
+      />
+    );
+  }
+
   const isCompleted = completedSet.has(page.id);
   const pageNotes = data?.pageNotes ?? [];
 

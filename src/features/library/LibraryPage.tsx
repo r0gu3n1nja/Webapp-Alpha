@@ -1,11 +1,11 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { getEffectivePageVisibility } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { ButtonLink } from '../../components/ButtonLink';
+import { Chip } from '../../components/Chip';
 import { Cover } from '../../components/Cover';
 import { EmptyState } from '../../components/EmptyState';
 import { NewTopicModal } from '../../components/NewTopicModal';
@@ -62,17 +62,13 @@ export function LibraryPage() {
         </h2>
 
         <div className={styles.chips} role="group" aria-label="Topics">
-          <TopicChip pressed={!selected} onClick={() => setSearchParams({})}>
+          <Chip pressed={!selected} onClick={() => setSearchParams({})}>
             All
-          </TopicChip>
+          </Chip>
           {topics.map((topic) => (
-            <TopicChip
-              key={topic.id}
-              pressed={topic === selected}
-              onClick={() => setSearchParams({ topic: topic.id })}
-            >
+            <Chip key={topic.id} pressed={topic === selected} onClick={() => setSearchParams({ topic: topic.id })}>
               {topic.name}
-            </TopicChip>
+            </Chip>
           ))}
           <Button variant="ghost" onClick={() => setNewTopicOpen(true)}>
             <Plus size={16} aria-hidden="true" />
@@ -142,14 +138,6 @@ function ContinueReading({ document }: { document: DocumentSummary }) {
         </ButtonLink>
       </div>
     </section>
-  );
-}
-
-function TopicChip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" className={styles.chip} aria-pressed={pressed} onClick={onClick}>
-      {children}
-    </button>
   );
 }
 
