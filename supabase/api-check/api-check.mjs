@@ -11,8 +11,9 @@ assert.ok(url && anonKey, 'Set SUPABASE_URL and SUPABASE_ANON_KEY to the local s
 // The fixture's password users exist only locally; refuse any other host.
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(url).hostname), `Refusing to run against ${url}: local stack only.`);
 
-const TABLES = ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress'];
+const TABLES = ['topics', 'pages', 'notes', 'snippets', 'whiteboards', 'progress', 'page_html'];
 const MARKER = 'PRIVATE-';
+const HTML_PAGE = 'b0000000-0000-0000-0000-0000000000a3';
 
 async function signIn(email, password) {
   const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
@@ -54,6 +55,22 @@ test('anon cannot read any table', async () => {
 test('anon cannot write', async () => {
   const res = await api('topics', { method: 'POST', body: { name: 'x', color: '#000000' } });
   assert.equal(res.json?.code, '42501', res.text);
+  const html = await api('page_html', { method: 'POST', body: { page_id: HTML_PAGE, source: 'x' } });
+  assert.equal(html.json?.code, '42501', html.text);
+});
+
+test('save_html_page is refused for anon and the stranger', async () => {
+  const page = { id: 'b0000000-0000-0000-0000-0000000000f1', topic_id: 'a0000000-0000-0000-0000-00000000000a', title: 'x', content_md: 'x' };
+  for (const token of [anonKey, stranger]) {
+    const create = await api('rpc/save_html_page', { token, method: 'POST', body: { p_page: page, p_source: 'x', p_replace: false } });
+    assert.equal(create.json?.code, '42501', create.text);
+  }
+  const replace = { p_page: { id: HTML_PAGE, content_md: 'hacked' }, p_source: 'hacked', p_replace: true };
+  const anon = await api('rpc/save_html_page', { method: 'POST', body: replace });
+  assert.equal(anon.json?.code, '42501', anon.text);
+  // The Owner's page is invisible to the stranger, so there is nothing to replace.
+  const res = await api('rpc/save_html_page', { token: stranger, method: 'POST', body: replace });
+  assert.equal(res.json?.code, 'P0002', res.text);
 });
 
 test('anon cannot call is_owner', async () => {
@@ -72,6 +89,9 @@ test('signed-in stranger reads nothing and cannot write', async () => {
 
   const insert = await api('topics', { token: stranger, method: 'POST', body: { name: 'x', color: '#000000' } });
   assert.equal(insert.json?.code, '42501', insert.text);
+
+  const htmlInsert = await api('page_html', { token: stranger, method: 'POST', body: { page_id: HTML_PAGE, source: 'x' } });
+  assert.equal(htmlInsert.json?.code, '42501', htmlInsert.text);
 
   const patch = await api('topics?id=eq.a0000000-0000-0000-0000-00000000000a', {
     token: stranger, method: 'PATCH', body: { name: 'hacked' },
@@ -92,12 +112,14 @@ test('owner reads everything (positive control) and the stranger changed nothing
     assert.equal(res.status, 200, `${table}: ${res.text}`);
     counts[table] = res.json.length;
   }
-  assert.deepEqual(counts, { topics: 2, pages: 2, notes: 1, snippets: 2, whiteboards: 2, progress: 1 });
+  assert.deepEqual(counts, { topics: 2, pages: 3, notes: 1, snippets: 2, whiteboards: 2, progress: 1, page_html: 1 });
 
   const topic = await api('topics?id=eq.a0000000-0000-0000-0000-00000000000a&select=name', { token: owner });
   assert.equal(topic.json[0].name, 'Shared topic');
   const note = await api('notes?select=anchor', { token: owner });
   assert.equal(note.json[0].anchor.quote, 'Shared body');
+  const html = await api('page_html?select=page_id,source', { token: owner });
+  assert.deepEqual(html.json, [{ page_id: HTML_PAGE, source: '<p>PRIVATE-html-source</p>' }]);
 
   const isOwner = await api('rpc/is_owner', { token: owner, method: 'POST', body: {} });
   assert.equal(isOwner.json, true);
@@ -126,6 +148,7 @@ test('anon share link returns the shared topic without private items', async () 
     'a0000000-0000-0000-0000-00000000000a', // the topic's own id
     'a0000000-0000-0000-0000-00000000000b',
     'b0000000-0000-0000-0000-0000000000a2',
+    HTML_PAGE,
     'c0000000-0000-0000-0000-0000000000a1',
   ]) {
     assert.ok(!res.text.includes(hiddenId), `hidden id ${hiddenId} in the response body`);

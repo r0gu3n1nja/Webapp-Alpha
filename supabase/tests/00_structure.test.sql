@@ -28,6 +28,7 @@ select is(
      and has_table_privilege('authenticated', c.oid, p.priv)),
   array[
     'notes:DELETE', 'notes:INSERT', 'notes:SELECT', 'notes:UPDATE',
+    'page_html:DELETE', 'page_html:INSERT', 'page_html:SELECT', 'page_html:UPDATE',
     'pages:DELETE', 'pages:INSERT', 'pages:SELECT', 'pages:UPDATE',
     'progress:DELETE', 'progress:INSERT', 'progress:SELECT', 'progress:UPDATE',
     'snippets:DELETE', 'snippets:INSERT', 'snippets:SELECT', 'snippets:UPDATE',
@@ -49,8 +50,8 @@ select is(
   (select array_agg(p.proname::text order by p.proname)
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'EXECUTE')),
-  array['database_size', 'get_shared', 'get_shared_board', 'is_owner', 'list_media', 'search_workspace'],
-  'authenticated can execute only database_size, get_shared, get_shared_board, is_owner, list_media and search_workspace'
+  array['database_size', 'get_shared', 'get_shared_board', 'is_owner', 'list_media', 'save_html_page', 'search_workspace'],
+  'authenticated can execute only database_size, get_shared, get_shared_board, is_owner, list_media, save_html_page and search_workspace'
 );
 
 select is(
@@ -96,7 +97,7 @@ select is(
   (select array_agg(format('%s:%s', tablename, policyname) order by tablename)
    from pg_policies where schemaname = 'public'),
   array[
-    'notes:notes_owner_all', 'pages:pages_owner_all', 'progress:progress_owner_all',
+    'notes:notes_owner_all', 'page_html:page_html_owner_all', 'pages:pages_owner_all', 'progress:progress_owner_all',
     'snippets:snippets_owner_all', 'topics:topics_owner_all', 'whiteboards:whiteboards_owner_all'
   ],
   'one policy per data table'
@@ -118,7 +119,7 @@ select is(
   (select array_agg(c.relname::text order by c.relname)
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r'),
-  array['app_owner', 'notes', 'pages', 'progress', 'snippets', 'topics', 'whiteboards'],
+  array['app_owner', 'notes', 'page_html', 'pages', 'progress', 'snippets', 'topics', 'whiteboards'],
   'public has exactly the planned tables'
 );
 
