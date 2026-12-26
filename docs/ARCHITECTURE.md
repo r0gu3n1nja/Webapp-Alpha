@@ -1,6 +1,6 @@
 # Learning Hub — Architecture (as implemented)
 
-Snapshot of the code after v2 step 2 (new style and navigation; see [V2.md](V2.md)). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
+Snapshot of the code after v2 step 3 (upload and library; see [V2.md](V2.md)). The sections from "Build status" to "Theme system" describe the code as it is now; the Step 0 audit and Phase 4 sections further down are kept as history (they describe the Friend model removed in 5b). Step 0 findings were recorded at `bdc6039`; their status is in [Step 0.3 status](#step-03-status). The code is the source of truth; differences from `docs/SPEC.md` are listed in [Spec vs code differences](#spec-vs-code-differences).
 
 ## Build status
 
@@ -8,9 +8,9 @@ Snapshot of the code after v2 step 2 (new style and navigation; see [V2.md](V2.m
 |---|---|
 | `npm install` | Passes. |
 | `npm run lint` (`tsc --noEmit`) | Passes, 0 errors. |
-| `npm test` (Vitest) | 262 tests pass, 17 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom), `search`, `SearchExcerpt`, `zip`, `exportData`, and in jsdom `theme`, `TopBar`, `AppShell`, `Modal`, `HomePage`, `BoardOverlay`. `supabaseStore.test.ts` (17 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
+| `npm test` (Vitest) | 417 tests pass, 21 skipped: `permissions`, `store`, `sharedView`, `drafts`, `ownerImport`, `internalLinks`, `itemBlock`, `roundTrip`, `noteAnchors` and `notesPlugin` (editor, jsdom), `createItem`, `mermaidText`, `sceneAutosave`, `textRemeasure`, `media`, `imageCompress`, `MarkdownRenderer` (jsdom), `search`, `SearchExcerpt`, `zip`, `exportData`, and in jsdom `theme`, `TopBar`, `AppShell`, `Modal`, `Cover`, `LibraryPage`, `UploadPage`, `HtmlDocumentPage`, `TopicOverviewPage`, `NoteEditorPane`, `BoardOverlay`, plus `documentFile`, `documentExcerpt` and `covers`. `supabaseStore.test.ts` (21 contract tests) is skipped unless `SUPABASE_URL` points at a local stack; CI's `supabase` job runs it. |
 | `npm run build` | Passes. Main chunk 340 kB (local mode); `/search` a 3 kB lazy chunk; share views a 7 kB lazy chunk; Markdown + Prism split into a 259 kB chunk loaded by the screens that need it; `CodeMirrorEditor` 419.5 kB lazy; `MarkdownEditor` (Milkdown) 379 kB / 118 kB gzip lazy, loaded by the Owner's page, note and snippet editors; Excalidraw lazy on `/boards/:id` and on pages with a board embed only. `postbuild` fails the build if any Excalidraw font is missing from `dist/excalidraw-assets/`. Local build: no supabase-js code in `dist`. Supabase build: supabase-js is a separate 216 kB (55 kB gzip) chunk loaded by `import()`. |
-| `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)). |
+| `npm run leak-check` | Passes: share payloads (JSON) and share, signed-out and Owner views (see [PR 5c status](#pr-5c-status-built), [PR 6b status](#pr-6b-status-built)), and that an uploaded HTML file never runs, loads or reaches a share link (see [HTML documents](#html-documents)). |
 
 ## Folder map
 
@@ -32,7 +32,7 @@ src/
     media.ts            media: references, limits, isMediaShared (twin of the storage policy), unused files, batched URL lookups
     drafts.ts           saveWithDraft / takeDraft (M6)
     ownerImport.ts      backup file parsing + validation for the one-time Owner import
-    queries.ts          read-side helpers: progress summaries
+    htmlDocuments.ts    HTML documents: size and search text limits, checks on stored files
     search.ts           runOwnerSearch (local twin of search_workspace), search rows → results
     exportData.ts       JSON / Markdown / images export builders
     topicMutations.ts   pure topic/page/import/progress transforms
@@ -44,10 +44,10 @@ src/
     AuthContext.tsx     current Owner via DataStore, signIn / signOut, noAccess; effectiveViewer = signed-in Owner
   context/              ThemeContext, ToastContext
   components/           shared UI (AppShell, TopBar, ThemeToggle, MarkdownRenderer, ItemEmbed, BoardPreview, CodeBlock, Modal, …)
-  features/             auth, home, topics, notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
+  features/             auth, library, upload, topics (HtmlDocumentPage = the plain HTML screen), notes, snippets, whiteboards (WhiteboardCanvas = locked-down Excalidraw), sharing, search, settings
   hooks/                useAsyncResource + per-screen data hooks
   features/editor/      MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown, slash menu, portal node views), milkdownSetup, markdownStyle, EditorModals
-  utils/                dates, tags, markdown import, item blocks, snippet languages, study rank, Mermaid text detection, zip (stored zip writer), saveFile, imageCompress (browser re-encode), markdownBreaks (<br> → line break)
+  utils/                dates, tags, markdown import, item blocks, snippet languages, covers, documentFile (reads and checks an uploaded file), documentExcerpt (card text), Mermaid text detection, zip (stored zip writer), saveFile, imageCompress (browser re-encode), markdownBreaks (<br> → line break)
   styles/               tokens.css (light and dark), global.css
 ```
 
@@ -62,9 +62,10 @@ src/
 |---|---|
 | `/s/:token/*` | `PublicSharePage` (lazy) — one `getShared` per token, then nested routes: index (topic overview, or the single snippet/board), `pages/:id`, `snippets/:id`, `boards/:id` (`getSharedBoard`); anything else "Not available" |
 | `/signin` | `SignInPage` — local: "Continue as demo Owner"; Supabase: email form for a magic link |
-| `/` | `HomePage` |
+| `/` | `LibraryPage` — `?topic=` filters |
+| `/upload` | `UploadPage` — choose, check, saved; `?topic=` preselects a topic |
 | `/topics/:topicId` | `TopicOverviewPage` |
-| `/topics/:topicId/:pageId` | `PageReaderPage`: the Owner edits in place (`PageInlineEditor`); `?edit=1` focuses the title |
+| `/topics/:topicId/:pageId` | `PageReaderPage`: the Owner edits in place (`PageInlineEditor`); `?edit=1` focuses the title. An HTML document shows `HtmlDocumentPage` instead: cover, Download, Replace, Delete |
 | `/notes`, `/notes/:id` | `NotesPage` |
 | `/snippets`, `/snippets/:id` | `SnippetsPage` (CodeMirror lazy-loaded) |
 | `/boards` | `WhiteboardsListPage` |
@@ -77,10 +78,10 @@ src/
 
 `AppShell` = skip link, `TopBar`, `<main>` (at most 1280 px) and the quick search (`Ctrl/Cmd+K`). `useDialog` (used by `Modal`) moves focus into a dialog, keeps `Tab` inside, handles `Esc` for the top dialog only and returns focus on close. The full-screen board overlay (`BoardOverlay`) makes the page behind it `inert` instead, so Excalidraw keeps its own `Tab` and `Esc`. The quick-search shortcut does nothing while a dialog is open.
 
-- `TopBar`: "Learning Hub" (Home), a search field that is a button opening the quick search, `ThemeToggle`, and a round button with the Owner's initial. That button opens a menu (Notes, Snippets, Boards, Settings, Sign out) with the same disclosure pattern as `PageSwitcher`: `Esc` closes it and returns focus to the button.
+- `TopBar`: "Learning Hub" (the library), a search field that is a button opening the quick search, an Upload link (icon only below 380 px), `ThemeToggle`, and a round button with the Owner's initial. That button opens a menu (Notes, Snippets, Boards, Settings, Sign out) with the same disclosure pattern as `PageSwitcher`: `Esc` closes it and returns focus to the button.
 - From 900 px up the bar is one row and stays pinned. Below that it is two rows and scrolls away.
 - `--topbar-height`, `--sticky-top` and `--fill-height` in `tokens.css` carry its size, so full-height screens (boards, notes, snippets) and sticky panels follow it.
-- Home lists every topic and creates new ones. A card's topic name opens the overview, its page title opens the current page.
+- The library lists every document, newest first, filters by topic and creates topics. With a topic chosen it links to that topic's page. New pages are made on the topic page and in `PageSwitcher`; notes, snippets and boards on their own screens.
 - Share views, sign-in and the auth error screen have no top bar.
 
 ## Data layer
@@ -89,13 +90,13 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 | Group | Methods |
 |---|---|
-| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `saveTheme`, `getNotesDrawerOpen`, `saveNotesDrawerOpen` |
+| Auth/prefs | `backend`, `getCurrentUser`, `signIn(email?)`, `signOut`, `saveTheme`, `getNotesDrawerOpen`, `saveNotesDrawerOpen`, `getLastDocumentId`, `saveLastDocumentId` |
 | Topics | `getTopics`, `getTopic`, `createTopic`, `updateTopic`, `deleteTopic` |
-| Pages | `getPagesByTopic`, `getPage`, `createPage`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
+| Pages | `getLibrary` (every document without its contents), `getPagesByTopic`, `getPage`, `createPage`, `createHtmlPage`, `replaceHtmlFile`, `getHtmlSource`, `updatePage`, `deletePage`, `reorderPages`, `importMarkdownToTopic` |
 | Notes | `getNotes`, `getNotesByPage`, `getNote`, `createNote`, `updateNote`, `deleteNote` |
 | Snippets | `getSnippets`, `getSnippet`, `createSnippet`, `updateSnippet`, `deleteSnippet` |
 | Whiteboards | `getWhiteboards`, `getWhiteboard`, `createWhiteboard`, `updateWhiteboard`, `deleteWhiteboard` |
-| Progress | `getProgress`, `togglePageProgress`, `getTopicProgressSummaries` |
+| Progress | `getProgress`, `togglePageProgress` |
 | Media (PR 7) | `uploadMedia(viewer, compressed)` → file name; `getMediaUrls(viewer, names)` (Owner; signed 1 h or data URLs); `getSharedMediaUrls(names)` (anyone; only images something currently shared references); `listMedia`; `deleteMedia` |
 | Share (anonymous) | `getShared(token)` → `SharedView \| null`; `getSharedBoard(token, boardId)` → `SharedBoard \| null` |
 | Search, settings (PR 8) | `search` (Owner only; `search_workspace` RPC or the local twin), `getDatabaseSize`, `exportData`, `downloadMedia`, `importMedia`, `importBackup` (both modes) |
@@ -103,11 +104,11 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 
 **Backend selection** (`store.ts`): `VITE_DATA_BACKEND` unset or `local` → `LocalStorageStore`; anything else → `SupabaseStore(flag)`, which fails every call with a clear error unless the flag is `supabase` and `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` are set (no silent fallback to local storage). The flag is a build-time constant, so the unused store is tree-shaken.
 
-**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, notesDrawerOpen }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends), `learning_hub_media` (local demo images: `{ name: { dataUrl, size, createdAt } }`, capped at 3,000,000 data-URL characters). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
+**Local storage keys**: `learning_hub_data` (envelope, `schemaVersion: 2`), `learning_hub_session` (`{ userId }`; `null` = signed out, key absent = first visit, which signs the demo Owner in), `learning_hub_prefs` (`{ theme, notesDrawerOpen, lastDocumentId }`; each write merges, so saving one keeps the others), `learning_hub_data_backup` (raw copy kept by `recoverUnreadableData`), `learning_hub_drafts` (M6 draft backups, both backends), `learning_hub_media` (local demo images: `{ name: { dataUrl, size, createdAt } }`, capped at 3,000,000 data-URL characters), `learning_hub_html` (HTML files by page id, 1,500,000 characters in all). Seed is written only when the data key is absent. `migrateEnvelope` accepts versions 1–2 and always normalises to v2: `friends` → `private`, a token is kept only on a `link` topic/snippet/board, page tokens and note visibility/tokens are dropped, a malformed note `anchor` is dropped (the note is kept), friend users and their progress are dropped. Unparseable or unknown-version data throws `StoredDataError`. supabase-js keeps its own session under `sb-<ref>-auth-token`.
 
 `localStorage` is referenced only in `src/data/envelope.ts`, in `public/theme.js` (reads the theme before the app loads) and inside supabase-js. UI files reach storage only through `dataStore` and the `drafts.ts` helpers.
 
-**SupabaseStore specifics**: writes never send `owner_id` (database default `auth.uid()`) or `share_token` (trigger-managed: issued on entering `link`, cleared on leaving); the returned row is the result. List queries skip board scenes. Progress summaries load all six tables (no scenes) and reuse `queries.ts`; `search` is one `search_workspace` RPC. Malformed ids read as "not found". Deletes always filter by id. `reorderPages` and Markdown import are several requests, not one transaction (`shortcut:` comments). `getCurrentUser` = `auth.getSession()` + `rpc('is_owner')`; `false` throws `NotOwnerError`. Magic links use PKCE, `shouldCreateUser: false` and `emailRedirectTo: location.origin`.
+**SupabaseStore specifics**: writes never send `owner_id` (database default `auth.uid()`) or `share_token` (trigger-managed: issued on entering `link`, cleared on leaving); the returned row is the result. List queries skip board scenes. `getLibrary` selects no `content_md`; `search` is one `search_workspace` RPC. Malformed ids read as "not found". Deletes always filter by id. `reorderPages` and Markdown import are several requests, not one transaction (`shortcut:` comments). `getCurrentUser` = `auth.getSession()` + `rpc('is_owner')`; `false` throws `NotOwnerError`. Magic links use PKCE, `shouldCreateUser: false` and `emailRedirectTo: location.origin`.
 
 **M6 (save on tab close)**: Note, snippet, page and board editors flush on `pagehide` and `visibilitychange → hidden` (`utils/pageHide.ts`) as well as on unmount. Every save goes through `saveWithDraft`: a synchronous draft `{ value, baseUpdatedAt }` is written before the request and cleared on success. On the next visit `takeDraft` restores it (and autosave saves it) only if the stored record's `updatedAt` still equals `baseUpdatedAt`; otherwise the record was saved since and the draft is dropped. Over-quota drafts (very large boards) are skipped.
 
@@ -116,20 +117,20 @@ All methods are async and take the `viewer` first; reads filter through `permiss
 | Function | Rule |
 |---|---|
 | `stricterVisibility(a, b)` | private < link |
-| `getEffectivePageVisibility(page, topic)` | stricter of topic and page; missing topic → `private` (used by the 5c share view) |
+| `getEffectivePageVisibility(page, topic)` | stricter of topic and page; missing topic or an HTML document → `private` (used by the share view) |
 | `isOwner(viewer)` | signed in (the Owner is the only account; a non-owner never becomes a viewer) |
 | `canEdit(viewer, item)` | signed in **and** `item.ownerId === viewer.id` |
 | `canView(viewer, item)` | same as `canEdit`: there is no read-only account; anonymous → false |
 | `canViewPage(viewer, page, topic)` | `canEdit` on both page and topic |
 | `canViewByShareToken(item, token)` | visibility `link` and token matches |
-| `canTrackProgress(viewer, page, topic)` | `canViewPage` |
+| `canTrackProgress(viewer, page, topic)` | `canViewPage`, and not an HTML document |
 | `NotOwnerError` | thrown by `getCurrentUser` for a signed-in account that is not in `app_owner` |
 
 Share tokens are Owner-only: the store's `forViewer` drops `shareToken` unless `canEdit(viewer, item)`. Pages have no token: the page Share button copies the topic's link (pages are shared only through it). Notes have no visibility or Share control.
 
 Inaccessible links: `resolveInternalHref` (`src/utils/internalLinks.ts`) turns an internal href into the item's title or "Unavailable item"; `useInternalLinkResolver` (renderer) uses it. Search is Owner-only (PR 8), so it matches link text as written.
 
-UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, Home, Settings use `isOwner(effectiveViewer)`. Their non-owner branches (read-only views, "shared notes" empty states) can no longer be reached and are left for PR 5c/9 to remove or reuse.
+UI gating: `PageReaderPage` and `TopicOverviewPage` use `canEdit`; Notes, Snippets, the library, Settings use `isOwner(effectiveViewer)`. Their non-owner branches (read-only views, "shared notes" empty states) can no longer be reached and are left for PR 5c/9 to remove or reuse.
 
 ## Theme system
 
@@ -150,7 +151,20 @@ Matches the SPEC data model (link-only: `Visibility = 'private' | 'link'`; `Page
 - `Viewer = User | null` (`null` = anonymous or signed out).
 - `DataEnvelope { schemaVersion, users, topics, pages, notes, snippets, whiteboards, progress }`.
 - `SessionState { userId: string | null }` (local mode only).
-- `SharedView` (the `get_shared` JSON: `topic` bundle, single `snippet` or `whiteboard`) and `SharedBoard { title, scene, updatedAt }`; display fields only, `SearchResult` (`visibility` optional: notes have none), `TopicProgressSummary`.
+- `SharedView` (the `get_shared` JSON: `topic` bundle, single `snippet` or `whiteboard`) and `SharedBoard { title, scene, updatedAt }`; display fields only, `SearchResult` (`visibility` optional: notes have none).
+- `Page.format` (`markdown | html`) and `Page.cover?`; `DocumentSummary` (a page without its contents, for the library).
+
+### HTML documents
+
+Rules are in [V2.md](V2.md#documents). The file is untrusted.
+
+- **Storage:** `page_html` (one row per page, at most 5 MB, same owner-only policy and grants as `pages`; local mode: `learning_hub_html`). `pages.content_md` holds the search text only.
+- **Writing:** `save_html_page` creates or replaces the page row and the file in one transaction, with the caller's rights. Local mode writes both keys and puts the first back if the second fails.
+- **Reading a file:** `utils/documentFile.ts` checks type, size and UTF-8, then takes title, visible text and warnings with `DOMParser`, which runs and loads nothing. Everything it returns is shown as text. Download uses `application/octet-stream`, so no browser opens it as a page of the app.
+- **Sharing:** `get_shared`, `private.media_is_shared` and `sharedView.ts` count Markdown pages only. References to an HTML document are cleaned like those to a private page. In both cases an address typed as plain text or as a full URL stays as the Owner wrote it, id included; it opens nothing.
+- **Search:** `private.search_doc` indexes the first 200,000 characters of a text, because a `tsvector` holds at most 1 MB.
+- **Export and import:** the JSON backup carries `htmlSources`; the Markdown zip holds the original `.html` files. Older backups import as Markdown pages. Importing Markdown with "Replace" keeps the topic's HTML documents.
+- **Leak check:** really uploads a hostile file and walks every screen with and without the CSP. No script may run, no frame may exist, nothing external may be requested.
 
 ## Decisions (confirmed by the Owner)
 
@@ -909,6 +923,7 @@ Every external setting the code depends on. **No secret values here.** "Done" = 
 | Automatic API grants / expose new tables | Data API settings | Off (migrations grant explicitly) | 5a | Done |
 | Exposed schemas | Project Settings → Data API | Includes `public` | 5a | Check |
 | Migrations applied | Database → Migrations | The three 5a migrations listed after merge | 5a | After merge |
+| v2 migrations | Database → Migrations | Every file in [V2.md, Before go live](V2.md#before-go-live) listed | v2 | Before go live |
 | Site URL | Authentication → URL Configuration | Production `https://<project>.vercel.app` | 5b | Done |
 | Redirect URLs | Authentication → URL Configuration | `http://localhost:3000/**` and the Vercel preview pattern `https://<project>-*-<team>.vercel.app/**` | 5b | Done |
 | Email provider | Authentication → Sign In / Providers → Email | Enabled (magic link) | 5b | Check |

@@ -85,7 +85,7 @@ Hosting: Vercel Hobby, connected to GitHub, with a preview deploy per branch. `v
 The phase notes below describe how features were first built; mentions of Friends there are historical.
 
 Implemented through Phase 4:
-- **Phase 1 — Shell**: Light and dark theme via `data-theme`, top bar with search and a menu (both redesigned in v2 step 2, see `docs/V2.md`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard with grounded Study Rank, Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
+- **Phase 1 — Shell**: Light and dark theme via `data-theme`, top bar with search and a menu (both redesigned in v2 step 2, see `docs/V2.md`), versioned async `DataStore` with separate `learning_hub_data`, `learning_hub_session`, and `learning_hub_prefs` keys, strict permissions & anonymous `/s/:shareToken`, Home dashboard (replaced by the library in v2 step 3), Quick Search (`Ctrl/Cmd+K`), Mock Sign-in, and Settings.
 - **Phase 2 — Topics & Pages**:
   - **Topic Overview (`/topics/:topicId`)**: topic header with security icon, progress bar, Owner visibility selector, edit/delete topic modals, ordered page list with completion badges, effective-visibility hints, page reordering, and delete confirmation.
   - **Markdown Importer**: paste Markdown or upload a `.md` file; splits cleanly at top-level `## ` headings (ignoring fenced code blocks) with live preview, optional topic description extraction from preamble text, and choice of **Append** or **Replace**.
@@ -117,7 +117,7 @@ src/
     drafts.ts              # saveWithDraft / takeDraft (M6)
     ownerImport.ts         # Backup file parsing + validation for the one-time Owner import
     supabaseStore.ts       # SupabaseStore (DataStore on Supabase; supabase-js loaded lazily)
-    queries.ts             # Authorized topic progress summaries
+    htmlDocuments.ts       # HTML documents: limits and checks on stored files
     search.ts              # Local twin of the Owner-only search_workspace
     exportData.ts          # JSON / Markdown / images export builders
     topicMutations.ts      # Pure topic, page, Markdown import, and progress mutations
@@ -132,14 +132,15 @@ src/
     ThemeContext.tsx       # Follows data-theme (light, dark); public/theme.js sets it before first paint
     ToastContext.tsx       # Accessible toast notifications with optional action button
   components/
-    AppShell.tsx, TopBar.tsx, ThemeToggle.tsx, TopicIcon.tsx
-    Button.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
+    AppShell.tsx, TopBar.tsx, ThemeToggle.tsx, TopicIcon.tsx, Cover.tsx, Chip.tsx
+    Button.tsx, ButtonLink.tsx, Modal.tsx, VisibilityBadge.tsx, VisibilitySelect.tsx, EmptyState.tsx, PhasePlaceholder.tsx, NewTopicModal.tsx
     MarkdownRenderer.tsx, CodeBlock.tsx, ItemEmbed.tsx, BoardPreview.tsx, NotesSnippetsTabs.tsx, TagEditor.tsx
   features/
     auth/                  # SignInPage (demo button or magic link), AuthErrorScreen (recovery, No access)
-    home/                  # HomePage, TopicProgressCard
+    library/               # LibraryPage: covers, topic filter, continue reading
+    upload/                # UploadPage: choose, check, saved
     editor/                # MarkdownField (editor + Markdown toggle), MarkdownEditor (lazy Milkdown), slash menu, embed blocks, noteAnchors + notesPlugin (inline-note highlights)
-    topics/                # TopicOverviewPage, PageReaderPage, PageSwitcher, PageNotesPanel (notes drawer), InlineNotes (note popover), PageInlineEditor, EditTopicModal, MarkdownImportModal
+    topics/                # TopicOverviewPage, PageReaderPage, HtmlDocumentPage, PageSwitcher, PageNotesPanel (notes drawer), InlineNotes (note popover), PageInlineEditor, EditTopicModal, MarkdownImportModal
     notes/                 # NotesPage, NoteEditorPane, NoteInsertImageModal
     snippets/              # SnippetsPage, SnippetEditorPane, CodeMirrorEditor (lazy-loaded)
     whiteboards/           # WhiteboardsListPage, WhiteboardPage, WhiteboardCanvas (lazy Excalidraw), sceneAutosave, textRemeasure
@@ -147,10 +148,10 @@ src/
     search/                # QuickSearchModal, SearchPage, SearchExcerpt, useSearch
     settings/              # SettingsPage, ExportCard, ImportCard, MediaStorageCard
   hooks/
-    useAsyncResource.ts, useTopics.ts, useHomeData.ts, useTopicData.ts
+    useAsyncResource.ts, useLibraryData.ts, useTopicData.ts
     useNotesData.ts, useSnippetsData.ts, useInternalLinkResolver.ts
   utils/
-    dates.ts, pageHide.ts, studyRank.ts, markdownImport.ts, itemBlock.ts, snippetLanguages.ts, tags.ts, zip.ts, saveFile.ts
+    dates.ts, pageHide.ts, covers.ts, documentFile.ts, documentExcerpt.ts, markdownImport.ts, itemBlock.ts, snippetLanguages.ts, tags.ts, zip.ts, saveFile.ts
   styles/
     tokens.css, global.css
 ```
@@ -163,7 +164,7 @@ Every content record extends `Base`:
 Collections stored in `learning_hub_data` (`schemaVersion: 2`; v1 data migrates on read). Supabase holds the same records in tables (see `supabase/migrations/`):
 - `users`: `{ id, name, email }` (the Owner only)
 - `topics`: `Base & { name, description, color, icon?, order }`
-- `pages`: `Base & { topicId, title, contentMd, order }` without `shareToken`
+- `pages`: `Base & { topicId, title, contentMd, order, format, cover? }` without `shareToken`; for `format: 'html'` the file itself is under `learning_hub_html` (table `page_html`) and `contentMd` is its search text
 - `notes`: `{ id, ownerId, title, contentMd, tags, topicId?, pageId?, anchor?: { quote, prefix, suffix }, createdAt, updatedAt }` (no visibility, never shared; `anchor` only on inline notes)
 - `snippets`: `Base & { title, language, code, description, tags, topicId? }`
 - `whiteboards`: `Base & { title, scene, topicId?, pageId? }`
