@@ -8,7 +8,7 @@ import { MEDIA_UPLOAD_LIMIT_BYTES } from '../../data/media';
 import { parseBackup } from '../../data/ownerImport';
 import type { ImportCounts, ImportTable } from '../../data/ownerImport';
 import { dataStore } from '../../data/store';
-import type { DataEnvelope } from '../../types/models';
+import type { Backup } from '../../types/models';
 import { formatBytes } from './MediaStorageCard';
 import styles from './SettingsPage.module.css';
 
@@ -25,7 +25,7 @@ export function ImportCard() {
   const { showToast } = useToast();
   const isLocal = dataStore.backend === 'local';
 
-  const [backup, setBackup] = useState<DataEnvelope | null>(null);
+  const [backup, setBackup] = useState<Backup | null>(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportCounts | null>(null);

@@ -388,7 +388,7 @@ export function TopicOverviewPage() {
           <MarkdownImportModal
             open={importOpen}
             topicId={topic.id}
-            existingPageCount={pages.length}
+            existingPageCount={pages.filter((page) => page.format === 'markdown').length}
             onClose={() => setImportOpen(false)}
           />
 

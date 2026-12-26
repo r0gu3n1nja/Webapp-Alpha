@@ -33,13 +33,22 @@ export interface Topic extends Base {
   order: number;
 }
 
+export type PageFormat = 'markdown' | 'html';
+
 /** Pages are shared only through their topic's link, so they have no token of their own. */
 export interface Page extends Omit<Base, 'shareToken'> {
   topicId: string;
   title: string;
+  /** For an HTML document: only its search text, never the document. The file is read with getHtmlSource. */
   contentMd: string;
   order: number;
+  format: PageFormat;
+  /** `<motif>-<palette>` (utils/covers.ts); without one, coverFor works it out from the id. */
+  cover?: string;
 }
+
+/** A document as the library lists it: everything but its contents. */
+export type DocumentSummary = Omit<Page, 'contentMd'>;
 
 /** Notes are never shared: no visibility, no share token. */
 /** Where an inline note sits in its page's text: the quoted text and the text just around it. */
@@ -101,6 +110,9 @@ export interface DataEnvelope {
   whiteboards: Whiteboard[];
   progress: Progress[];
 }
+
+/** What an export holds and an import reads: the envelope plus each HTML document's file by page id. */
+export type Backup = DataEnvelope & { htmlSources: Record<string, string> };
 
 export interface TopicProgressSummary {
   topic: Topic;

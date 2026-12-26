@@ -1,4 +1,5 @@
 import type { DataEnvelope, SessionState, ThemeMode, Visibility } from '../types/models';
+import { isCover } from '../utils/covers';
 import { isNoteAnchor } from './noteSnippetMutations';
 import { CURRENT_SCHEMA_VERSION, createSeedData } from './seed';
 
@@ -8,6 +9,7 @@ export const PREFS_STORAGE_KEY = 'learning_hub_prefs';
 export const DATA_BACKUP_STORAGE_KEY = 'learning_hub_data_backup';
 export const DRAFTS_STORAGE_KEY = 'learning_hub_drafts';
 export const MEDIA_STORAGE_KEY = 'learning_hub_media';
+export const HTML_STORAGE_KEY = 'learning_hub_html';
 
 /** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
 export class StoredDataError extends Error {}
@@ -28,6 +30,7 @@ function linkOnly<T>(item: Stored): T {
 /**
  * Migrates older persisted envelopes forward to CURRENT_SCHEMA_VERSION.
  * v2 drops friend accounts, page share tokens and note visibility/tokens.
+ * Pages saved before HTML documents have no format: they are Markdown.
  */
 export function migrateEnvelope(raw: unknown): DataEnvelope {
   if (typeof raw !== 'object' || raw === null) {
@@ -51,7 +54,9 @@ export function migrateEnvelope(raw: unknown): DataEnvelope {
     users: users as unknown as DataEnvelope['users'],
     topics: list(stored.topics).map((item) => linkOnly(item)),
     pages: list(stored.pages).map((item) => {
-      const { shareToken: _token, ...page } = linkOnly<Stored>(item);
+      const { shareToken: _token, cover, ...page } = linkOnly<Stored>(item);
+      page.format = page.format === 'html' ? 'html' : 'markdown';
+      if (isCover(cover)) page.cover = cover;
       return page as unknown as DataEnvelope['pages'][number];
     }),
     notes: list(stored.notes).map((item) => {
@@ -105,8 +110,47 @@ export function backUpAndReseed(): void {
   writeEnvelope(createSeedData());
 }
 
+/** setItem, with the browser's quota error as a message the Owner can read. */
+function writeItem(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (err) {
+    const name = (err as { name?: unknown } | null)?.name;
+    if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+      throw new Error('The demo storage in this browser is full. Nothing was saved.');
+    }
+    throw err;
+  }
+}
+
 export function writeEnvelope(envelope: DataEnvelope): void {
-  window.localStorage.setItem(DATA_STORAGE_KEY, JSON.stringify(envelope));
+  writeItem(DATA_STORAGE_KEY, JSON.stringify(envelope));
+}
+
+/** Local demo HTML documents: page id → the file as uploaded. Unreadable data reads as empty. */
+export function readHtmlSources(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(HTML_STORAGE_KEY) ?? '{}');
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Writes the files and the envelope together: when the envelope does not fit, the old files come back. */
+export function writeEnvelopeWithHtml(envelope: DataEnvelope, sources: Record<string, string>): void {
+  const before = window.localStorage.getItem(HTML_STORAGE_KEY);
+  writeItem(HTML_STORAGE_KEY, JSON.stringify(sources));
+  try {
+    writeEnvelope(envelope);
+  } catch (err) {
+    if (before === null) {
+      window.localStorage.removeItem(HTML_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(HTML_STORAGE_KEY, before);
+    }
+    throw err;
+  }
 }
 
 export function readSessionStorage(): SessionState | null {
@@ -155,6 +199,15 @@ export function readNotesDrawerOpen(): boolean {
 
 export function writeNotesDrawerOpen(notesDrawerOpen: boolean): void {
   writePrefs({ notesDrawerOpen });
+}
+
+export function readLastDocumentId(): string | null {
+  const id = readPrefs().lastDocumentId;
+  return typeof id === 'string' ? id : null;
+}
+
+export function writeLastDocumentId(lastDocumentId: string): void {
+  writePrefs({ lastDocumentId });
 }
 
 /** Unsaved edits kept synchronously so a tab closed mid-save loses nothing (M6). */

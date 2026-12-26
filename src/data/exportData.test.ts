@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { DataEnvelope } from '../types/models';
+import type { Backup, DataEnvelope } from '../types/models';
 import { createSeedData } from './seed';
 import { exportFileName, imageParts, relativeImages, toExportJson, toMarkdownEntries } from './exportData';
 import { parseBackup } from './ownerImport';
+import { zipParts } from '../utils/zip';
 
 const IMG = '00000000-0000-4000-8000-000000000001.webp';
 const at = '2026-12-03T10:00:00.000Z';
@@ -16,8 +17,8 @@ const data: DataEnvelope = {
     { ...base, id: 't1', name: 'Splunk Basics', description: 'About Splunk', color: '#14B8A6', order: 1, visibility: 'link', shareToken: 'SECRET-TOKEN-1' },
   ],
   pages: [
-    { ...base, id: 'p2', topicId: 't1', title: 'Same', contentMd: `![a](media:${IMG})`, order: 2, visibility: 'private' },
-    { ...base, id: 'p1', topicId: 't1', title: 'Same', contentMd: '# Own heading\n\nText', order: 1, visibility: 'link' },
+    { ...base, id: 'p2', topicId: 't1', title: 'Same', contentMd: `![a](media:${IMG})`, order: 2, format: 'markdown', visibility: 'private' },
+    { ...base, id: 'p1', topicId: 't1', title: 'Same', contentMd: '# Own heading\n\nText', order: 1, format: 'markdown', visibility: 'link' },
   ],
   notes: [{ ...base, id: 'n1', title: 'Ideas 学习', contentMd: `See ![x](media:${IMG}).`, tags: ['a', 'b'] }],
   snippets: [
@@ -95,5 +96,32 @@ describe('images export', () => {
 
   it('names files by date', () => {
     expect(exportFileName('images-1', 'zip', new Date(at))).toBe('learning-hub-images-1-2026-12-03.zip');
+  });
+});
+
+describe('HTML documents in the exports', () => {
+  const source = `\uFEFF<!doctype html>\r\n<img src="media:${IMG}"><p>\u{1F600} 学习</p>\r\n`;
+  const withHtml: Backup = {
+    ...data,
+    pages: [...data.pages, { ...base, id: 'p3', topicId: 't1', title: 'My File', contentMd: 'search text', order: 3, visibility: 'private', format: 'html', cover: 'map-2' }],
+    htmlSources: { p3: source },
+  };
+
+  it('writes the file byte for byte as .html, with no title or image rewriting', () => {
+    const entry = toMarkdownEntries(withHtml).find((e) => e.path === 'topics/01-splunk-basics/03-my-file.html');
+    expect(entry?.data).toBe(source);
+    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(zipParts([entry!])[1]);
+    expect(text).toBe(source);
+    expect(toMarkdownEntries(withHtml).some((e) => String(e.data).includes('search text'))).toBe(false);
+  });
+
+  it('refuses to write an export without the file', () => {
+    expect(() => toMarkdownEntries({ ...withHtml, htmlSources: {} })).toThrow('could not be read');
+  });
+
+  it('puts format, cover and file in the JSON', () => {
+    const json = JSON.parse(toExportJson(withHtml)) as Backup;
+    expect(json.pages[2]).toMatchObject({ format: 'html', cover: 'map-2' });
+    expect(json.htmlSources).toEqual({ p3: source });
   });
 });

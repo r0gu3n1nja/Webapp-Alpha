@@ -7,7 +7,9 @@ import type {
   Visibility,
 } from '../types/models';
 
-import type { CreatePageInput, CreateTopicInput } from './store';
+import { isCover } from '../utils/covers';
+import { capSearchText } from './htmlDocuments';
+import type { CreateHtmlPageInput, CreatePageInput, CreateTopicInput } from './store';
 
 export function newTopic(owner: User, input: CreateTopicInput, order: number): Topic {
   const now = new Date().toISOString();
@@ -36,9 +38,22 @@ export function newPage(owner: User, input: CreatePageInput, order: number): Pag
     title: input.title.trim() || 'Untitled page',
     contentMd: input.contentMd ?? '',
     order,
+    format: 'markdown',
+    cover: isCover(input.cover) ? input.cover : undefined,
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** The page of a new HTML document; its file is saved next to it, not in it. */
+export function newHtmlPage(owner: User, input: CreateHtmlPageInput, order: number): Page {
+  const { topicId, title, searchText, cover } = input;
+  return { ...newPage(owner, { topicId, title, contentMd: capSearchText(searchText), cover }, order), format: 'html' };
+}
+
+/** A page from a backup as both stores save it. */
+export function importedPage(page: Page): Page {
+  return page.format === 'html' ? { ...page, contentMd: capSearchText(page.contentMd) } : page;
 }
 
 export interface UpdateTopicPatch {
@@ -142,6 +157,9 @@ export function applyUpdatePage(
   if (!existing) {
     throw new Error('Page not found.');
   }
+  if (existing.format === 'html' && patch.contentMd !== undefined && patch.contentMd !== existing.contentMd) {
+    throw new Error('An HTML document can\'t be edited here. Replace its file instead.');
+  }
 
   const updated: Page = {
     ...existing,
@@ -157,6 +175,24 @@ export function applyUpdatePage(
       ...envelope,
       pages: envelope.pages.map((item) => (item.id === pageId ? updated : item)),
     },
+  };
+}
+
+/** New search text for an HTML document whose file is replaced; title, cover, topic and the rest stay. */
+export function applyReplaceHtmlFile(
+  envelope: DataEnvelope,
+  topicId: string,
+  pageId: string,
+  searchText: string,
+): { nextEnvelope: DataEnvelope; updated: Page } {
+  const existing = envelope.pages.find((item) => item.id === pageId && item.topicId === topicId);
+  if (existing?.format !== 'html') {
+    throw new Error('HTML document not found.');
+  }
+  const updated: Page = { ...existing, contentMd: capSearchText(searchText), updatedAt: new Date().toISOString() };
+  return {
+    updated,
+    nextEnvelope: { ...envelope, pages: envelope.pages.map((item) => (item.id === pageId ? updated : item)) },
   };
 }
 
@@ -214,16 +250,14 @@ export function applyImportMarkdown(
   }
 
   const now = new Date().toISOString();
-  const existingTopicPages = envelope.pages
-    .filter((page) => page.topicId === topicId)
-    .sort((a, b) => a.order - b.order);
-
-  const removedPageIds =
+  // "Replace" replaces the Markdown pages only: HTML documents can't come from a Markdown file.
+  const removedPageIds = new Set(
     input.mode === 'replace'
-      ? new Set(existingTopicPages.map((page) => page.id))
-      : new Set<string>();
-
-  const startOrder = input.mode === 'append' ? existingTopicPages.length : 0;
+      ? envelope.pages.filter((page) => page.topicId === topicId && page.format !== 'html').map((page) => page.id)
+      : [],
+  );
+  const keptPages = envelope.pages.filter((page) => !removedPageIds.has(page.id));
+  const startOrder = keptPages.reduce((max, page) => (page.topicId === topicId ? Math.max(max, page.order) : max), -1) + 1;
 
   const createdPages: Page[] = input.pages.map((entry, index) => ({
     id: crypto.randomUUID(),
@@ -233,14 +267,10 @@ export function applyImportMarkdown(
     title: entry.title.trim() || `Imported page ${index + 1}`,
     contentMd: entry.contentMd,
     order: startOrder + index,
+    format: 'markdown',
     createdAt: now,
     updatedAt: now,
   }));
-
-  const keptPages =
-    input.mode === 'replace'
-      ? envelope.pages.filter((page) => page.topicId !== topicId)
-      : envelope.pages;
 
   const nextTopics = envelope.topics.map((item) => {
     if (item.id !== topicId) {

@@ -23,10 +23,10 @@ function envelope(): DataEnvelope {
       { ...base('t2', 'private', PRIVATE_TOPIC_TOKEN), name: 'PRIVATE-topic', description: 'PRIVATE-d', color: '#DC2626', icon: 'lock', order: 1 },
     ],
     pages: [
-      { ...base('p2', 'link'), topicId: 't1', title: 'LINK-page-2', contentMd: 'b', order: 1 },
-      { ...base('p1', 'link'), topicId: 't1', title: 'LINK-page-1', contentMd: 'a', order: 0 },
-      { ...base('p3', 'private'), topicId: 't1', title: 'PRIVATE-page', contentMd: 'PRIVATE-body', order: 2 },
-      { ...base('p4', 'link'), topicId: 't2', title: 'PRIVATE-page-in-private-topic', contentMd: 'PRIVATE-x', order: 0 },
+      { ...base('p2', 'link'), topicId: 't1', title: 'LINK-page-2', contentMd: 'b', order: 1, format: 'markdown' },
+      { ...base('p1', 'link'), topicId: 't1', title: 'LINK-page-1', contentMd: 'a', order: 0, format: 'markdown' },
+      { ...base('p3', 'private'), topicId: 't1', title: 'PRIVATE-page', contentMd: 'PRIVATE-body', order: 2, format: 'markdown' },
+      { ...base('p4', 'link'), topicId: 't2', title: 'PRIVATE-page-in-private-topic', contentMd: 'PRIVATE-x', order: 0, format: 'markdown' },
     ],
     notes: [
       { ...stamps('n1'), title: 'PRIVATE-note', contentMd: 'PRIVATE-note-body', tags: ['PRIVATE-tag'], topicId: 't1', pageId: 'p1' },
@@ -101,10 +101,10 @@ describe('buildSharedView link text (S1)', () => {
         { ...base(ids.otherTopic, 'link', 'aaaaaaaa-0000-4000-8000-000000000011'), name: 'Other', description: '', color: '#14B8A6', order: 1 },
       ],
       pages: [
-        { ...base(ids.keptPage, 'link'), topicId: ids.topic, title: 'LINK-page', contentMd: corpus, order: 0 },
-        { ...base('fail-page', 'link'), topicId: ids.topic, title: 'LINK-fail', contentMd: sanitizeFailClosed(ids), order: 1 },
-        { ...base(ids.privPage, 'private'), topicId: ids.topic, title: 'PRIVATE-page', contentMd: '', order: 2 },
-        { ...base(ids.otherPage, 'link'), topicId: ids.otherTopic, title: 'Other page', contentMd: '', order: 0 },
+        { ...base(ids.keptPage, 'link'), topicId: ids.topic, title: 'LINK-page', contentMd: corpus, order: 0, format: 'markdown' },
+        { ...base('fail-page', 'link'), topicId: ids.topic, title: 'LINK-fail', contentMd: sanitizeFailClosed(ids), order: 1, format: 'markdown' },
+        { ...base(ids.privPage, 'private'), topicId: ids.topic, title: 'PRIVATE-page', contentMd: '', order: 2, format: 'markdown' },
+        { ...base(ids.otherPage, 'link'), topicId: ids.otherTopic, title: 'Other page', contentMd: '', order: 0, format: 'markdown' },
       ],
       notes: [{ ...stamps(ids.note), title: 'PRIVATE-note', contentMd: '', tags: [] }],
       snippets: [
@@ -159,5 +159,22 @@ describe('buildSharedBoard', () => {
     expect(buildSharedBoard(data, SNIPPET_TOKEN, 'b2')).toBeNull();
     expect(buildSharedBoard(data, 'nope', 'b2')).toBeNull();
     expect(buildSharedBoard(data, TOPIC_TOKEN, 'nope')).toBeNull();
+  });
+});
+
+describe('HTML documents (not shareable before step 5)', () => {
+  it('leaves a link HTML page out of the bundle, and every reference to it', () => {
+    const htmlId = 'bbbbbbbb-0000-4000-8000-000000000001';
+    const data = envelope();
+    data.pages.push({ ...base(htmlId, 'link'), topicId: 't1', title: 'PRIVATE-html', contentMd: 'PRIVATE-search-text', order: 5, format: 'html', cover: 'flow-1' });
+    data.pages[1].contentMd = `See [PRIVATE-html-link](/topics/t1/${htmlId}).`;
+    data.whiteboards.push({ ...base('b5', 'link'), title: 'LINK-board-on-html', scene: {}, topicId: 't1', pageId: htmlId });
+    const view = buildSharedView(data, TOPIC_TOKEN);
+    if (view?.kind !== 'topic') throw new Error('expected a topic view');
+    expect(view.pages.map((p) => p.title)).toEqual(['LINK-page-1', 'LINK-page-2']);
+    expect(view.boards.find((b) => b.id === 'b5')).toEqual({ id: 'b5', title: 'LINK-board-on-html', pageId: null, updatedAt: T0 });
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('PRIVATE-');
+    expect(json).not.toContain(htmlId);
   });
 });

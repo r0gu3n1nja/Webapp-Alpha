@@ -7,10 +7,13 @@ import {
   NotOwnerError,
 } from '../auth/permissions';
 import type {
+  Backup,
   DataEnvelope,
+  DocumentSummary,
   Note,
   NoteAnchor,
   Page,
+  PageFormat,
   Progress,
   SearchResult,
   SharedBoard,
@@ -26,10 +29,13 @@ import type {
   Whiteboard,
 } from '../types/models';
 import {
+  readLastDocumentId,
   readNotesDrawerOpen,
+  writeLastDocumentId,
   writeNotesDrawerOpen,
   writeThemePreference,
 } from './envelope';
+import { assertHtmlSource, capSearchText, requireHtmlSource } from './htmlDocuments';
 import { checkImportImage, MEDIA_MAX_BYTES, MEDIA_NAME, MEDIA_UPLOAD_LIMIT_BYTES, MEDIA_URL_SECONDS, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
@@ -42,6 +48,7 @@ import { searchRowToResult } from './search';
 import type { SearchRow } from './search';
 import { CURRENT_SCHEMA_VERSION } from './seed';
 import type {
+  CreateHtmlPageInput,
   CreateNoteInput,
   CreatePageInput,
   CreateSnippetInput,
@@ -53,6 +60,8 @@ import {
   applyImportMarkdown,
   applyUpdatePage,
   applyUpdateTopic,
+  importedPage,
+  newHtmlPage,
   newPage,
   newTopic,
 } from './topicMutations';
@@ -84,6 +93,8 @@ interface PageRow extends Stamped {
   content_md: string;
   sort_order: number;
   visibility: Visibility;
+  format: PageFormat;
+  cover: string | null;
 }
 interface NoteRow extends Stamped {
   title: string;
@@ -120,6 +131,10 @@ interface ProgressRow {
 const BOARD_LIST_COLUMNS =
   'id, owner_id, title, topic_id, page_id, visibility, share_token, created_at, updated_at';
 
+/** The library never downloads content_md: page text and HTML search text can be large. */
+const DOCUMENT_COLUMNS =
+  'id, owner_id, topic_id, title, sort_order, visibility, format, cover, created_at, updated_at';
+
 const base = (r: Stamped) => ({ id: r.id, ownerId: r.owner_id, createdAt: r.created_at, updatedAt: r.updated_at });
 const opt = (value: string | null) => value ?? undefined;
 
@@ -134,14 +149,16 @@ export const fromRow = {
     visibility: r.visibility,
     shareToken: opt(r.share_token),
   }),
-  page: (r: PageRow): Page => ({
+  document: (r: Omit<PageRow, 'content_md'>): DocumentSummary => ({
     ...base(r),
     topicId: r.topic_id,
     title: r.title,
-    contentMd: r.content_md,
     order: r.sort_order,
     visibility: r.visibility,
+    format: r.format,
+    cover: opt(r.cover),
   }),
+  page: (r: PageRow): Page => ({ ...fromRow.document(r), contentMd: r.content_md }),
   note: (r: NoteRow): Note => ({
     ...base(r),
     title: r.title,
@@ -196,6 +213,8 @@ export const toRow = {
     content_md: p.contentMd,
     sort_order: p.order,
     visibility: p.visibility,
+    format: p.format,
+    cover: p.cover ?? null,
     created_at: p.createdAt,
     updated_at: p.updatedAt,
   }),
@@ -380,6 +399,14 @@ export class SupabaseStore implements DataStore {
     writeNotesDrawerOpen(open);
   }
 
+  async getLastDocumentId(): Promise<string | null> {
+    return readLastDocumentId();
+  }
+
+  async saveLastDocumentId(id: string): Promise<void> {
+    writeLastDocumentId(id);
+  }
+
   // --- Row helpers
 
   private async topicRow(id: string): Promise<Topic | undefined> {
@@ -485,6 +512,17 @@ export class SupabaseStore implements DataStore {
 
   // --- Pages
 
+  async getLibrary(viewer: Viewer): Promise<DocumentSummary[]> {
+    if (!viewer) {
+      return [];
+    }
+    const db = await this.db();
+    const rows = check<Array<Omit<PageRow, 'content_md'>>>(
+      await db.from('pages').select(DOCUMENT_COLUMNS).order('created_at', { ascending: false }).order('sort_order'),
+    );
+    return rows.map(fromRow.document).filter((document) => canView(viewer, document));
+  }
+
   async getPagesByTopic(viewer: Viewer, topicId: string): Promise<Page[]> {
     if (!viewer || !isUuid(topicId)) {
       return [];
@@ -507,21 +545,84 @@ export class SupabaseStore implements DataStore {
     return page && canViewPage(viewer, page, topic) ? page : null;
   }
 
-  async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
-    requireEditable(viewer, await this.topicRow(input.topicId), 'Select a valid topic before adding a page.');
+  /** Checks the topic of a new page and finds the place after its last one. */
+  private async newPageOrder(viewer: Viewer, topicId: string): Promise<number> {
+    requireEditable(viewer, await this.topicRow(topicId), 'Select a valid topic before adding a page.');
     const db = await this.db();
     const last = check<{ sort_order: number }[]>(
       await db
         .from('pages')
         .select('sort_order')
-        .eq('topic_id', input.topicId)
+        .eq('topic_id', topicId)
         .order('sort_order', { ascending: false })
         .limit(1),
     );
-    const page = newPage(requireViewer(viewer), input, (last[0]?.sort_order ?? -1) + 1);
+    return (last[0]?.sort_order ?? -1) + 1;
+  }
+
+  async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
+    const page = newPage(requireViewer(viewer), input, await this.newPageOrder(viewer, input.topicId));
+    const db = await this.db();
     const row = check<PageRow>(await db.from('pages').insert(toRow.page(page)).select().single());
     this.notify();
     return fromRow.page(row);
+  }
+
+  /** One transaction for page and file. Null when the page id already exists (nothing changes then). */
+  private async saveNewHtmlPage(page: Page, source: string): Promise<Page | null> {
+    const db = await this.db();
+    const row = check<PageRow | null>(
+      await db.rpc('save_html_page', { p_page: toRow.page(page), p_source: source, p_replace: false }),
+    );
+    return row?.id ? fromRow.page(row) : null; // a null row can arrive as an object of nulls
+  }
+
+  async createHtmlPage(viewer: Viewer, input: CreateHtmlPageInput): Promise<Page> {
+    const order = await this.newPageOrder(viewer, input.topicId);
+    assertHtmlSource(input.source);
+    const page = await this.saveNewHtmlPage(newHtmlPage(requireViewer(viewer), input, order), input.source);
+    if (!page) {
+      throw new Error('The document was not saved. Try again.');
+    }
+    this.notify();
+    return page;
+  }
+
+  async replaceHtmlFile(
+    viewer: Viewer,
+    topicId: string,
+    pageId: string,
+    input: Pick<CreateHtmlPageInput, 'searchText' | 'source'>,
+  ): Promise<Page> {
+    const existing = requireEditable(viewer, await this.pageRow(topicId, pageId), 'HTML document not found.');
+    if (existing.format !== 'html') {
+      throw new Error('HTML document not found.');
+    }
+    assertHtmlSource(input.source);
+    const db = await this.db();
+    const row = check<PageRow>(
+      await db.rpc('save_html_page', {
+        p_page: { id: pageId, content_md: capSearchText(input.searchText) },
+        p_source: input.source,
+        p_replace: true,
+      }),
+    );
+    this.notify();
+    return fromRow.page(row);
+  }
+
+  /** The file alone; row-level security returns only the Owner's. */
+  private async htmlSource(pageId: string): Promise<string | null> {
+    const db = await this.db();
+    const row = check<{ source: string } | null>(
+      await db.from('page_html').select('source').eq('page_id', pageId).maybeSingle(),
+    );
+    return row?.source ?? null;
+  }
+
+  async getHtmlSource(viewer: Viewer, topicId: string, pageId: string): Promise<string | null> {
+    const page = await this.getPage(viewer, topicId, pageId);
+    return page?.format === 'html' ? this.htmlSource(pageId) : null;
   }
 
   async updatePage(viewer: Viewer, topicId: string, pageId: string, patch: UpdatePagePatch): Promise<Page> {
@@ -569,7 +670,7 @@ export class SupabaseStore implements DataStore {
     );
     // shortcut: delete + insert + description are separate requests, not one transaction.
     if (input.mode === 'replace') {
-      check(await db.from('pages').delete().eq('topic_id', topicId));
+      check(await db.from('pages').delete().eq('topic_id', topicId).eq('format', 'markdown'));
     }
     const rows = createdPages.length
       ? check<PageRow[]>(await db.from('pages').insert(createdPages.map(toRow.page)).select())
@@ -908,9 +1009,15 @@ export class SupabaseStore implements DataStore {
     return data;
   }
 
-  async exportData(viewer: Viewer): Promise<DataEnvelope> {
+  async exportData(viewer: Viewer): Promise<Backup> {
     requireViewer(viewer);
-    return this.loadEnvelope(true);
+    const envelope = await this.loadEnvelope(true);
+    const htmlSources: Record<string, string> = {};
+    // One at a time: a file can be 5 MB.
+    for (const page of envelope.pages.filter((item) => item.format === 'html')) {
+      htmlSources[page.id] = requireHtmlSource(page, await this.htmlSource(page.id));
+    }
+    return { ...envelope, htmlSources };
   }
 
   async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {
@@ -955,19 +1062,20 @@ export class SupabaseStore implements DataStore {
     return check<SharedBoard | null>(await db.rpc('get_shared_board', { p_token: token, p_board_id: boardId }));
   }
 
-  async importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts> {
+  async importBackup(viewer: Viewer, data: Backup): Promise<ImportCounts> {
     requireViewer(viewer);
     const problems = validateBackup(data);
     if (problems.length > 0) {
       throw new Error(`Nothing was imported. Fix these first: ${problems.join('; ')}`);
     }
     const db = await this.db();
+    const htmlPages = data.pages.filter((page) => page.format === 'html');
     // Parents first. Ids and timestamps are kept, so internal links survive; owner_id and
     // share tokens come from the database. Existing ids are skipped, so a failed run can be re-run.
     // shortcut: one request per table chunk, not one transaction; re-running is the recovery.
     const plan: Array<[ImportTable, object[], number, string]> = [
       ['topics', data.topics.map(toRow.topic), 100, 'id'],
-      ['pages', data.pages.map(toRow.page), 100, 'id'],
+      ['pages', data.pages.filter((page) => page.format !== 'html').map(toRow.page), 100, 'id'],
       ['notes', data.notes.map(toRow.note), 100, 'id'],
       ['snippets', data.snippets.map(toRow.snippet), 100, 'id'],
       ['whiteboards', data.whiteboards.map(toRow.board), 1, 'id'], // scenes can be large
@@ -981,6 +1089,13 @@ export class SupabaseStore implements DataStore {
           await db.from(table).upsert(rows.slice(i, i + size), { onConflict, ignoreDuplicates: true }).select(),
         );
         counts[table].added += added.length;
+      }
+      if (table === 'pages') {
+        // Each with its file, and before the notes and boards that may point at it.
+        for (const page of htmlPages) {
+          counts.pages.sent += 1;
+          if (await this.saveNewHtmlPage(importedPage(page), data.htmlSources[page.id])) counts.pages.added += 1;
+        }
       }
     }
     this.notify();

@@ -15,9 +15,10 @@ export function stricterVisibility(a: Visibility, b: Visibility): Visibility {
 /**
  * A page's effective visibility is always the stricter of its parent topic and its own visibility.
  * If a topic is missing or private, the page is effectively private.
+ * An HTML page is always private: no share link includes one until documents get their own (v2 step 5).
  */
 export function getEffectivePageVisibility(page: Page, topic: Topic | undefined): Visibility {
-  if (!topic) {
+  if (!topic || page.format === 'html') {
     return 'private';
   }
   return stricterVisibility(topic.visibility, page.visibility);
@@ -65,12 +66,12 @@ export function canViewByShareToken(item: Base, shareToken: string): boolean {
 }
 
 /**
- * Only the Owner tracks progress, on pages they can view. Anonymous viewers cannot persist progress.
+ * Only the Owner tracks progress, on Markdown pages they can view. Anonymous viewers cannot persist progress.
  */
 export function canTrackProgress(
   viewer: Viewer,
   page: Page,
   topic: Topic | undefined,
 ): boolean {
-  return viewer !== null && canViewPage(viewer, page, topic);
+  return viewer !== null && page.format !== 'html' && canViewPage(viewer, page, topic);
 }

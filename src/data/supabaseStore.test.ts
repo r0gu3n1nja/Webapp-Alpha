@@ -7,6 +7,7 @@ import { NotOwnerError } from '../auth/permissions';
 import { createEmbeddedItem } from '../features/editor/createItem';
 import type { User } from '../types/models';
 import { sanitizeSharedMarkdown } from '../utils/internalLinks';
+import { toExportJson } from './exportData';
 import { MEDIA_NAME, MediaError } from './media';
 import { parseBackup } from './ownerImport';
 import { createSeedData } from './seed';
@@ -417,4 +418,151 @@ describe.skipIf(!isLocal)('SupabaseStore (local stack)', () => {
     expect((await anonDb.rpc('database_size')).error?.code).toBe('42501');
     await store.deleteTopic(owner, topic.id);
   });
+
+  it('saves, replaces, reads, finds and deletes an HTML document; stranger and anon get nothing', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} html`, description: '', color: '#14B8A6', visibility: 'link' });
+    const first = await store.createPage(owner, { topicId: topic.id, title: 'First', cover: 'map-3' });
+    expect(first).toMatchObject({ format: 'markdown', cover: 'map-3' });
+    const source = '\uFEFF<!doctype html>\r\n<p>\u{1F600} caf\u00e9 "quoted" \\u0041</p>\n';
+    const page = await store.createHtmlPage(owner, { topicId: topic.id, title: ' Doc ', searchText: `${run}htmlword`, source, cover: 'flow-1' });
+    expect(page).toMatchObject({ title: 'Doc', format: 'html', cover: 'flow-1', visibility: 'private', order: first.order + 1, contentMd: `${run}htmlword`, ownerId: OWNER_ID });
+    expect(await store.getHtmlSource(owner, topic.id, page.id)).toBe(source);
+    expect(await store.getHtmlSource(owner, topic.id, first.id)).toBeNull();
+    expect((await store.search(owner, `${run}htmlword`)).map((r) => r.id)).toEqual([page.id]);
+
+    const replaced = await store.replaceHtmlFile(owner, topic.id, page.id, { searchText: `${run}newword`, source: '<p>new</p>' });
+    expect(replaced).toMatchObject({ id: page.id, title: 'Doc', cover: 'flow-1', topicId: topic.id, order: page.order, contentMd: `${run}newword`, createdAt: page.createdAt });
+    expect(await store.getHtmlSource(owner, topic.id, page.id)).toBe('<p>new</p>');
+    expect(await store.search(owner, `${run}htmlword`)).toEqual([]);
+    await expect(store.replaceHtmlFile(owner, topic.id, first.id, { searchText: '', source: 'x' })).rejects.toThrow('HTML document not found');
+    await expect(store.updatePage(owner, topic.id, page.id, { contentMd: 'x' })).rejects.toThrow('HTML document');
+    await expect(store.togglePageProgress(owner, topic.id, page.id)).rejects.toThrow();
+    expect((await store.updatePage(owner, topic.id, page.id, { title: 'Renamed' })).format).toBe('html');
+
+    // Set to link in a link topic it still stays out of the share payload.
+    await store.updatePage(owner, topic.id, page.id, { visibility: 'link' });
+    const anon = new SupabaseStore('supabase');
+    const view = await anon.getShared(topic.shareToken!);
+    expect(view?.kind).toBe('topic');
+    expect(JSON.stringify(view)).not.toContain(page.id);
+
+    // The Owner's viewer object on another session: row-level security is what refuses.
+    const strangerStore = new SupabaseStore('supabase');
+    await signInWithPassword(strangerStore, 'stranger@test.local', 'local-only-stranger-password');
+    for (const other of [strangerStore, anon]) {
+      const db = await (other as unknown as { db(): Promise<SupabaseClient> }).db();
+      const rows = await db.from('page_html').select('page_id');
+      expect(rows.data ?? []).toEqual([]);
+      for (const p_replace of [true, false]) {
+        const p_page = { id: p_replace ? page.id : crypto.randomUUID(), topic_id: topic.id, title: 'hijack', content_md: 'hijack' };
+        expect((await db.rpc('save_html_page', { p_page, p_source: 'hijack', p_replace })).error).toBeTruthy();
+      }
+    }
+    expect(await strangerStore.getLibrary(owner)).toEqual([]);
+    expect(await strangerStore.getHtmlSource(owner, topic.id, page.id)).toBeNull();
+    await expect(strangerStore.createHtmlPage(owner, { topicId: topic.id, title: 'x', searchText: '', source: 'x', cover: 'flow-1' })).rejects.toThrow();
+    await expect(strangerStore.replaceHtmlFile(owner, topic.id, page.id, { searchText: '', source: 'hijack' })).rejects.toThrow('HTML document not found');
+    expect(await anon.getLibrary(null)).toEqual([]);
+    expect(await anon.getHtmlSource(null, topic.id, page.id)).toBeNull();
+    await strangerStore.signOut();
+    expect(await store.getHtmlSource(owner, topic.id, page.id)).toBe('<p>new</p>');
+
+    // A Markdown import that replaces the pages keeps the document, before the imported ones.
+    await store.importMarkdownToTopic(owner, topic.id, { mode: 'replace', updateDescription: false, pages: [{ title: 'I1', contentMd: 'one' }] });
+    expect((await store.getPagesByTopic(owner, topic.id)).map((p) => p.title)).toEqual(['Renamed', 'I1']);
+    expect(await store.getHtmlSource(owner, topic.id, page.id)).toBe('<p>new</p>');
+
+    await store.deletePage(owner, topic.id, page.id);
+    expect(await store.getPage(owner, topic.id, page.id)).toBeNull();
+    const ownerDb = await (store as unknown as { db(): Promise<SupabaseClient> }).db();
+    expect((await ownerDb.from('page_html').select('page_id').eq('page_id', page.id)).data).toEqual([]);
+    await store.deleteTopic(owner, topic.id);
+  }, 30_000);
+
+  it('downloads no document contents for the library', async () => {
+    const marker = `${run}contents`;
+    const topic = await store.createTopic(owner, { name: `${run} library`, description: '', color: '#14B8A6', visibility: 'private' });
+    const markdown = await store.createPage(owner, { topicId: topic.id, title: 'Markdown', contentMd: `${marker} body` });
+    const html = await store.createHtmlPage(owner, { topicId: topic.id, title: 'Html', searchText: `${marker} text`, source: `<p>${marker}</p>`, cover: 'grid-2' });
+
+    const bodies: string[] = [];
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (...args) => {
+      const response = await realFetch(...args);
+      bodies.push(await response.clone().text());
+      return response;
+    });
+    let library;
+    try {
+      library = await store.getLibrary(owner);
+      expect(bodies.join('\n')).toContain(html.id); // the responses were seen
+      expect(bodies.join('\n')).not.toContain(marker);
+      bodies.length = 0;
+      await store.getPage(owner, topic.id, markdown.id);
+      expect(bodies.join('\n')).toContain(marker); // and the marker would have been
+    } finally {
+      spy.mockRestore();
+    }
+    const mine = library.filter((document) => document.topicId === topic.id);
+    expect(mine.map((document) => document.id)).toEqual([html.id, markdown.id]); // newest first
+    expect(mine[0]).toMatchObject({ title: 'Html', format: 'html', cover: 'grid-2' });
+    expect(library.some((document) => 'contentMd' in document)).toBe(false);
+    await store.deleteTopic(owner, topic.id);
+  });
+
+  it('exports and imports HTML documents; an existing id is skipped, file included', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} html backup`, description: '', color: '#14B8A6', visibility: 'private' });
+    const source = '\uFEFF<p>\u{1F600}</p>\r\n';
+    const page = await store.createHtmlPage(owner, { topicId: topic.id, title: 'Doc', searchText: 'words', source, cover: 'lines-4' });
+    const markdown = await store.createPage(owner, { topicId: topic.id, title: 'P', contentMd: 'x', cover: 'core-5' });
+    const note = await store.createNote(owner, { title: `${run} on html`, topicId: topic.id, pageId: page.id });
+    const all = await store.exportData(owner);
+    expect(all.htmlSources[page.id]).toBe(source);
+    // Only this test's rows, so the shared fixture database stays as it is.
+    const backup = parseBackup(toExportJson({
+      ...all,
+      topics: all.topics.filter((t) => t.id === topic.id),
+      pages: all.pages.filter((p) => p.topicId === topic.id),
+      notes: all.notes.filter((n) => n.id === note.id),
+      snippets: [], whiteboards: [], progress: [],
+    }));
+
+    await store.replaceHtmlFile(owner, topic.id, page.id, { searchText: 'later', source: 'changed since' });
+    expect((await store.importBackup(owner, backup)).pages).toEqual({ sent: 2, added: 0 });
+    expect(await store.getHtmlSource(owner, topic.id, page.id)).toBe('changed since');
+    expect((await store.getPage(owner, topic.id, page.id))?.contentMd).toBe('later');
+
+    await store.deleteNote(owner, note.id);
+    await store.deleteTopic(owner, topic.id);
+    const counts = await store.importBackup(owner, backup);
+    expect(counts.pages).toEqual({ sent: 2, added: 2 });
+    expect(counts.notes.added).toBe(1);
+    expect(await store.getHtmlSource(owner, topic.id, page.id)).toBe(source);
+    const restored = await store.getPage(owner, topic.id, page.id);
+    expect(restored).toMatchObject({ format: 'html', cover: 'lines-4', contentMd: 'words', order: page.order });
+    expect(Date.parse(restored!.createdAt)).toBe(Date.parse(page.createdAt));
+    expect((await store.getPage(owner, topic.id, markdown.id))?.cover).toBe('core-5');
+    expect((await store.getNote(owner, note.id))?.pageId).toBe(page.id);
+    await store.deleteNote(owner, note.id);
+    await store.deleteTopic(owner, topic.id);
+  }, 30_000);
+
+  it('saves and finds a 4.9 MB file whose text is very dense', async () => {
+    const topic = await store.createTopic(owner, { name: `${run} dense`, description: '', color: '#14B8A6', visibility: 'private' });
+    // Distinct two-character words: uncut, their search index would be far over the 1 MB Postgres allows.
+    const words: string[] = [];
+    for (let i = 0; i < 730_000; i += 1) {
+      words.push(String.fromCharCode(0x4e00 + (i % 20_000), 0x4e00 + Math.floor(i / 20_000)));
+    }
+    const searchText = `${run}dense ${words.join(' ')}`;
+    const source = `<p>${searchText}</p>`;
+    const bytes = new TextEncoder().encode(source).length;
+    expect(bytes).toBeGreaterThan(4.8 * 1024 * 1024);
+    expect(bytes).toBeLessThanOrEqual(5 * 1024 * 1024);
+    const page = await store.createHtmlPage(owner, { topicId: topic.id, title: 'Dense', searchText, source, cover: 'queue-6' });
+    expect(page.contentMd).toHaveLength(200_000);
+    expect((await store.getHtmlSource(owner, topic.id, page.id)) === source).toBe(true); // no 5 MB diff in the log
+    expect((await store.search(owner, `${run}dense`)).map((r) => r.id)).toContain(page.id);
+    await store.deleteTopic(owner, topic.id);
+  }, 60_000);
 });
