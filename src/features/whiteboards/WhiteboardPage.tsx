@@ -14,7 +14,6 @@ import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import type { UpdateWhiteboardPatch } from '../../data/whiteboardMutations';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { THEME_OPTIONS } from '../../types/models';
 import type { Page, Topic, Whiteboard } from '../../types/models';
 import { onPageHide } from '../../utils/pageHide';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
@@ -175,7 +174,6 @@ function BoardScreen({ board, topics, pages, onClose }: { board: Whiteboard; top
 
   const topic = board.topicId ? topics.find((item) => item.id === board.topicId) : undefined;
   const page = board.pageId ? pages.find((item) => item.id === board.pageId) : undefined;
-  const darkCanvas = THEME_OPTIONS.find((option) => option.id === theme)?.polarity !== 'Light';
 
   return (
     <div className={styles.page}>
@@ -320,7 +318,7 @@ function BoardScreen({ board, topics, pages, onClose }: { board: Whiteboard; top
               }
             }}
             viewModeEnabled={!editable}
-            theme={darkCanvas ? 'dark' : 'light'}
+            theme={theme}
             name={board.title}
           />
         </Suspense>

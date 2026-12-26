@@ -8,18 +8,18 @@
 
 /* Reading styles match MarkdownRenderer so the page looks the same while it is edited. */
 .prose {
-  outline: none;
+  max-width: calc(var(--reading-width) + var(--space-6));
   min-height: 12rem;
   padding-left: var(--space-6);
   color: var(--color-text);
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   line-height: var(--leading-relaxed);
   white-space: pre-wrap;
   word-wrap: break-word;
 }
 
 .prose:focus-visible {
-  outline: 2px solid var(--color-accent-border);
+  outline: 2px solid var(--color-accent);
   outline-offset: var(--space-2);
   border-radius: var(--radius-sm);
 }
@@ -49,7 +49,8 @@
 .prose h5,
 .prose h6 {
   font-family: var(--font-heading);
-  font-size: var(--text-lg);
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
   margin: var(--space-4) 0 var(--space-2);
 }
 
@@ -103,7 +104,6 @@
   margin-bottom: 0;
 }
 
-.calloutTip,
 .calloutWarning,
 .calloutAnalogy {
   background-color: var(--color-callout-bg) !important;
@@ -111,6 +111,8 @@
 }
 
 .calloutTip {
+  background-color: var(--color-accent-soft) !important;
+  color: var(--color-text) !important;
   border-left-color: var(--color-accent) !important;
 }
 
@@ -128,7 +130,7 @@
   width: 100%;
   display: block;
   overflow-x: auto;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
 }
 
 .prose th,
@@ -150,7 +152,7 @@
 }
 
 .prose :global(.selectedCell) {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-hover);
 }
 
 /* Task items: the checkbox is the li's ::before box (a click on it toggles; Ctrl/Cmd+Enter too). */
@@ -198,7 +200,7 @@
 .codeBlock {
   margin: var(--space-4) 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
   background-color: var(--color-code-bg);
   overflow: hidden;
 }
@@ -208,9 +210,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
+  min-height: var(--touch-target-min);
+  padding-left: var(--space-3);
   background-color: var(--color-code-header);
-  border-bottom: 1px solid var(--color-border);
+}
+
+.codeBlock :focus-visible {
+  outline-color: var(--color-code-text); /* the accent is too dark on the code surface */
+  outline-offset: -2px;
 }
 
 .codeBlock pre {
@@ -219,7 +226,7 @@
   overflow-x: auto;
   color: var(--color-code-text);
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--text-code);
   line-height: var(--leading-normal);
   white-space: pre;
 }
@@ -231,11 +238,10 @@
 }
 
 .languageSelect {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-code-text);
-  background-color: var(--color-code-button-bg);
-  border: 1px solid var(--color-border);
+  background-color: var(--color-code-header);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   padding: 2px var(--space-2);
 }
@@ -246,10 +252,9 @@
   gap: var(--space-1);
   font-size: var(--text-xs);
   color: var(--color-code-text);
-  background-color: var(--color-code-button-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--space-2);
+  min-height: var(--touch-target-min);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-3);
   cursor: pointer;
 }
 
@@ -271,13 +276,14 @@
 
 .itemBlock .blockAction {
   color: var(--color-text-secondary);
-  background-color: var(--color-surface-elevated);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-quiet-border);
 }
 
 .prose :global(.ProseMirror-selectednode) > .itemBlock,
 .prose :global(.ProseMirror-selectednode).codeBlock {
   outline: 2px solid var(--color-accent-border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
 }
 
 /* Block drag handle (Milkdown BlockProvider positions it next to the hovered block). */
@@ -324,6 +330,9 @@
 }
 
 .slashItem {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -332,8 +341,9 @@
 }
 
 .slashActive {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-hover);
   color: var(--color-text);
+  box-shadow: inset 0 0 0 2px var(--color-accent); /* the fill alone is too faint */
 }
 
 /* A board created from the /whiteboard picker, drawn full-screen over the page. */
@@ -342,13 +352,14 @@
   inset: 0;
   z-index: var(--z-modal);
   padding: var(--space-8) var(--space-6);
+  --fill-height: calc(100dvh - 2 * var(--space-8)); /* no top bar here */
   background-color: var(--color-bg);
   overflow: auto;
 }
 
 /* Inline note highlight: a decoration only, never part of the page Markdown. */
 .noteMark {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-callout-bg);
   border-bottom: 2px solid var(--color-accent-border);
   border-radius: 2px;
   cursor: pointer;

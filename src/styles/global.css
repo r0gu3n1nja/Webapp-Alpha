@@ -10,8 +10,6 @@ body {
   padding: 0;
   min-height: 100%;
   background-color: var(--color-bg);
-  background-image: radial-gradient(var(--color-grid-dot) 1px, transparent 1px);
-  background-size: var(--grid-size) var(--grid-size);
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--text-base);
@@ -20,8 +18,12 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html {
+  scroll-padding-top: var(--sticky-top); /* focused and linked items never stop under the bar */
+}
+
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 h1,
@@ -38,6 +40,8 @@ h1,
 h2,
 h3 {
   font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.02em;
   text-wrap: balance;
   line-height: var(--leading-tight);
   color: var(--color-text);
@@ -63,6 +67,24 @@ button {
   cursor: pointer;
 }
 
+::file-selector-button {
+  min-height: var(--touch-target-min);
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-quiet-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -77,6 +99,7 @@ code,
 pre,
 kbd {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
 }
 
 .tabular-nums {

@@ -12,12 +12,6 @@ export const MEDIA_STORAGE_KEY = 'learning_hub_media';
 /** Saved data exists but can't be parsed or migrated; the app can't continue without recovery. */
 export class StoredDataError extends Error {}
 
-const VALID_THEMES: ReadonlySet<string> = new Set<ThemeMode>([
-  'cyber-lab',
-  'terminal',
-  'blueprint',
-]);
-
 type Stored = Record<string, unknown>;
 
 function list(value: unknown): Stored[] {
@@ -137,7 +131,7 @@ export function writeSessionStorage(session: SessionState): void {
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 }
 
-/** Device preferences in one key; each write merges so theme, sidebar and notes drawer state never overwrite each other. */
+/** Device preferences in one key; each write merges so theme and notes drawer state never overwrite each other. */
 function readPrefs(): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}');
@@ -151,21 +145,8 @@ function writePrefs(patch: Record<string, unknown>): void {
   window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...readPrefs(), ...patch }));
 }
 
-export function readThemePreference(): ThemeMode {
-  const { theme } = readPrefs();
-  return typeof theme === 'string' && VALID_THEMES.has(theme) ? (theme as ThemeMode) : 'cyber-lab';
-}
-
 export function writeThemePreference(theme: ThemeMode): void {
   writePrefs({ theme });
-}
-
-export function readSidebarCollapsed(): boolean {
-  return readPrefs().sidebarCollapsed === true;
-}
-
-export function writeSidebarCollapsed(sidebarCollapsed: boolean): void {
-  writePrefs({ sidebarCollapsed });
 }
 
 export function readNotesDrawerOpen(): boolean {

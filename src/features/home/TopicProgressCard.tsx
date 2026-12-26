@@ -10,16 +10,13 @@ interface TopicProgressCardProps {
 
 export function TopicProgressCard({ summary }: TopicProgressCardProps) {
   const { topic, totalPages, completedPages, currentPage, currentPageNumber } = summary;
-  const href = currentPage
-    ? `/topics/${topic.id}/${currentPage.id}`
-    : `/topics/${topic.id}`;
 
   const percent = totalPages > 0 ? Math.round((completedPages / totalPages) * 100) : 0;
 
   return (
-    <Link to={href} className={styles.card}>
+    <div className={styles.card}>
       <div className={styles.topRow}>
-        <span className={styles.topicTag}>
+        <Link to={`/topics/${topic.id}`} className={`${styles.topicTag} ${currentPage ? '' : styles.cover}`}>
           <span
             className={styles.iconFrame}
             style={{ color: topic.color }}
@@ -28,13 +25,17 @@ export function TopicProgressCard({ summary }: TopicProgressCardProps) {
             <TopicIcon icon={topic.icon} topicName={topic.name} size={15} />
           </span>
           <span className={styles.topicName}>{topic.name}</span>
-        </span>
+        </Link>
         <VisibilityBadge visibility={topic.visibility} />
       </div>
 
-      <p className={styles.pageTitle}>
-        {currentPage ? currentPage.title : 'No pages yet'}
-      </p>
+      {currentPage ? (
+        <Link to={`/topics/${topic.id}/${currentPage.id}`} className={`${styles.pageTitle} ${styles.cover}`}>
+          {currentPage.title}
+        </Link>
+      ) : (
+        <p className={styles.pageTitle}>No pages yet</p>
+      )}
 
       <div className={styles.footer}>
         <div className={styles.progressMeta}>
@@ -60,6 +61,6 @@ export function TopicProgressCard({ summary }: TopicProgressCardProps) {
           />
         </div>
       </div>
-    </Link>
+    </div>
   );
 }

@@ -2,8 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  /* Fill the viewport below the shell's padding so the canvas gets the whole area. */
-  height: calc(100vh - 2 * var(--space-8));
+  height: var(--fill-height);
   min-height: 480px;
 }
 
@@ -18,8 +17,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);
 }
@@ -38,36 +37,26 @@
   font-family: var(--font-heading);
   font-size: var(--text-xl);
   font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--color-text);
 }
 
 .titleInput {
   padding: var(--space-1) var(--space-2);
-  border: 1px solid transparent;
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-control);
-  background: transparent;
-}
-
-.titleInput:hover,
-.titleInput:focus {
-  outline: none;
-  border-color: var(--color-border);
+  background-color: var(--color-surface);
 }
 
 .select {
-  min-height: 32px;
+  min-height: var(--touch-target-min);
   max-width: 220px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
-}
-
-.select:focus {
-  outline: none;
-  border-color: var(--color-accent);
 }
 
 .meta {

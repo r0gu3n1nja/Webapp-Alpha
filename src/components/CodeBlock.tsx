@@ -1,5 +1,6 @@
 import { Check, Copy } from 'lucide-react';
 import { Highlight, Prism, themes } from 'prism-react-renderer';
+import type { PrismTheme } from 'prism-react-renderer';
 import { useState } from 'react';
 import { useToast } from '../context/ToastContext';
 import styles from './CodeBlock.module.css';
@@ -8,6 +9,16 @@ interface CodeBlockProps {
   code: string;
   language?: string;
 }
+
+// Night Owl's comments and faded deletions fall under 4.5:1 on --color-code-bg.
+const CODE_THEME: PrismTheme = {
+  ...themes.nightOwl,
+  styles: [
+    ...themes.nightOwl.styles,
+    { types: ['comment'], style: { color: 'var(--color-code-muted)' } },
+    { types: ['deleted'], style: { color: 'rgb(239, 83, 80)' } },
+  ],
+};
 
 const LANGUAGE_ALIASES: Record<string, string> = {
   sh: 'bash',
@@ -76,7 +87,7 @@ export function CodeBlock({ code, language = 'plaintext' }: CodeBlockProps) {
       </div>
 
       {prismLang ? (
-        <Highlight theme={themes.nightOwl} code={trimmedCode} language={prismLang}>
+        <Highlight theme={CODE_THEME} code={trimmedCode} language={prismLang}>
           {({ tokens, getLineProps, getTokenProps }) => (
             <pre className={styles.pre}>
               <code className={styles.code}>

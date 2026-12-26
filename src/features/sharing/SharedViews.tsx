@@ -13,7 +13,6 @@ import { dataStore } from '../../data/store';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import type { InternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { SharedBoard, SharedTopicView, SharedView } from '../../types/models';
-import { THEME_OPTIONS } from '../../types/models';
 import { resolveSharedHref } from '../../utils/internalLinks';
 import { readScene } from '../whiteboards/sceneAutosave';
 import styles from './SharedViews.module.css';
@@ -125,7 +124,7 @@ function TopicOverview({ view, token }: { view: SharedTopicView; token: string }
                   {board.title}
                 </Link>
                 {board.pageId && (
-                  <Link to={`${base(token)}/pages/${board.pageId}`} className={styles.meta}>
+                  <Link to={`${base(token)}/pages/${board.pageId}`} className={`${styles.meta} ${styles.pageLink}`}>
                     {pageTitle(board.pageId)}
                   </Link>
                 )}
@@ -229,7 +228,6 @@ export function SharedBoardRoute({ view, token }: ViewProps) {
 
 function BoardBody({ board }: { board: SharedBoard }) {
   const { theme } = useTheme();
-  const darkCanvas = THEME_OPTIONS.find((option) => option.id === theme)?.polarity !== 'Light';
   const initialData = useMemo(() => ({ ...readScene<OrderedExcalidrawElement>(board.scene), scrollToContent: true }), [board.scene]);
   return (
     <article className={styles.boardPage}>
@@ -239,7 +237,7 @@ function BoardBody({ board }: { board: SharedBoard }) {
           <WhiteboardCanvas
             initialData={initialData}
             viewModeEnabled
-            theme={darkCanvas ? 'dark' : 'light'}
+            theme={theme}
             name={board.title}
           />
         </Suspense>

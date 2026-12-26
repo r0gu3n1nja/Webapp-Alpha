@@ -1,13 +1,14 @@
-import { ArrowRight, Award, Code2, FilePlus2, FileText, PenTool } from 'lucide-react';
+import { ArrowRight, Award, Code2, FilePlus2, FileText, PenTool, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { isOwner } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
-import { useTheme } from '../../context/ThemeContext';
+import { NewTopicModal } from '../../components/NewTopicModal';
 import { useToast } from '../../context/ToastContext';
 import { dataStore } from '../../data/store';
+import type { AsyncResourceState } from '../../hooks/useAsyncResource';
 import { useHomeData } from '../../hooks/useHomeData';
 import { formatRelativeTime } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
@@ -19,12 +20,12 @@ type QuickActionKind = 'page' | 'note' | 'snippet' | 'whiteboard';
 
 export function HomePage() {
   const { effectiveViewer } = useAuth();
-  const { theme } = useTheme();
-  const { data, loading, error, reload } = useHomeData();
+  const { topics, notes, snippets, reloadAll } = useHomeData();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [creating, setCreating] = useState<QuickActionKind | null>(null);
+  const [newTopicOpen, setNewTopicOpen] = useState(false);
   const viewerIsOwner = isOwner(effectiveViewer);
 
   const handleQuickCreate = async (kind: QuickActionKind) => {
@@ -35,7 +36,7 @@ export function HomePage() {
     try {
       setCreating(kind);
       if (kind === 'page') {
-        const firstTopic = data?.topicSummaries[0]?.topic;
+        const firstTopic = topics.data?.[0]?.topic;
         if (!firstTopic) {
           showToast('Create a topic first before adding a page.', 'error');
           return;
@@ -75,7 +76,7 @@ export function HomePage() {
     }
   };
 
-  if (loading && !data) {
+  if (topics.loading && !topics.data) {
     return (
       <div className={styles.page}>
         <div className={styles.loadingBlock} role="status">
@@ -85,15 +86,15 @@ export function HomePage() {
     );
   }
 
-  if (error) {
+  if (topics.error) {
     return (
       <div className={styles.page}>
         <EmptyState
           tone="error"
           title="Unable to load Home"
-          description={error}
+          description={topics.error}
           action={
-            <Button variant="secondary" onClick={() => void reload()}>
+            <Button variant="secondary" onClick={reloadAll}>
               Retry
             </Button>
           }
@@ -102,29 +103,24 @@ export function HomePage() {
     );
   }
 
-  const topicSummaries = data?.topicSummaries ?? [];
-  const recentNotes = data?.recentNotes ?? [];
-  const recentSnippets = data?.recentSnippets ?? [];
-  const visibleTopicsById = data?.visibleTopicsById ?? {};
+  const topicSummaries = topics.data ?? [];
+  const recentNotes = notes.data ?? [];
+  const recentSnippets = snippets.data ?? [];
+  // Only the topics the active viewer can access, so inaccessible topic titles never leak.
+  const visibleTopicsById = new Map(topicSummaries.map(({ topic }) => [topic.id, topic]));
   const studyRank = computeStudyRank(topicSummaries);
-  const handleSlug = (effectiveViewer?.name ?? 'learner')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+  const newTopicButton = viewerIsOwner ? (
+    <Button variant="secondary" onClick={() => setNewTopicOpen(true)}>
+      <Plus size={15} aria-hidden="true" />
+      <span>New topic</span>
+    </Button>
+  ) : null;
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.heroTop}>
           <div className={styles.greetingBlock}>
-            {theme === 'terminal' ? (
-              <p className={styles.terminalPrompt}>
-                <span>{handleSlug || 'learner'}@learning-hub</span>
-                <span className={styles.promptSymbol} aria-hidden="true">
-                  ~ $
-                </span>
-              </p>
-            ) : null}
             <h1 className={styles.heading}>
               Welcome back, {effectiveViewer?.name ?? 'Learner'}
             </h1>
@@ -187,11 +183,12 @@ export function HomePage() {
         ) : null}
       </header>
 
-      <section className={styles.section} aria-labelledby="continue-learning-heading">
+      <section className={styles.section} aria-labelledby="topics-heading">
         <div className={styles.sectionHeader}>
-          <h2 id="continue-learning-heading" className={styles.sectionTitle}>
-            Continue learning
+          <h2 id="topics-heading" className={styles.sectionTitle}>
+            Topics
           </h2>
+          {topicSummaries.length > 0 ? newTopicButton : null}
         </div>
 
         {topicSummaries.length === 0 ? (
@@ -199,9 +196,10 @@ export function HomePage() {
             title="No topics available"
             description={
               viewerIsOwner
-                ? 'Use "+ New topic" in the sidebar to start organizing your study material.'
+                ? 'Create a topic to start organizing your study material.'
                 : 'No topics have been shared with you yet.'
             }
+            action={newTopicButton}
           />
         ) : (
           <div className={styles.topicGrid}>
@@ -224,12 +222,14 @@ export function HomePage() {
             </Link>
           </div>
 
-          {recentNotes.length === 0 ? (
+          {notes.error || (notes.loading && !notes.data) ? (
+            <PanelStatus resource={notes} />
+          ) : recentNotes.length === 0 ? (
             <p className={styles.panelEmpty}>No accessible notes yet.</p>
           ) : (
             <ul className={styles.itemList}>
               {recentNotes.map((note) => {
-                const linkedTopic = note.topicId ? visibleTopicsById[note.topicId] : undefined;
+                const linkedTopic = note.topicId ? visibleTopicsById.get(note.topicId) : undefined;
                 return (
                   <li key={note.id} className={styles.itemRow}>
                     <Link to={`/notes/${note.id}`} className={styles.itemLink}>
@@ -269,13 +269,15 @@ export function HomePage() {
             </Link>
           </div>
 
-          {recentSnippets.length === 0 ? (
+          {snippets.error || (snippets.loading && !snippets.data) ? (
+            <PanelStatus resource={snippets} />
+          ) : recentSnippets.length === 0 ? (
             <p className={styles.panelEmpty}>No accessible snippets yet.</p>
           ) : (
             <ul className={styles.itemList}>
               {recentSnippets.map((snippet) => {
                 const linkedTopic = snippet.topicId
-                  ? visibleTopicsById[snippet.topicId]
+                  ? visibleTopicsById.get(snippet.topicId)
                   : undefined;
                 return (
                   <li key={snippet.id} className={styles.itemRow}>
@@ -307,6 +309,37 @@ export function HomePage() {
           )}
         </section>
       </div>
+
+      {viewerIsOwner ? (
+        <NewTopicModal
+          open={newTopicOpen}
+          onClose={() => setNewTopicOpen(false)}
+          onCreated={(topic) => {
+            navigate(`/topics/${topic.id}`);
+            // The opener goes away with this screen.
+            document.getElementById('main')?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** A panel that has nothing to list yet: still loading, or failed with its own Retry. */
+function PanelStatus({ resource }: { resource: AsyncResourceState<unknown> }) {
+  if (!resource.error) {
+    return (
+      <p className={styles.panelEmpty} role="status">
+        Loading…
+      </p>
+    );
+  }
+  return (
+    <div className={styles.panelError}>
+      <p role="alert">{resource.error}</p>
+      <Button variant="secondary" size="sm" onClick={() => void resource.reload()}>
+        Retry
+      </Button>
     </div>
   );
 }

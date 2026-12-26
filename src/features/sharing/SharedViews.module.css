@@ -22,14 +22,15 @@
 
 .title {
   margin: 0;
-  font-family: var(--font-heading);
   font-size: var(--text-2xl);
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
 .description {
   margin: var(--space-2) 0 0;
   color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .sectionTitle {
@@ -60,6 +61,8 @@
   gap: var(--space-1);
   min-height: var(--touch-target-min);
   color: var(--color-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .itemLink:hover,
@@ -78,6 +81,12 @@
   color: var(--color-text-muted);
 }
 
+.pageLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+}
+
 .reader {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -93,8 +102,12 @@
 }
 
 .topicLink {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
 }
 
 .prevNext {
@@ -121,7 +134,7 @@
 
 @media (max-width: 900px) {
   .reader {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
 }

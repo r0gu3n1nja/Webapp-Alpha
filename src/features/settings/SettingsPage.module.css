@@ -13,8 +13,6 @@
 
 .heading {
   font-size: var(--text-2xl);
-  font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
 .subheading {
@@ -41,91 +39,11 @@
 
 .cardTitle {
   font-size: var(--text-md);
-  font-weight: 600;
 }
 
 .cardDescription {
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
-}
-
-.themeGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.themeCard {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg);
-  text-align: left;
-  transition:
-    border-color var(--transition-fast),
-    background-color var(--transition-fast),
-    transform var(--transition-fast);
-}
-
-.themeCard:hover {
-  border-color: var(--color-border-strong);
-  transform: translateY(-1px);
-}
-
-.themeCardActive {
-  border-color: var(--color-accent-border);
-  background-color: var(--color-accent-soft);
-}
-
-.themeCardTop {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.swatchBar {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.swatchDot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1px solid var(--color-border-strong);
-}
-
-.polarityLabel {
-  font-size: var(--text-xs);
-  font-family: var(--font-mono);
-  color: var(--color-text-muted);
-}
-
-.activeCheck {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--color-accent);
-  font-weight: 600;
-}
-
-.themeName {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.themeDescription {
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-normal);
 }
 
 .actionRow {
@@ -175,26 +93,20 @@
   gap: var(--space-2);
 }
 
-@media (max-width: 700px) {
-  .themeGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .meter {
   appearance: none;
   width: 100%;
   height: 10px;
   border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: var(--color-subtle);
+  background: var(--color-border);
   overflow: hidden;
 }
 
 .meter::-webkit-meter-bar {
   border: none;
   border-radius: 999px;
-  background: var(--color-subtle);
+  background: var(--color-border);
 }
 
 .meter::-webkit-meter-optimum-value {

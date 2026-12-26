@@ -116,7 +116,8 @@ export function MarkdownImportModal({
             accept=".md,.markdown,.txt,text/markdown,text/plain"
             className="sr-only"
             onChange={handleFileChange}
-            aria-label="Upload Markdown file"
+            tabIndex={-1}
+            aria-hidden="true"
           />
           <Button
             variant="secondary"

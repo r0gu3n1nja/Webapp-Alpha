@@ -369,6 +369,9 @@ export function keepsStructure(editor: Editor, markdown: string): boolean {
   });
 }
 
+/** Keeps the caret clear of the pinned top bar (68px, --topbar-height) when the page scrolls to it. */
+const CARET_MARGIN = { top: 76, right: 5, bottom: 5, left: 5 };
+
 export function createEditor(setup: EditorSetup): Promise<Editor> {
   return Editor.make()
     .config((ctx) => {
@@ -377,6 +380,8 @@ export function createEditor(setup: EditorSetup): Promise<Editor> {
       ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, ...markdownStyle, handlers: { ...options.handlers, ...markdownStyle.handlers } }));
       ctx.update(editorViewOptionsCtx, (options) => ({
         ...options,
+        scrollMargin: CARET_MARGIN,
+        scrollThreshold: CARET_MARGIN,
         attributes: { class: styles.prose, role: 'textbox', 'aria-multiline': 'true', 'aria-label': setup.ariaLabel, spellcheck: 'true' },
       }));
       ctx.set(block.key, {

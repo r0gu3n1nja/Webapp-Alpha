@@ -116,7 +116,9 @@ Never cut: validation at trust boundaries, error handling that prevents data los
 
 ## 4. Project
 Learning Hub. Spec: docs/SPEC.md (follow its Project constraints and Zero-cost sections). Current state and decisions: docs/ARCHITECTURE.md.
+v2 work follows docs/V2.md, which wins over SPEC.md on look, navigation and the document library; SPEC.md still wins on security, permissions, data and zero cost.
 
 ## 5. Git workflow
 - Never push to main, merge into main, force-push or delete branches.
 - Work only on feature branches and open PRs. Only I merge into main.
+- v2 PRs target `revamp`.

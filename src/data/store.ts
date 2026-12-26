@@ -31,14 +31,11 @@ import {
   readLocalMedia,
   readSessionStorage,
   readNotesDrawerOpen,
-  readSidebarCollapsed,
-  readThemePreference,
   writeEnvelope,
   writeLocalMedia,
   writeSessionStorage,
   StoredDataError,
   writeNotesDrawerOpen,
-  writeSidebarCollapsed,
   writeThemePreference,
 } from './envelope';
 import { validateBackup } from './ownerImport';
@@ -138,11 +135,7 @@ export interface DataStore {
   /** Local: signs in the demo Owner. Supabase: emails a magic link; the session starts when it is opened. */
   signIn(email?: string): Promise<void>;
   signOut(): Promise<void>;
-  getTheme(): Promise<ThemeMode>;
   saveTheme(theme: ThemeMode): Promise<void>;
-  /** Device preference: the desktop sidebar shows as an icon rail. */
-  getSidebarCollapsed(): Promise<boolean>;
-  saveSidebarCollapsed(collapsed: boolean): Promise<void>;
   /** The page notes drawer, per device (closed until opened). */
   getNotesDrawerOpen(): Promise<boolean>;
   saveNotesDrawerOpen(open: boolean): Promise<void>;
@@ -326,20 +319,8 @@ export class LocalStorageStore implements DataStore {
     writeSessionStorage({ userId: null });
   }
 
-  async getTheme(): Promise<ThemeMode> {
-    return readThemePreference();
-  }
-
   async saveTheme(theme: ThemeMode): Promise<void> {
     writeThemePreference(theme);
-  }
-
-  async getSidebarCollapsed(): Promise<boolean> {
-    return readSidebarCollapsed();
-  }
-
-  async saveSidebarCollapsed(collapsed: boolean): Promise<void> {
-    writeSidebarCollapsed(collapsed);
   }
 
   async getNotesDrawerOpen(): Promise<boolean> {

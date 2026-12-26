@@ -14,9 +14,9 @@ import { TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { callCommand, replaceAll } from '@milkdown/kit/utils';
 import { BookmarkPlus } from 'lucide-react';
-import { Suspense, lazy, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { ItemEmbed } from '../../components/ItemEmbed';
 import type { EmbedSource } from '../../components/ItemEmbed';
@@ -29,6 +29,7 @@ import type { InternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import type { ItemBlock, ItemBlockKind } from '../../utils/itemBlock';
 import { SNIPPET_LANGUAGES, normalizeSnippetLanguage } from '../../utils/snippetLanguages';
 import { NoteInsertImageModal } from '../notes/NoteInsertImageModal';
+import { BoardOverlay } from './BoardOverlay';
 import { createEmbeddedItem } from './createItem';
 import { ItemPickerModal, PageTitleModal } from './EditorModals';
 import type { PickerItem } from './EditorModals';
@@ -37,8 +38,6 @@ import { createEditor, itemBlockType, keepsStructure } from './milkdownSetup';
 import type { PortalHost, SlashState } from './milkdownSetup';
 import { setNotes } from './notesPlugin';
 import type { NoteAnnotations } from './notesPlugin';
-
-const WhiteboardPage = lazy(() => import('../whiteboards/WhiteboardPage').then((m) => ({ default: m.WhiteboardPage })));
 
 export interface MarkdownEditorHandle {
   /** Replaces the whole document as one undoable step; false (and nothing changes) if the editor can't keep it. */
@@ -500,24 +499,17 @@ export default function MarkdownEditor({
         inTopic={!!topicId}
       />
 
-      {drawing
-        ? createPortal(
-            <div className={styles.boardOverlay} role="dialog" aria-modal="true" aria-label="Draw on the new whiteboard">
-              <Suspense fallback={<p role="status">Loading whiteboard…</p>}>
-                <WhiteboardPage
-                  boardId={drawing}
-                  onClose={() => {
-                    setDrawing(null);
-                    if (editorRef.current) {
-                      view(editorRef.current).focus();
-                    }
-                  }}
-                />
-              </Suspense>
-            </div>,
-            document.body,
-          )
-        : null}
+      {drawing ? (
+        <BoardOverlay
+          boardId={drawing}
+          onClose={() => {
+            flushSync(() => setDrawing(null)); // the page is inert, so not focusable, until the overlay is gone
+            if (editorRef.current) {
+              view(editorRef.current).focus();
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

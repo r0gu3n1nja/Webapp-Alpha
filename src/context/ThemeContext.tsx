@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { dataStore } from '../data/store';
 import type { ThemeMode } from '../types/models';
@@ -11,37 +11,23 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+// The data-theme attribute is the source of truth: public/theme.js sets it before first paint
+// and again when the device's light/dark setting changes.
+function subscribeToTheme(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
+function readTheme(): ThemeMode {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>('cyber-lab');
+  const theme = useSyncExternalStore(subscribeToTheme, readTheme);
   const { showToast } = useToast();
 
-  useEffect(() => {
-    let active = true;
-    dataStore
-      .getTheme()
-      .then((savedTheme) => {
-        if (active) {
-          setThemeState(savedTheme);
-          document.documentElement.setAttribute('data-theme', savedTheme);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          document.documentElement.setAttribute('data-theme', 'cyber-lab');
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
-
   const setTheme = useCallback((nextTheme: ThemeMode) => {
-    setThemeState(nextTheme);
     document.documentElement.setAttribute('data-theme', nextTheme);
     dataStore.saveTheme(nextTheme).catch((err: unknown) => {
       showToast(
