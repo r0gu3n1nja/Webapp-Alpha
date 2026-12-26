@@ -73,6 +73,12 @@ describe('owner import validation', () => {
     const read = (htmlSources?: unknown) => () => parseBackup(JSON.stringify({ ...html, htmlSources }));
     for (const missing of [undefined, null, {}, 'x', { [P]: 1 }]) expect(read(missing)).toThrow(/HTML file is missing/);
     expect(read({ [P]: 'a\0b' })).toThrow(/null character/);
+    expect(read({ [P]: 'a\ud83d b' })).toThrow(/broken character/);
+    expect(read({ [P]: '\u{1F600}' })).not.toThrow();
+    for (const field of ['title', 'contentMd']) {
+      const pages = [{ ...html.pages[0], [field]: 'a\ude00' }];
+      expect(() => parseBackup(JSON.stringify({ ...raw, pages, htmlSources: { [P]: 'x' } }))).toThrow(/title or search text contains a broken character/);
+    }
     const limit = 5 * 1024 * 1024;
     expect(read({ [P]: 'é'.repeat(limit / 2) })).not.toThrow(); // two bytes each
     expect(read({ [P]: `${'é'.repeat(limit / 2)}x` })).toThrow(/larger than 5 MB/);

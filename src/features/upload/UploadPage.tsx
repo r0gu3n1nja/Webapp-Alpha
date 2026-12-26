@@ -166,7 +166,7 @@ function ChooseStep({ headingRef, onFile }: { headingRef: HeadingRef; onFile: (f
         <Button variant="primary" onClick={() => inputRef.current?.click()}>
           {reading ? 'Reading…' : 'Choose a file'}
         </Button>
-        <p className={styles.muted}>Up to 5 MB. HTML files should have their images and fonts built in.</p>
+        <p className={styles.muted}>Markdown up to 1 MB, HTML up to 5 MB. HTML files should have their images and fonts built in.</p>
       </div>
       {error ? (
         <p className={styles.error} role="alert">
@@ -214,11 +214,12 @@ function CheckStep({ file, headingRef, onSaved, onBack }: CheckStepProps) {
   const [newTopicOpen, setNewTopicOpen] = useState(false);
   const [missing, setMissing] = useState({ title: false, topic: false });
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ message: string } | null>(null); // an object, so the same message twice counts as new
   const savingRef = useRef(false); // a second click can come before the buttons are disabled
   const titleRef = useRef<HTMLInputElement>(null);
   const topicsRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
+  const saveErrorRef = useRef<HTMLParagraphElement>(null);
 
   const topicId = picked ?? topics?.find((topic) => topic.id === searchParams.get('topic'))?.id;
 
@@ -227,10 +228,12 @@ function CheckStep({ file, headingRef, onSaved, onBack }: CheckStepProps) {
     setMissing((prev) => ({ ...prev, topic: false }));
   };
 
-  // The button lost the focus when it was disabled.
+  // The button may have lost the focus when it was disabled, and the message pushes it down.
   useEffect(() => {
     if (saveError) {
       saveRef.current?.focus();
+      saveErrorRef.current?.scrollIntoView({ block: 'nearest' });
+      saveRef.current?.scrollIntoView({ block: 'nearest' });
     }
   }, [saveError]);
 
@@ -271,7 +274,7 @@ function CheckStep({ file, headingRef, onSaved, onBack }: CheckStepProps) {
             }),
       );
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'The document was not saved. Try again.');
+      setSaveError({ message: err instanceof Error ? err.message : 'The document was not saved. Try again.' });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -309,7 +312,12 @@ function CheckStep({ file, headingRef, onSaved, onBack }: CheckStepProps) {
                 type="text"
                 className={styles.titleInput}
                 value={title}
-                onChange={(event) => setTitle(event.target.value)}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  if (event.target.value.trim()) {
+                    setMissing((prev) => ({ ...prev, title: false }));
+                  }
+                }}
                 maxLength={TITLE_MAX_CHARS}
                 required
                 aria-invalid={missing.title}
@@ -359,8 +367,8 @@ function CheckStep({ file, headingRef, onSaved, onBack }: CheckStepProps) {
             </div>
 
             {saveError ? (
-              <p className={styles.error} role="alert">
-                {saveError}
+              <p ref={saveErrorRef} className={styles.error} role="alert">
+                {saveError.message}
               </p>
             ) : null}
 

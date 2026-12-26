@@ -20,10 +20,18 @@ export function capSearchText(text: string): string {
   return text.slice(0, end);
 }
 
+/** What a Postgres text can't hold: a null character, or half of a surrogate pair. */
+const UNSTORABLE = /[\0\p{Surrogate}]/u;
+
+export function isStorableText(text: string): boolean {
+  return !UNSTORABLE.test(text);
+}
+
 /** Why the database would refuse this file, or null when it is fine. */
 export function htmlSourceProblem(source: unknown): string | null {
   if (typeof source !== 'string') return 'its HTML file is missing';
   if (source.includes('\0')) return 'its HTML file contains a null character';
+  if (!isStorableText(source)) return 'its HTML file contains a broken character';
   if (new TextEncoder().encode(source).length > HTML_MAX_BYTES) return 'its HTML file is larger than 5 MB';
   return null;
 }

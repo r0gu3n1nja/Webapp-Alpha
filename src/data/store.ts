@@ -263,8 +263,9 @@ const LOCAL_MEDIA_CAP_CHARS = 3_000_000;
 /** Local demo cap on HTML files (characters, all documents together), for the same reason. */
 const LOCAL_HTML_CAP_CHARS = 1_500_000;
 
-function assertHtmlFits(sources: Record<string, string>): void {
-  if (Object.values(sources).reduce((sum, source) => sum + source.length, 0) > LOCAL_HTML_CAP_CHARS) {
+/** Files kept after recovering unreadable data have no page, so nobody could delete them: they don't count. */
+function assertHtmlFits({ pages }: DataEnvelope, sources: Record<string, string>): void {
+  if (pages.reduce((sum, page) => sum + (sources[page.id]?.length ?? 0), 0) > LOCAL_HTML_CAP_CHARS) {
     throw new Error(
       "This browser demo keeps about 1.5 MB of HTML files in all, and this file doesn't fit. Delete an HTML document, or use a smaller file.",
     );
@@ -493,8 +494,9 @@ export class LocalStorageStore implements DataStore {
     assertHtmlSource(input.source);
     const page = newHtmlPage(owner, input, order);
     const sources = { ...readHtmlSources(), [page.id]: input.source };
-    assertHtmlFits(sources);
-    writeEnvelopeWithHtml({ ...envelope, pages: [...envelope.pages, page] }, sources);
+    const next = { ...envelope, pages: [...envelope.pages, page] };
+    assertHtmlFits(next, sources);
+    writeEnvelopeWithHtml(next, sources);
     this.notify();
     return page;
   }
@@ -509,7 +511,7 @@ export class LocalStorageStore implements DataStore {
     assertHtmlSource(input.source);
     const { nextEnvelope, updated } = applyReplaceHtmlFile(readEnvelope(), topicId, pageId, input.searchText);
     const sources = { ...readHtmlSources(), [pageId]: input.source };
-    assertHtmlFits(sources);
+    assertHtmlFits(nextEnvelope, sources);
     writeEnvelopeWithHtml(nextEnvelope, sources);
     this.notify();
     return updated;
@@ -847,7 +849,7 @@ export class LocalStorageStore implements DataStore {
     const freshHtml = data.pages.filter((page) => page.format === 'html' && !known.has(page.id));
     if (freshHtml.length > 0) {
       const sources = { ...readHtmlSources(), ...Object.fromEntries(freshHtml.map((page) => [page.id, data.htmlSources[page.id]])) };
-      assertHtmlFits(sources);
+      assertHtmlFits(next, sources);
       writeEnvelopeWithHtml(next, sources);
     } else {
       writeEnvelope(next);

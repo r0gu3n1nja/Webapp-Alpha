@@ -1,7 +1,7 @@
 import type { Backup, DataEnvelope } from '../types/models';
 import { TOPIC_ICON_OPTIONS } from '../types/models';
 import { migrateEnvelope } from './envelope';
-import { htmlSourceProblem } from './htmlDocuments';
+import { htmlSourceProblem, isStorableText } from './htmlDocuments';
 
 export type ImportTable = 'topics' | 'pages' | 'notes' | 'snippets' | 'whiteboards' | 'progress';
 export type ImportCounts = Record<ImportTable, { sent: number; added: number }>;
@@ -54,6 +54,7 @@ export function validateBackup(data: DataEnvelope & Partial<Backup>): string[] {
     if (p.format === 'html') {
       const problem = htmlSourceProblem(data.htmlSources?.[p.id]);
       if (problem) add(`Page ${p.id}: ${problem}`);
+      if (![p.title, p.contentMd].every(isStorableText)) add(`Page ${p.id}: its title or search text contains a broken character`);
     }
   }
   for (const n of data.notes) {

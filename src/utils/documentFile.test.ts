@@ -138,7 +138,15 @@ describe('HTML that loads from elsewhere', () => {
     ['fonts', "<style>@font-face{font-family:x;src:url('a.woff2') format('woff2')}</style>"],
     ['fonts', '<link rel="preload" as="font" href="a.woff2">'],
     ['scripts, styles and fonts', '<script src="a.js"></script><link rel="stylesheet" href="a.css"><style>@font-face{src:url(a.woff)}</style>'],
+    ['images', '<p style="background: url() , url(a.png)">'],
+    ['images', '<img srcset="about:blank 1x, b.png 2x">'],
   ])('%s: %s', async (what, source) => expect(await warnings(source)).toEqual(loads(what)));
+
+  it.each([
+    '<style>a{background:url()} b{background:url( )} c{background:url("")} d{background:url(\'\')} @import ""; @import url();</style>',
+    '<style>a{background:url(about:blank)} b{background:url("about:blank")}</style>',
+    '<iframe src="about:blank"></iframe><img src=" About:blank" srcset="about:blank 1x">',
+  ])('says nothing about an empty address or about:blank: %s', async (source) => expect(await warnings(source)).toEqual([]));
 
   it('says nothing about a self-contained file', async () => {
     expect(

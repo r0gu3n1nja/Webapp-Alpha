@@ -25,6 +25,7 @@ const md = () => new File([MD], 'notes.md');
 const HTML = '<title>Report</title><script src="https://x.y/a.js"></script><p>Hello</p><p>there</p>';
 const topics = [{ id: 't1', name: 'Cribl' }, { id: 't2', name: 'Splunk' }];
 
+const scrolled = vi.fn(function (this: Element) {});
 let root: Root;
 let host: HTMLDivElement;
 let notify: () => void;
@@ -73,6 +74,7 @@ const cover = () => host.querySelector('form svg')!.outerHTML;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  Element.prototype.scrollIntoView = scrolled; // jsdom has none
   store.subscribe.mockImplementation((listener: () => void) => {
     notify = listener;
     return () => {};
@@ -203,6 +205,11 @@ it('asks for a title', async () => {
   expect(alerts()).toEqual(['Enter a title.']);
   expect(document.activeElement).toBe(titleInput());
   expect(store.createPage).not.toHaveBeenCalled();
+  await type(titleInput(), '   ');
+  expect(alerts()).toEqual(['Enter a title.']);
+  await type(titleInput(), 'N');
+  expect(alerts()).toEqual([]);
+  expect(titleInput().getAttribute('aria-invalid')).toBe('false');
 });
 
 it('chooses a new topic once it is created', async () => {
@@ -236,6 +243,18 @@ it('keeps everything when saving fails, and saves on the next try', async () => 
   await click('Add to library');
   expect(h1().textContent).toBe('Mine is in your library');
   expect(store.createPage.mock.calls[1]).toEqual(store.createPage.mock.calls[0]);
+});
+
+it('brings the message and the button into view after every failed save, the same message included', async () => {
+  await render('/upload?topic=t1');
+  await choose(md());
+  store.createPage.mockRejectedValue(new Error('Full'));
+  for (let i = 0; i < 2; i += 1) {
+    scrolled.mockClear();
+    await click('Add to library');
+    expect(scrolled.mock.contexts).toEqual([host.querySelector('[role="alert"]'), button('Add to library')]);
+    expect(document.activeElement).toBe(button('Add to library'));
+  }
 });
 
 it('saves once on a double click, with the buttons disabled meanwhile', async () => {

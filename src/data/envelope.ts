@@ -105,7 +105,7 @@ export function readEnvelope(): DataEnvelope {
 export function backUpAndReseed(): void {
   const raw = window.localStorage.getItem(DATA_STORAGE_KEY);
   if (raw !== null) {
-    window.localStorage.setItem(DATA_BACKUP_STORAGE_KEY, raw);
+    writeItem(DATA_BACKUP_STORAGE_KEY, raw);
   }
   writeEnvelope(createSeedData());
 }

@@ -51,9 +51,9 @@ export function newHtmlPage(owner: User, input: CreateHtmlPageInput, order: numb
   return { ...newPage(owner, { topicId, title, contentMd: capSearchText(searchText), cover }, order), format: 'html' };
 }
 
-/** A page from a backup as both stores save it. */
+/** A page from a backup as both stores save it. An HTML document stays private until v2 step 5. */
 export function importedPage(page: Page): Page {
-  return page.format === 'html' ? { ...page, contentMd: capSearchText(page.contentMd) } : page;
+  return page.format === 'html' ? { ...page, visibility: 'private', contentMd: capSearchText(page.contentMd) } : page;
 }
 
 export interface UpdateTopicPatch {

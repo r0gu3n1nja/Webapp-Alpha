@@ -265,10 +265,9 @@ function readHtml(text: string): Contents {
   };
 }
 
-/** Anything but a data: URL, a place in the same file, or nothing. Only the first characters matter. */
+/** Anything but a data: or about: URL, a place in the same file, or nothing. Only the first characters matter. */
 function isExternal(url: string | null): boolean {
-  const start = (url ?? '').trimStart().slice(0, 5).toLowerCase();
-  return start !== '' && start !== 'data:' && !start.startsWith('#');
+  return !/^(?:$|#|data:|about:)/i.test((url ?? '').trimStart().slice(0, 6));
 }
 
 function findExternal(element: Element, found: Set<Kind>): void {
@@ -339,7 +338,7 @@ function hasExternalCandidate(srcset: string): boolean {
       i += 1;
       continue;
     }
-    if (isExternal(srcset.slice(i, i + 5))) return true;
+    if (isExternal(srcset.slice(i, i + 6))) return true;
     space.lastIndex = i;
     const end = space.exec(srcset);
     if (!end) return false;
@@ -390,7 +389,8 @@ function findExternalCss(css: string, found: Set<Kind>): void {
       const quoted = isUrl && /["']/.test(css[token.lastIndex] ?? '');
       const quote = isUrl ? css[token.lastIndex] : name;
       if (quoted) token.lastIndex += 1;
-      if ((isUrl || wasImported) && isExternal(css.slice(token.lastIndex, token.lastIndex + 300))) {
+      const value = css.slice(token.lastIndex, token.lastIndex + 300).split(isUrl && !quoted ? ')' : quote, 1)[0];
+      if ((isUrl || wasImported) && isExternal(value)) {
         found.add(wasImported ? 'styles' : fontFace ? 'fonts' : 'images');
       }
       if (quoted || !isUrl) skipString(quote);

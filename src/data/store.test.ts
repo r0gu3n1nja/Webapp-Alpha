@@ -668,6 +668,26 @@ describe('documents (local demo)', () => {
     expect(readHtmlSources()).toEqual({ [page.id]: SOURCE });
   });
 
+  it('does not count files left without a page against the limit, and keeps them', async () => {
+    const old = await addHtml((await newTopic()).id, 'a'.repeat(1_400_000));
+    storage.set(DATA_STORAGE_KEY, '{not json');
+    await store.recoverUnreadableData();
+    const topic = await newTopic();
+    const page = await addHtml(topic.id, 'b'.repeat(200_000));
+    await store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: '', source: 'c'.repeat(200_000) });
+    expect(Object.keys(readHtmlSources())).toEqual([old.id, page.id]);
+    await expect(addHtml(topic.id, 'd'.repeat(1_300_001))).rejects.toThrow('about 1.5 MB');
+    fillStorage(HTML_STORAGE_KEY);
+    await expect(addHtml(topic.id)).rejects.toThrow('The demo storage in this browser is full. Nothing was saved.');
+  });
+
+  it('gives a plain message when there is no room to back up unreadable data', async () => {
+    storage.set(DATA_STORAGE_KEY, '{not json');
+    fillStorage(DATA_BACKUP_STORAGE_KEY);
+    await expect(store.recoverUnreadableData()).rejects.toThrow('storage in this browser is full');
+    expect(storage.get(DATA_STORAGE_KEY)).toBe('{not json');
+  });
+
   it('refuses files over 1,500,000 characters in all and changes nothing', async () => {
     const topic = await newTopic();
     const page = await addHtml(topic.id, 'a'.repeat(1_000_000));
@@ -725,6 +745,18 @@ describe('documents (local demo)', () => {
     expect(await store.getPage(OWNER, topic.id, page.id)).toEqual(page);
     expect((await store.getPage(OWNER, topic.id, markdown.id))?.cover).toBe('queue-6');
     expect(await store.getHtmlSource(OWNER, topic.id, page.id)).toBe(SOURCE);
+  });
+
+  it('imports an HTML document as private, and leaves a shared Markdown page shared', async () => {
+    const topic = await newTopic();
+    const html = await addHtml(topic.id);
+    const markdown = await store.createPage(OWNER, { topicId: topic.id, title: 'P', visibility: 'link' });
+    const backup = await store.exportData(OWNER);
+    backup.pages = backup.pages.map((page) => ({ ...page, visibility: 'link' }));
+    storage.clear();
+    await store.importBackup(OWNER, backup);
+    expect((await store.getPage(OWNER, topic.id, html.id))?.visibility).toBe('private');
+    expect((await store.getPage(OWNER, topic.id, markdown.id))?.visibility).toBe('link');
   });
 
   it('imports nothing when the files or the page data do not fit', async () => {
