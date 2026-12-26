@@ -102,3 +102,9 @@ describe('top bar menu', () => {
     expect(isClosed()).toBe(true);
   });
 });
+
+it('links to the upload screen by name, also when only the icon shows', async () => {
+  const upload = host.querySelector<HTMLAnchorElement>('a[aria-label="Upload"]')!;
+  await click(upload);
+  expect(host.querySelector('output')?.textContent).toBe('/upload');
+});

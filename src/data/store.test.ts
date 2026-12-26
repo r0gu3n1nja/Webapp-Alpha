@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { User } from '../types/models';
-import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, PREFS_STORAGE_KEY, migrateEnvelope, readEnvelope } from './envelope';
+import type { Page, User } from '../types/models';
+import { DATA_BACKUP_STORAGE_KEY, DATA_STORAGE_KEY, HTML_STORAGE_KEY, PREFS_STORAGE_KEY, migrateEnvelope, readEnvelope, readHtmlSources } from './envelope';
 import { toExportJson } from './exportData';
 import { parseBackup } from './ownerImport';
 import { SEED_OWNER_ID } from './seed';
@@ -135,7 +135,7 @@ describe('share tokens are owner-only', () => {
       ...(await store.getNotes(STRANGER)),
       ...(await store.getSnippets(STRANGER)),
       ...(await store.getWhiteboards(STRANGER)),
-      ...(await store.getTopicProgressSummaries(STRANGER)).flatMap((s) => [s.topic, ...(s.currentPage ? [s.currentPage] : [])]),
+      ...(await store.getLibrary(STRANGER)),
     ];
     // Link-only model: a signed-in non-owner sees nothing at all, tokens included.
     expect(records).toEqual([]);
@@ -563,5 +563,231 @@ describe('import (local demo)', () => {
     await expect(store.importMedia(OWNER, NAME, webpBytes(2 * 1024 * 1024 + 1))).rejects.toThrow('larger than 2 MB');
     await expect(store.importMedia(null, NAME, webpBytes())).rejects.toThrow();
     expect(await store.listMedia(OWNER)).toEqual([]);
+  });
+});
+
+describe('documents (local demo)', () => {
+  const SOURCE = '\uFEFF<!doctype html>\r\n<title>T</title>\r\n<p>\u{1F600} caf\u00e9</p>\n';
+  const newTopic = (name = 'Docs') => store.createTopic(OWNER, { name, description: '', color: '#14B8A6', visibility: 'link' });
+  const addHtml = (topicId: string, source = SOURCE, title = 'Doc'): Promise<Page> =>
+    store.createHtmlPage(OWNER, { topicId, title, searchText: 'visible words', source, cover: 'flow-1' });
+
+  /** Makes writes to one key fail the way a full browser does. */
+  function fillStorage(failingKey: string) {
+    window.localStorage.setItem = (key, value) => {
+      if (key === failingKey) throw new DOMException('full', 'QuotaExceededError');
+      storage.set(key, value);
+    };
+  }
+
+  it('lists the Owner\'s documents newest first, without contents', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const topic = await newTopic();
+      vi.setSystemTime(Date.now() + 60_000);
+      const page = await store.createPage(OWNER, { topicId: topic.id, title: 'P', contentMd: 'MARKER', cover: 'map-2' });
+      vi.setSystemTime(Date.now() + 60_000);
+      const html = await addHtml(topic.id);
+      const library = await store.getLibrary(OWNER);
+      expect(library.slice(0, 2)).toMatchObject([
+        { id: html.id, format: 'html', cover: 'flow-1', topicId: topic.id },
+        { id: page.id, format: 'markdown', cover: 'map-2' },
+      ]);
+      expect(library).toHaveLength(readEnvelope().pages.length);
+      expect(library.some((document) => 'contentMd' in document)).toBe(false);
+      expect(await store.getLibrary(STRANGER)).toEqual([]);
+      expect(await store.getLibrary(null)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('creates an HTML document: private, last in its topic, file kept exactly and apart', async () => {
+    const topic = await newTopic();
+    const first = await store.createPage(OWNER, { topicId: topic.id, title: 'P' });
+    expect(first.format).toBe('markdown');
+    const page = await addHtml(topic.id);
+    expect(page).toMatchObject({ format: 'html', visibility: 'private', order: first.order + 1, contentMd: 'visible words', cover: 'flow-1' });
+    expect(await store.getHtmlSource(OWNER, topic.id, page.id)).toBe(SOURCE);
+    expect(storage.get(DATA_STORAGE_KEY)).not.toContain('<!doctype');
+    for (const viewer of [STRANGER, null]) {
+      expect(await store.getHtmlSource(viewer, topic.id, page.id)).toBeNull();
+      await expect(store.createHtmlPage(viewer, { topicId: topic.id, title: 'x', searchText: '', source: 'x', cover: 'flow-1' })).rejects.toThrow();
+      await expect(store.replaceHtmlFile(viewer, topic.id, page.id, { searchText: '', source: 'x' })).rejects.toThrow();
+    }
+    expect(await store.getHtmlSource(OWNER, 'other-topic', page.id)).toBeNull();
+    expect(await store.getHtmlSource(OWNER, topic.id, first.id)).toBeNull();
+    await expect(addHtml(topic.id, 'a\0b')).rejects.toThrow('null character');
+    await expect(addHtml('missing')).rejects.toThrow('valid topic');
+  });
+
+  it('caps the search text at 200,000 characters without halving an emoji', async () => {
+    const topic = await newTopic();
+    const searchText = `${'a'.repeat(199_999)}\u{1F600}b`;
+    const page = await store.createHtmlPage(OWNER, { topicId: topic.id, title: 'T', searchText, source: 'x', cover: 'flow-1' });
+    expect(page.contentMd === `${'a'.repeat(199_999)}\u{1F600}`).toBe(true);
+    const replaced = await store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: 'b'.repeat(200_001), source: 'y' });
+    expect(replaced.contentMd).toHaveLength(200_000);
+  });
+
+  it('replaces the file and search text only', async () => {
+    const topic = await newTopic();
+    const page = await addHtml(topic.id);
+    const updated = await store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: 'new words', source: '<p>new</p>' });
+    expect(updated).toEqual({ ...page, contentMd: 'new words', updatedAt: expect.any(String) });
+    expect(await store.getHtmlSource(OWNER, topic.id, page.id)).toBe('<p>new</p>');
+    const markdown = await store.createPage(OWNER, { topicId: topic.id, title: 'P' });
+    await expect(store.replaceHtmlFile(OWNER, topic.id, markdown.id, { searchText: '', source: 'x' })).rejects.toThrow('HTML document not found');
+    expect(readHtmlSources()).toEqual({ [page.id]: '<p>new</p>' });
+  });
+
+  it('can be renamed, but its search text is not editable and it has no progress', async () => {
+    const topic = await newTopic();
+    const page = await addHtml(topic.id);
+    expect((await store.updatePage(OWNER, topic.id, page.id, { title: 'New' })).title).toBe('New');
+    await expect(store.updatePage(OWNER, topic.id, page.id, { contentMd: 'x' })).rejects.toThrow('HTML document');
+    await expect(store.togglePageProgress(OWNER, topic.id, page.id)).rejects.toThrow();
+    expect(readEnvelope().progress.some((entry) => entry.pageId === page.id)).toBe(false);
+  });
+
+  it('removes the file with its page, its topic, or a reset, and leaves other files', async () => {
+    const [one, two] = [await newTopic('one'), await newTopic('two')];
+    const [a, b, c] = [await addHtml(one.id, 'a'), await addHtml(one.id, 'b'), await addHtml(two.id, 'c')];
+    await store.deletePage(OWNER, one.id, a.id);
+    expect(readHtmlSources()).toEqual({ [b.id]: 'b', [c.id]: 'c' });
+    await store.deleteTopic(OWNER, one.id);
+    expect(readHtmlSources()).toEqual({ [c.id]: 'c' });
+    await store.resetDemoData(OWNER);
+    expect(readHtmlSources()).toEqual({});
+  });
+
+  it('keeps the files when unreadable data is recovered', async () => {
+    const page = await addHtml((await newTopic()).id);
+    storage.set(DATA_STORAGE_KEY, '{not json');
+    await store.recoverUnreadableData();
+    expect(readHtmlSources()).toEqual({ [page.id]: SOURCE });
+  });
+
+  it('does not count files left without a page against the limit, and keeps them', async () => {
+    const old = await addHtml((await newTopic()).id, 'a'.repeat(1_400_000));
+    storage.set(DATA_STORAGE_KEY, '{not json');
+    await store.recoverUnreadableData();
+    const topic = await newTopic();
+    const page = await addHtml(topic.id, 'b'.repeat(200_000));
+    await store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: '', source: 'c'.repeat(200_000) });
+    expect(Object.keys(readHtmlSources())).toEqual([old.id, page.id]);
+    await expect(addHtml(topic.id, 'd'.repeat(1_300_001))).rejects.toThrow('about 1.5 MB');
+    fillStorage(HTML_STORAGE_KEY);
+    await expect(addHtml(topic.id)).rejects.toThrow('The demo storage in this browser is full. Nothing was saved.');
+  });
+
+  it('gives a plain message when there is no room to back up unreadable data', async () => {
+    storage.set(DATA_STORAGE_KEY, '{not json');
+    fillStorage(DATA_BACKUP_STORAGE_KEY);
+    await expect(store.recoverUnreadableData()).rejects.toThrow('storage in this browser is full');
+    expect(storage.get(DATA_STORAGE_KEY)).toBe('{not json');
+  });
+
+  it('refuses files over 1,500,000 characters in all and changes nothing', async () => {
+    const topic = await newTopic();
+    const page = await addHtml(topic.id, 'a'.repeat(1_000_000));
+    const before = new Map(storage);
+    await expect(addHtml(topic.id, 'b'.repeat(500_001))).rejects.toThrow('about 1.5 MB');
+    await expect(store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: '', source: 'c'.repeat(1_500_001) })).rejects.toThrow('about 1.5 MB');
+    expect([...storage].every(([key, value]) => before.get(key) === value)).toBe(true);
+    await addHtml(topic.id, 'b'.repeat(500_000));
+  });
+
+  it('puts the old files back when the page data does not fit, with a plain message', async () => {
+    const topic = await newTopic();
+    const before = new Map(storage);
+    fillStorage(DATA_STORAGE_KEY);
+    await expect(addHtml(topic.id)).rejects.toThrow('storage in this browser is full');
+    expect(storage).toEqual(before); // no key left behind for the first document either
+
+    window.localStorage.setItem = (key, value) => void storage.set(key, value);
+    const page = await addHtml(topic.id);
+    const saved = new Map(storage);
+    fillStorage(DATA_STORAGE_KEY);
+    await expect(store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: 'x', source: 'x' })).rejects.toThrow('is full');
+    await expect(store.deletePage(OWNER, topic.id, page.id)).rejects.toThrow('is full');
+    fillStorage(HTML_STORAGE_KEY);
+    await expect(addHtml(topic.id)).rejects.toThrow('is full');
+    expect(storage).toEqual(saved);
+  });
+
+  it('keeps HTML documents when a Markdown import replaces the pages', async () => {
+    const topic = await newTopic();
+    const old = await store.createPage(OWNER, { topicId: topic.id, title: 'Old' });
+    const html = await addHtml(topic.id);
+    const imported = await store.importMarkdownToTopic(OWNER, topic.id, {
+      mode: 'replace', updateDescription: false, pages: [{ title: 'I1', contentMd: '' }, { title: 'I2', contentMd: '' }],
+    });
+    const pages = await store.getPagesByTopic(OWNER, topic.id);
+    expect(pages.map((p) => p.title)).toEqual(['Doc', 'I1', 'I2']);
+    expect(imported.every((p) => p.format === 'markdown')).toBe(true);
+    expect(pages.some((p) => p.id === old.id)).toBe(false);
+    expect(await store.getHtmlSource(OWNER, topic.id, html.id)).toBe(SOURCE);
+  });
+
+  it('exports and imports format, cover and file unchanged; existing documents are skipped', async () => {
+    const topic = await newTopic();
+    const page = await addHtml(topic.id);
+    const markdown = await store.createPage(OWNER, { topicId: topic.id, title: 'P', contentMd: 'x', cover: 'queue-6' });
+    const backup = parseBackup(toExportJson(await store.exportData(OWNER)));
+
+    await store.replaceHtmlFile(OWNER, topic.id, page.id, { searchText: '', source: 'changed since' });
+    expect((await store.importBackup(OWNER, backup)).pages.added).toBe(0);
+    expect(await store.getHtmlSource(OWNER, topic.id, page.id)).toBe('changed since');
+
+    storage.clear();
+    await store.importBackup(OWNER, backup);
+    expect(await store.getPage(OWNER, topic.id, page.id)).toEqual(page);
+    expect((await store.getPage(OWNER, topic.id, markdown.id))?.cover).toBe('queue-6');
+    expect(await store.getHtmlSource(OWNER, topic.id, page.id)).toBe(SOURCE);
+  });
+
+  it('imports an HTML document as private, and leaves a shared Markdown page shared', async () => {
+    const topic = await newTopic();
+    const html = await addHtml(topic.id);
+    const markdown = await store.createPage(OWNER, { topicId: topic.id, title: 'P', visibility: 'link' });
+    const backup = await store.exportData(OWNER);
+    backup.pages = backup.pages.map((page) => ({ ...page, visibility: 'link' }));
+    storage.clear();
+    await store.importBackup(OWNER, backup);
+    expect((await store.getPage(OWNER, topic.id, html.id))?.visibility).toBe('private');
+    expect((await store.getPage(OWNER, topic.id, markdown.id))?.visibility).toBe('link');
+  });
+
+  it('imports nothing when the files or the page data do not fit', async () => {
+    const topic = await newTopic();
+    await addHtml(topic.id, 'a'.repeat(800_000));
+    const backup = await store.exportData(OWNER);
+    storage.clear();
+    await addHtml((await newTopic()).id, 'b'.repeat(800_000));
+    const before = new Map(storage);
+    await expect(store.importBackup(OWNER, backup)).rejects.toThrow('about 1.5 MB');
+    expect(storage).toEqual(before);
+
+    const small = { ...backup, htmlSources: Object.fromEntries(Object.keys(backup.htmlSources).map((id) => [id, 'small'])) };
+    fillStorage(DATA_STORAGE_KEY);
+    await expect(store.importBackup(OWNER, small)).rejects.toThrow('is full');
+    expect(storage).toEqual(before);
+  });
+
+  it('refuses to export when a file can\'t be read', async () => {
+    await addHtml((await newTopic()).id);
+    storage.set(HTML_STORAGE_KEY, '{not json');
+    await expect(store.exportData(OWNER)).rejects.toThrow('could not be read');
+  });
+
+  it('remembers the last opened document next to the other device prefs', async () => {
+    expect(await store.getLastDocumentId()).toBeNull();
+    await store.saveNotesDrawerOpen(true);
+    await store.saveLastDocumentId('doc-1');
+    expect(await store.getLastDocumentId()).toBe('doc-1');
+    expect(await store.getNotesDrawerOpen()).toBe(true);
+    storage.set(PREFS_STORAGE_KEY, JSON.stringify({ lastDocumentId: 5 }));
+    expect(await store.getLastDocumentId()).toBeNull();
   });
 });

@@ -51,6 +51,40 @@ describe('owner import validation', () => {
     expect(() => parseBackup(JSON.stringify(bad))).toThrow(/linked page belongs to another topic/);
   });
 
+  it('reads v1 and v2 files from before HTML documents: Markdown pages, no files', () => {
+    for (const schemaVersion of [1, 2]) {
+      const data = parseBackup(JSON.stringify({ ...backup(), schemaVersion }));
+      expect(data.pages.map((p) => [p.format, p.cover])).toEqual([['markdown', undefined]]);
+      expect(data.htmlSources).toEqual({});
+    }
+  });
+
+  it('drops an unknown format or cover', () => {
+    const raw = backup();
+    const pages = [{ ...raw.pages[0], format: 'pdf', cover: 'wave-9' }];
+    expect(parseBackup(JSON.stringify({ ...raw, pages })).pages[0]).toMatchObject({ format: 'markdown' });
+    expect('cover' in parseBackup(JSON.stringify({ ...raw, pages })).pages[0]).toBe(false);
+    expect(parseBackup(JSON.stringify({ ...raw, pages: [{ ...pages[0], cover: 'grid-6' }] })).pages[0].cover).toBe('grid-6');
+  });
+
+  it('wants a valid file for every HTML page and ignores a file without one', () => {
+    const raw = backup();
+    const html = { ...raw, pages: [{ ...raw.pages[0], format: 'html' }] };
+    const read = (htmlSources?: unknown) => () => parseBackup(JSON.stringify({ ...html, htmlSources }));
+    for (const missing of [undefined, null, {}, 'x', { [P]: 1 }]) expect(read(missing)).toThrow(/HTML file is missing/);
+    expect(read({ [P]: 'a\0b' })).toThrow(/null character/);
+    expect(read({ [P]: 'a\ud83d b' })).toThrow(/broken character/);
+    expect(read({ [P]: '\u{1F600}' })).not.toThrow();
+    for (const field of ['title', 'contentMd']) {
+      const pages = [{ ...html.pages[0], [field]: 'a\ude00' }];
+      expect(() => parseBackup(JSON.stringify({ ...raw, pages, htmlSources: { [P]: 'x' } }))).toThrow(/title or search text contains a broken character/);
+    }
+    const limit = 5 * 1024 * 1024;
+    expect(read({ [P]: 'é'.repeat(limit / 2) })).not.toThrow(); // two bytes each
+    expect(read({ [P]: `${'é'.repeat(limit / 2)}x` })).toThrow(/larger than 5 MB/);
+    expect(() => parseBackup(JSON.stringify({ ...raw, htmlSources: { [P]: 1, other: 'x' } }))).not.toThrow();
+  });
+
   it('rejects text that is not a backup', () => {
     expect(() => parseBackup('{oops')).toThrow(/not a Learning Hub backup/);
     expect(() => parseBackup(JSON.stringify({ schemaVersion: 99 }))).toThrow(/not a Learning Hub backup/);

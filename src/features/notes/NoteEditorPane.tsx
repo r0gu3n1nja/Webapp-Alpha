@@ -10,7 +10,7 @@ import { useToast } from '../../context/ToastContext';
 import { saveWithDraft, takeDraft } from '../../data/drafts';
 import { dataStore } from '../../data/store';
 import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
-import type { Note, Page, Topic } from '../../types/models';
+import type { DocumentSummary, Note, Topic } from '../../types/models';
 import { formatShortDate } from '../../utils/dates';
 import { UNAVAILABLE_ITEM_LABEL } from '../../utils/unavailableItem';
 import { normalizeSnippetLanguage } from '../../utils/snippetLanguages';
@@ -22,8 +22,8 @@ interface NoteEditorPaneProps {
   note: Note;
   topics: Topic[];
   topicsById: Map<string, Topic>;
-  pagesByTopicId: Map<string, Page[]>;
-  pagesById: Map<string, Page>;
+  pagesByTopicId: Map<string, DocumentSummary[]>;
+  pagesById: Map<string, DocumentSummary>;
   editable: boolean;
   onDeleted: (deletedId: string) => void;
 }
@@ -290,7 +290,10 @@ export function NoteEditorPane({
 
   const linkedTopic = note.topicId ? topicsById.get(note.topicId) : undefined;
   const linkedPage = note.pageId ? pagesById.get(note.pageId) : undefined;
-  const availablePages = note.topicId ? pagesByTopicId.get(note.topicId) ?? [] : [];
+  // HTML documents can't have notes yet; an existing link stays visible.
+  const availablePages = (note.topicId ? pagesByTopicId.get(note.topicId) ?? [] : []).filter(
+    (page) => page.format !== 'html' || page.id === note.pageId,
+  );
 
   if (!editable) {
     return (

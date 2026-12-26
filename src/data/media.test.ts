@@ -5,7 +5,7 @@ import { batchMediaUrls, extractMediaNames, findUnusedMedia, isMediaShared, MEDI
 const N = (i: number, ext = 'webp') => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}.${ext}`;
 const base = { ownerId: 'o', createdAt: '', updatedAt: '' };
 const topic = (id: string, visibility: Topic['visibility']): Topic => ({ ...base, id, visibility, name: id, description: '', color: '#000000', order: 0 });
-const page = (id: string, topicId: string, visibility: Page['visibility'], contentMd: string): Page => ({ ...base, id, topicId, visibility, title: id, contentMd, order: 0 });
+const page = (id: string, topicId: string, visibility: Page['visibility'], contentMd: string): Page => ({ ...base, id, topicId, visibility, title: id, contentMd, order: 0, format: 'markdown' });
 const snippet = (id: string, visibility: Snippet['visibility'], description: string): Snippet => ({ ...base, id, visibility, title: id, language: 'bash', code: '', description, tags: [] });
 const note = (id: string, contentMd: string): Note => ({ ...base, id, title: id, contentMd, tags: [] });
 const img = (i: number, ext?: string) => `![x](${mediaSrc(N(i, ext))})`;
@@ -39,6 +39,10 @@ describe('isMediaShared (twin of private.media_is_shared)', () => {
     [6, false, 'private snippet'],
   ])('file %i → %s (%s)', (i, expected) => {
     expect(isMediaShared(N(i), data)).toBe(expected);
+  });
+  it('does not count an HTML page, whatever its search text says', () => {
+    const html: Page = { ...page('p4', 'lt', 'link', img(7)), format: 'html' };
+    expect(isMediaShared(N(7), { ...data, pages: [html] })).toBe(false);
   });
   it('refuses malformed names', () => {
     expect(isMediaShared('', data)).toBe(false);

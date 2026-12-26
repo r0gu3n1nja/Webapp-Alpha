@@ -1,6 +1,7 @@
-import type { DataEnvelope } from '../types/models';
+import type { Backup, DataEnvelope } from '../types/models';
 import { TOPIC_ICON_OPTIONS } from '../types/models';
 import { migrateEnvelope } from './envelope';
+import { htmlSourceProblem, isStorableText } from './htmlDocuments';
 
 export type ImportTable = 'topics' | 'pages' | 'notes' | 'snippets' | 'whiteboards' | 'progress';
 export type ImportCounts = Record<ImportTable, { sent: number; added: number }>;
@@ -17,7 +18,7 @@ const isTags = (value: unknown) => Array.isArray(value) && value.every(isText);
  * Checks a local backup against the database constraints before anything is written,
  * so an import never stops halfway on bad data. Returns readable problems (empty = OK).
  */
-export function validateBackup(data: DataEnvelope): string[] {
+export function validateBackup(data: DataEnvelope & Partial<Backup>): string[] {
   const problems: string[] = [];
   const add = (message: string) => {
     if (problems.length < MAX_PROBLEMS) problems.push(message);
@@ -50,6 +51,11 @@ export function validateBackup(data: DataEnvelope): string[] {
     if (!topicIds.has(p.topicId)) add(`Page ${p.id}: its topic ${p.topicId} is not in the file`);
     if (!isText(p.title) || !isText(p.contentMd)) add(`Page ${p.id}: title or content missing`);
     if (typeof p.order !== 'number') add(`Page ${p.id}: order missing`);
+    if (p.format === 'html') {
+      const problem = htmlSourceProblem(data.htmlSources?.[p.id]);
+      if (problem) add(`Page ${p.id}: ${problem}`);
+      if (![p.title, p.contentMd].every(isStorableText)) add(`Page ${p.id}: its title or search text contains a broken character`);
+    }
   }
   for (const n of data.notes) {
     common('Note', n);
@@ -74,11 +80,14 @@ export function validateBackup(data: DataEnvelope): string[] {
   return problems;
 }
 
-/** Reads the text of a `learning_hub_data` backup (schema v1 or v2) and validates it. */
-export function parseBackup(text: string): DataEnvelope {
-  let data: DataEnvelope;
+/** Reads the text of a `learning_hub_data` backup (schema v1 or v2) or an export and validates it. */
+export function parseBackup(text: string): Backup {
+  let data: Backup;
   try {
-    data = migrateEnvelope(JSON.parse(text));
+    const raw = JSON.parse(text) as Partial<Backup> | null;
+    const sources = raw?.htmlSources;
+    // Files from before HTML documents have none; a malformed value fails below when a page needs it.
+    data = { ...migrateEnvelope(raw), htmlSources: typeof sources === 'object' && sources !== null ? sources : {} };
   } catch (err) {
     throw new Error(`This file is not a Learning Hub backup (${err instanceof Error ? err.message : 'unreadable'}).`);
   }

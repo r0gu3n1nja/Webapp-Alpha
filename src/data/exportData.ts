@@ -1,5 +1,6 @@
-import type { DataEnvelope, Snippet, Whiteboard } from '../types/models';
+import type { Backup, DataEnvelope, Snippet, Whiteboard } from '../types/models';
 import type { ZipEntry } from '../utils/zip';
+import { requireHtmlSource } from './htmlDocuments';
 import type { MediaFile } from './media';
 
 /** One images zip stays below this, so a phone can build it in memory. */
@@ -12,7 +13,7 @@ export const exportFileName = (what: string, ext: string, now = new Date()) =>
   `learning-hub-${what}-${now.toISOString().slice(0, 10)}.${ext}`;
 
 /**
- * The full backup as JSON: the same envelope the import reads, plus `exportedAt`.
+ * The full backup as JSON: what the import reads (HTML files included), plus `exportedAt`.
  * Share tokens are left out (a leaked file must not open anything); an import issues new ones.
  */
 export function toExportJson(data: DataEnvelope, now = new Date()): string {
@@ -31,7 +32,7 @@ export function toExportJson(data: DataEnvelope, now = new Date()): string {
   );
 }
 
-function slug(text: string): string {
+export function slug(text: string): string {
   const s = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
   return s || 'untitled';
 }
@@ -85,9 +86,9 @@ function uniquePaths() {
 
 /**
  * Markdown export: topics/<NN>-<topic>/<NN>-<page>.md, notes/*.md, snippets/*.md and
- * boards/*.excalidraw. Image references point at images/, which the images export holds.
+ * boards/*.excalidraw. An HTML document is written as <NN>-<title>.html, exactly as uploaded. Image references point at images/, which the images export holds.
  */
-export function toMarkdownEntries(data: DataEnvelope): ZipEntry[] {
+export function toMarkdownEntries(data: DataEnvelope & Partial<Backup>): ZipEntry[] {
   const path = uniquePaths();
   const entries: ZipEntry[] = [];
   const add = (file: string, text: string) => entries.push({ path: file, data: relativeImages(text, file) });
@@ -99,7 +100,14 @@ export function toMarkdownEntries(data: DataEnvelope): ZipEntry[] {
     data.pages
       .filter((page) => page.topicId === topic.id)
       .sort((a, b) => a.order - b.order)
-      .forEach((page, p) => add(path(dir, `${pad(p)}-${slug(page.title)}`, '.md'), withTitle(page.title, page.contentMd)));
+      .forEach((page, p) => {
+        const name = `${pad(p)}-${slug(page.title)}`;
+        if (page.format === 'html') {
+          entries.push({ path: path(dir, name, '.html'), data: requireHtmlSource(page, data.htmlSources?.[page.id]) });
+        } else {
+          add(path(dir, name, '.md'), withTitle(page.title, page.contentMd));
+        }
+      });
   });
   for (const note of data.notes) {
     const tags = note.tags.length ? `Tags: ${note.tags.join(', ')}\n\n` : '';

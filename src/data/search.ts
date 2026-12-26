@@ -1,5 +1,6 @@
 import { canEdit } from '../auth/permissions';
 import type { DataEnvelope, SearchResult, SearchResultType, Viewer, Visibility } from '../types/models';
+import { capSearchText } from './htmlDocuments';
 
 // TS twin of public.search_workspace (supabase/migrations/*_search.sql), used by the local demo.
 // Same words, prefix rule, partial-match rule, limits and row shape: keep the two in step.
@@ -165,8 +166,8 @@ export function runOwnerSearch(data: DataEnvelope, viewer: Viewer, query: string
   const startsAny = (list: string[], w: string) => list.some((x) => x.startsWith(w));
   const full = all
     .map((c) => {
-      const titleWords = words(c.title);
-      const bodyWords = words(c.body);
+      const titleWords = words(capSearchText(c.title)); // capped like private.search_doc
+      const bodyWords = words(capSearchText(c.body));
       const matches = queryWords.every((w) => startsAny(titleWords, w) || startsAny(bodyWords, w));
       return { ...c, matches, titleHits: queryWords.filter((w) => startsAny(titleWords, w)).length };
     })

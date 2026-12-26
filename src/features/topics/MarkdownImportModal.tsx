@@ -148,7 +148,7 @@ export function MarkdownImportModal({
 
         {existingPageCount > 0 ? (
           <fieldset className={styles.fieldset}>
-            <legend className={styles.label}>Existing pages ({existingPageCount})</legend>
+            <legend className={styles.label}>Existing Markdown pages ({existingPageCount})</legend>
             <div className={styles.radioRow}>
               <label className={styles.radioOption}>
                 <input
@@ -168,12 +168,15 @@ export function MarkdownImportModal({
                   checked={mode === 'replace'}
                   onChange={() => setMode('replace')}
                 />
-                <span>Replace all {existingPageCount} existing pages</span>
+                <span>
+                  Replace {existingPageCount === 1 ? 'the existing Markdown page' : `all ${existingPageCount} existing Markdown pages`}
+                </span>
               </label>
             </div>
             {mode === 'replace' ? (
               <p className={styles.replaceWarning}>
-                Replacing removes existing pages and their completion progress in this topic.
+                Replacing removes the existing Markdown pages and their completion progress in this topic.
+                HTML documents stay.
               </p>
             ) : null}
           </fieldset>

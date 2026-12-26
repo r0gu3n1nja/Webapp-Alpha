@@ -63,13 +63,13 @@ export function extractMediaNames(...texts: string[]): string[] {
   return [...names];
 }
 
-/** Local twin of `private.media_is_shared`: referenced by a link page in a link topic, or a link snippet's description. */
+/** Local twin of `private.media_is_shared`: referenced by a link Markdown page in a link topic, or a link snippet's description. */
 export function isMediaShared(name: string, data: Pick<DataEnvelope, 'topics' | 'pages' | 'snippets'>): boolean {
   if (!MEDIA_NAME.test(name)) return false;
   const ref = mediaSrc(name);
   const linkTopics = new Set(data.topics.filter((t) => t.visibility === 'link').map((t) => t.id));
   return (
-    data.pages.some((p) => p.visibility === 'link' && linkTopics.has(p.topicId) && p.contentMd.includes(ref)) ||
+    data.pages.some((p) => p.visibility === 'link' && p.format !== 'html' && linkTopics.has(p.topicId) && p.contentMd.includes(ref)) ||
     data.snippets.some((s) => s.visibility === 'link' && s.description.includes(ref))
   );
 }

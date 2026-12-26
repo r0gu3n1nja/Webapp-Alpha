@@ -30,7 +30,7 @@ function topic(visibility: Visibility): Topic {
 }
 
 function page(visibility: Visibility): Page {
-  return { ...item(visibility), id: 'page-1', topicId: 'topic-1', title: 'P', contentMd: '', order: 0 };
+  return { ...item(visibility), id: 'page-1', topicId: 'topic-1', title: 'P', contentMd: '', order: 0, format: 'markdown' };
 }
 
 describe('stricterVisibility / getEffectivePageVisibility', () => {
@@ -47,6 +47,10 @@ describe('stricterVisibility / getEffectivePageVisibility', () => {
     expect(getEffectivePageVisibility(page('link'), topic('private'))).toBe('private');
     expect(getEffectivePageVisibility(page('link'), topic('link'))).toBe('link');
     expect(getEffectivePageVisibility(page('private'), topic('link'))).toBe('private');
+  });
+
+  it('is private for an HTML page, which no share link includes yet', () => {
+    expect(getEffectivePageVisibility({ ...page('link'), format: 'html' }, topic('link'))).toBe('private');
   });
 });
 

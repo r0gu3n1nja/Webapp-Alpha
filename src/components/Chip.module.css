@@ -1,0 +1,24 @@
+.chip {
+  max-width: 100%;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-quiet-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-subtle);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  transition: background-color var(--transition-fast);
+}
+
+.chip:hover {
+  background-color: var(--color-border);
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--color-text);
+  background-color: var(--color-text);
+  color: var(--color-bg);
+}

@@ -6,8 +6,10 @@ import {
   isOwner,
 } from '../auth/permissions';
 import type {
+  Backup,
   Base,
   DataEnvelope,
+  DocumentSummary,
   Note,
   NoteAnchor,
   Page,
@@ -19,7 +21,6 @@ import type {
   ThemeMode,
   Topic,
   TopicIconKey,
-  TopicProgressSummary,
   User,
   Viewer,
   Visibility,
@@ -28,22 +29,26 @@ import type {
 import {
   backUpAndReseed,
   readEnvelope,
+  readHtmlSources,
+  readLastDocumentId,
   readLocalMedia,
   readSessionStorage,
   readNotesDrawerOpen,
   writeEnvelope,
+  writeEnvelopeWithHtml,
+  writeLastDocumentId,
   writeLocalMedia,
   writeSessionStorage,
   StoredDataError,
   writeNotesDrawerOpen,
   writeThemePreference,
 } from './envelope';
+import { assertHtmlSource, requireHtmlSource } from './htmlDocuments';
 import { validateBackup } from './ownerImport';
 import type { ImportCounts, ImportTable } from './ownerImport';
 import { checkImportImage, isMediaShared, MediaError } from './media';
 import type { MediaFile } from './media';
 import type { CompressedImage } from '../utils/imageCompress';
-import { buildTopicProgressSummaries } from './queries';
 import { runOwnerSearch, searchRowToResult } from './search';
 import { createSeedData } from './seed';
 import { buildSharedBoard, buildSharedView } from './sharedView';
@@ -61,9 +66,12 @@ import {
   applyDeleteTopic,
   applyImportMarkdown,
   applyReorderPages,
+  applyReplaceHtmlFile,
   applyTogglePageProgress,
   applyUpdatePage,
   applyUpdateTopic,
+  importedPage,
+  newHtmlPage,
   newPage,
   newTopic,
 } from './topicMutations';
@@ -100,6 +108,17 @@ export interface CreatePageInput {
   title: string;
   contentMd?: string;
   visibility?: Visibility;
+  cover?: string;
+}
+
+export interface CreateHtmlPageInput {
+  topicId: string;
+  title: string;
+  /** The visible text, for search only; cut at 200,000 characters. */
+  searchText: string;
+  /** The uploaded file, stored exactly as it is (untrusted). */
+  source: string;
+  cover: string;
 }
 
 export interface CreateNoteInput {
@@ -140,15 +159,32 @@ export interface DataStore {
   getNotesDrawerOpen(): Promise<boolean>;
   saveNotesDrawerOpen(open: boolean): Promise<void>;
 
+  /** The document last opened on this device. */
+  getLastDocumentId(): Promise<string | null>;
+  saveLastDocumentId(id: string): Promise<void>;
+
   getTopics(viewer: Viewer): Promise<Topic[]>;
   getTopic(viewer: Viewer, id: string): Promise<Topic | null>;
   createTopic(viewer: Viewer, input: CreateTopicInput): Promise<Topic>;
   updateTopic(viewer: Viewer, topicId: string, patch: UpdateTopicPatch): Promise<Topic>;
   deleteTopic(viewer: Viewer, topicId: string): Promise<void>;
 
+  /** Every document of the Owner without its contents, newest first. */
+  getLibrary(viewer: Viewer): Promise<DocumentSummary[]>;
   getPagesByTopic(viewer: Viewer, topicId: string): Promise<Page[]>;
   getPage(viewer: Viewer, topicId: string, pageId: string): Promise<Page | null>;
   createPage(viewer: Viewer, input: CreatePageInput): Promise<Page>;
+  /** Saves an HTML document and its file together or not at all; always private, last in its topic. */
+  createHtmlPage(viewer: Viewer, input: CreateHtmlPageInput): Promise<Page>;
+  /** A new file for an HTML document; title, cover and topic stay. */
+  replaceHtmlFile(
+    viewer: Viewer,
+    topicId: string,
+    pageId: string,
+    input: Pick<CreateHtmlPageInput, 'searchText' | 'source'>,
+  ): Promise<Page>;
+  /** The file of an HTML document, or null. Untrusted: never render it in the app's own page. */
+  getHtmlSource(viewer: Viewer, topicId: string, pageId: string): Promise<string | null>;
   updatePage(
     viewer: Viewer,
     topicId: string,
@@ -188,7 +224,6 @@ export interface DataStore {
 
   getProgress(viewer: Viewer): Promise<Progress[]>;
   togglePageProgress(viewer: Viewer, topicId: string, pageId: string): Promise<boolean>;
-  getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]>;
 
   /** Owner: stores an already compressed image and returns its file name (`<uuid>.webp|jpg`). */
   uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string>;
@@ -201,8 +236,8 @@ export interface DataStore {
   deleteMedia(viewer: Viewer, names: string[]): Promise<void>;
   /** Owner: one image's bytes, for the images export. */
   downloadMedia(viewer: Viewer, name: string): Promise<Blob>;
-  /** Owner: everything, board scenes included, for the JSON and Markdown exports. */
-  exportData(viewer: Viewer): Promise<DataEnvelope>;
+  /** Owner: everything, board scenes and HTML files included, for the JSON and Markdown exports. */
+  exportData(viewer: Viewer): Promise<Backup>;
 
   /** Anonymous: what a share link opens (display fields only), or null. */
   getShared(token: string): Promise<SharedView | null>;
@@ -213,7 +248,7 @@ export interface DataStore {
   /** Owner: size of the whole database in bytes (Supabase); null locally or for anyone else. */
   getDatabaseSize(viewer: Viewer): Promise<number | null>;
   /** Owner import of a JSON backup or export. Safe to re-run: existing ids are skipped; link items get new tokens. */
-  importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts>;
+  importBackup(viewer: Viewer, data: Backup): Promise<ImportCounts>;
   /** Owner: stores an exported image under its own name (checked by checkImportImage). False if that name exists. */
   importMedia(viewer: Viewer, name: string, file: Blob): Promise<boolean>;
   resetDemoData(viewer: Viewer): Promise<void>;
@@ -224,6 +259,30 @@ export interface DataStore {
 
 /** Local demo cap on stored image data (data-URL characters), so the demo stays inside localStorage. */
 const LOCAL_MEDIA_CAP_CHARS = 3_000_000;
+
+/** Local demo cap on HTML files (characters, all documents together), for the same reason. */
+const LOCAL_HTML_CAP_CHARS = 1_500_000;
+
+/** Files kept after recovering unreadable data have no page, so nobody could delete them: they don't count. */
+function assertHtmlFits({ pages }: DataEnvelope, sources: Record<string, string>): void {
+  if (pages.reduce((sum, page) => sum + (sources[page.id]?.length ?? 0), 0) > LOCAL_HTML_CAP_CHARS) {
+    throw new Error(
+      "This browser demo keeps about 1.5 MB of HTML files in all, and this file doesn't fit. Delete an HTML document, or use a smaller file.",
+    );
+  }
+}
+
+/** Saves the envelope and drops the files of pages it no longer has. */
+function writeWithoutPages(envelope: DataEnvelope, removedPageIds: string[]): void {
+  const sources = readHtmlSources();
+  const removed = removedPageIds.filter((id) => id in sources);
+  if (removed.length === 0) {
+    writeEnvelope(envelope);
+    return;
+  }
+  removed.forEach((id) => delete sources[id]);
+  writeEnvelopeWithHtml(envelope, sources);
+}
 
 /** Decoded in place: fetch(dataUrl) would need `data:` in a future connect-src. */
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -331,6 +390,14 @@ export class LocalStorageStore implements DataStore {
     writeNotesDrawerOpen(open);
   }
 
+  async getLastDocumentId(): Promise<string | null> {
+    return readLastDocumentId();
+  }
+
+  async saveLastDocumentId(id: string): Promise<void> {
+    writeLastDocumentId(id);
+  }
+
   async getTopics(viewer: Viewer): Promise<Topic[]> {
     return readEnvelope()
       .topics.filter((topic) => canView(viewer, topic))
@@ -367,8 +434,19 @@ export class LocalStorageStore implements DataStore {
 
   async deleteTopic(viewer: Viewer, topicId: string): Promise<void> {
     assertCanEdit(viewer, findTopic(topicId));
-    writeEnvelope(applyDeleteTopic(readEnvelope(), topicId));
+    const envelope = readEnvelope();
+    writeWithoutPages(
+      applyDeleteTopic(envelope, topicId),
+      envelope.pages.filter((page) => page.topicId === topicId).map((page) => page.id),
+    );
     this.notify();
+  }
+
+  async getLibrary(viewer: Viewer): Promise<DocumentSummary[]> {
+    return readEnvelope()
+      .pages.filter((page) => canView(viewer, page))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.order - b.order)
+      .map(({ contentMd: _contentMd, ...document }) => document);
   }
 
   async getPagesByTopic(viewer: Viewer, topicId: string): Promise<Page[]> {
@@ -390,20 +468,58 @@ export class LocalStorageStore implements DataStore {
     return page && canViewPage(viewer, page, topic) ? forViewer(viewer, page) : null;
   }
 
-  async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
+  /** Checks the topic of a new page and finds the place after its last one. */
+  private newPagePlace(viewer: Viewer, topicId: string): { envelope: DataEnvelope; owner: User; order: number } {
     const envelope = readEnvelope();
-    const topic = envelope.topics.find((item) => item.id === input.topicId);
+    const topic = envelope.topics.find((item) => item.id === topicId);
     const owner = assertCanEdit(viewer, topic);
     if (!topic) {
       throw new Error('Select a valid topic before adding a page.');
     }
-    const topicPages = envelope.pages.filter((page) => page.topicId === input.topicId);
-    const nextOrder = topicPages.reduce((max, item) => Math.max(max, item.order), -1) + 1;
-    const page = newPage(owner, input, nextOrder);
+    const topicPages = envelope.pages.filter((page) => page.topicId === topicId);
+    return { envelope, owner, order: topicPages.reduce((max, item) => Math.max(max, item.order), -1) + 1 };
+  }
+
+  async createPage(viewer: Viewer, input: CreatePageInput): Promise<Page> {
+    const { envelope, owner, order } = this.newPagePlace(viewer, input.topicId);
+    const page = newPage(owner, input, order);
 
     writeEnvelope({ ...envelope, pages: [...envelope.pages, page] });
     this.notify();
     return page;
+  }
+
+  async createHtmlPage(viewer: Viewer, input: CreateHtmlPageInput): Promise<Page> {
+    const { envelope, owner, order } = this.newPagePlace(viewer, input.topicId);
+    assertHtmlSource(input.source);
+    const page = newHtmlPage(owner, input, order);
+    const sources = { ...readHtmlSources(), [page.id]: input.source };
+    const next = { ...envelope, pages: [...envelope.pages, page] };
+    assertHtmlFits(next, sources);
+    writeEnvelopeWithHtml(next, sources);
+    this.notify();
+    return page;
+  }
+
+  async replaceHtmlFile(
+    viewer: Viewer,
+    topicId: string,
+    pageId: string,
+    input: Pick<CreateHtmlPageInput, 'searchText' | 'source'>,
+  ): Promise<Page> {
+    assertCanEdit(viewer, findPage(topicId, pageId));
+    assertHtmlSource(input.source);
+    const { nextEnvelope, updated } = applyReplaceHtmlFile(readEnvelope(), topicId, pageId, input.searchText);
+    const sources = { ...readHtmlSources(), [pageId]: input.source };
+    assertHtmlFits(nextEnvelope, sources);
+    writeEnvelopeWithHtml(nextEnvelope, sources);
+    this.notify();
+    return updated;
+  }
+
+  async getHtmlSource(viewer: Viewer, topicId: string, pageId: string): Promise<string | null> {
+    const page = await this.getPage(viewer, topicId, pageId);
+    return page?.format === 'html' ? readHtmlSources()[pageId] ?? null : null;
   }
 
   async updatePage(
@@ -426,7 +542,7 @@ export class LocalStorageStore implements DataStore {
 
   async deletePage(viewer: Viewer, topicId: string, pageId: string): Promise<void> {
     assertCanEdit(viewer, findPage(topicId, pageId));
-    writeEnvelope(applyDeletePage(readEnvelope(), topicId, pageId));
+    writeWithoutPages(applyDeletePage(readEnvelope(), topicId, pageId), [pageId]);
     this.notify();
   }
 
@@ -600,14 +716,6 @@ export class LocalStorageStore implements DataStore {
     return completed;
   }
 
-  async getTopicProgressSummaries(viewer: Viewer): Promise<TopicProgressSummary[]> {
-    return buildTopicProgressSummaries(readEnvelope(), viewer).map((summary) => ({
-      ...summary,
-      topic: forViewer(viewer, summary.topic),
-      currentPage: summary.currentPage ? forViewer(viewer, summary.currentPage) : null,
-    }));
-  }
-
   async uploadMedia(viewer: Viewer, image: CompressedImage): Promise<string> {
     assertOwner(viewer);
     const name = `${crypto.randomUUID()}.${image.ext}`;
@@ -666,9 +774,15 @@ export class LocalStorageStore implements DataStore {
     return dataUrlToBlob(entry.dataUrl);
   }
 
-  async exportData(viewer: Viewer): Promise<DataEnvelope> {
+  async exportData(viewer: Viewer): Promise<Backup> {
     assertOwner(viewer);
-    return readEnvelope();
+    const envelope = readEnvelope();
+    const sources = readHtmlSources();
+    const htmlPages = envelope.pages.filter((page) => page.format === 'html');
+    return {
+      ...envelope,
+      htmlSources: Object.fromEntries(htmlPages.map((page) => [page.id, requireHtmlSource(page, sources[page.id])])),
+    };
   }
 
   async deleteMedia(viewer: Viewer, names: string[]): Promise<void> {
@@ -695,7 +809,7 @@ export class LocalStorageStore implements DataStore {
     return null;
   }
 
-  async importBackup(viewer: Viewer, data: DataEnvelope): Promise<ImportCounts> {
+  async importBackup(viewer: Viewer, data: Backup): Promise<ImportCounts> {
     const owner = assertOwner(viewer);
     const problems = validateBackup(data);
     if (problems.length > 0) {
@@ -722,22 +836,31 @@ export class LocalStorageStore implements DataStore {
       .map((entry) => ({ ...entry, userId: owner.id }));
     counts.progress = { sent: data.progress.length, added: freshProgress.length };
 
-    writeEnvelope({
+    const next: DataEnvelope = {
       ...envelope,
       topics: merge('topics', envelope.topics, data.topics, token),
-      pages: merge('pages', envelope.pages, data.pages, own),
+      pages: merge('pages', envelope.pages, data.pages, (page) => own(importedPage(page))),
       notes: merge('notes', envelope.notes, data.notes, own),
       snippets: merge('snippets', envelope.snippets, data.snippets, token),
       whiteboards: merge('whiteboards', envelope.whiteboards, data.whiteboards, token),
       progress: [...envelope.progress, ...freshProgress],
-    });
+    };
+    const known = new Set(envelope.pages.map((page) => page.id));
+    const freshHtml = data.pages.filter((page) => page.format === 'html' && !known.has(page.id));
+    if (freshHtml.length > 0) {
+      const sources = { ...readHtmlSources(), ...Object.fromEntries(freshHtml.map((page) => [page.id, data.htmlSources[page.id]])) };
+      assertHtmlFits(next, sources);
+      writeEnvelopeWithHtml(next, sources);
+    } else {
+      writeEnvelope(next);
+    }
     this.notify();
     return counts;
   }
 
   async resetDemoData(viewer: Viewer): Promise<void> {
     assertOwner(viewer);
-    writeEnvelope(createSeedData());
+    writeEnvelopeWithHtml(createSeedData(), {});
     this.notify();
   }
 

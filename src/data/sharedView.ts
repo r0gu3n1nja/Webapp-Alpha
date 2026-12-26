@@ -23,7 +23,8 @@ export function buildSharedView(envelope: DataEnvelope, token: string): SharedVi
   const topic = envelope.topics.find((t) => canViewByShareToken(t, token));
   if (topic) {
     const pages = envelope.pages
-      .filter((p) => p.topicId === topic.id && p.visibility === 'link')
+      // HTML documents stay out until they have their own share links (v2 step 5).
+      .filter((p) => p.topicId === topic.id && p.visibility === 'link' && p.format !== 'html')
       .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
     const snippets = envelope.snippets
       .filter((s) => s.topicId === topic.id && s.visibility === 'link')

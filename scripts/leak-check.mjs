@@ -14,6 +14,8 @@
 // route runs under the production CSP; any CSP violation fails, except Excalidraw's esm.sh font
 // fallbacks (blocked before they leave; any esm.sh request the CSP did not block fails) and its
 // skipped glyph subsetting (accepted, see README).
+// HTML documents (v2 step 3): no share payload or view carries one or points at it, and a hostile file
+// uploaded through the real screen never runs, with the CSP and without it. The library shows no full contents.
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -121,12 +123,45 @@ const V1 = {
   progress: [],
 };
 
+// HTML documents (v2 step 3). Apart from V2, so the checks on V2 keep their exact counts.
+// Every way to run sets LEAK_RAN and calls leakRan, a binding (newPage) that also remembers across page loads.
+const EXTERNAL = 'https://example.invalid';
+const trap = (how) => `window.LEAK_RAN='${how}';window.leakRan('${how}')`;
+const MARKUP = `<img src="${EXTERNAL}/text.png" onerror="${trap('text')}">`;
+const escapeHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const hostileHtml = (name) => `<!doctype html>
+<html><head><title>${name}-title ${escapeHtml(MARKUP)}</title>
+<script>${trap('inline script')}</script>
+<script src="${EXTERNAL}/script.js"></script>
+<link rel="stylesheet" href="${EXTERNAL}/style.css">
+</head><body>
+<p>${name}-text ${escapeHtml(MARKUP)}</p>
+<img src="${EXTERNAL}/image.png" onerror="${trap('img onerror')}">
+<svg onload="${trap('svg onload')}"></svg>
+<iframe src="javascript:parent.LEAK_RAN='iframe';parent.leakRan('iframe')"></iframe>
+<!-- ${name}-source -->
+</body></html>`;
+const TRAPS = ['text', 'inline script', 'img onerror', 'svg onload', 'iframe'];
+
+const FILLER = 'filler words '.repeat(2000);
+const htmlPage = { ...base(16, 'link'), topicId: linkTopic.id, title: `PRIVATE-html-title ${MARKUP}`, contentMd: `PRIVATE-html-text ${MARKUP} ${FILLER} PRIVATE-html-deep-text`, format: 'html', order: 4 };
+const HTML_SOURCES = { [htmlPage.id]: hostileHtml('PRIVATE-html') };
+const longPage = { ...base(17, 'private'), topicId: privTopic.id, title: 'Long Markdown document', contentMd: `Long document start. ${FILLER} DEEP-markdown-canary`, order: 1 };
+const htmlRefPage = {
+  ...base(18, 'link'), topicId: linkTopic.id, title: 'LINK-html-ref-page', order: 5,
+  contentMd: `LINK-html-ref-body [PRIVATE-html-link](/topics/${linkTopic.id}/${htmlPage.id}) and [PRIVATE-html-ref]\n\n[PRIVATE-html-ref]: /topics/${linkTopic.id}/${htmlPage.id}`,
+};
+const boardOnHtmlPage = { ...base(44, 'link'), title: 'LINK-board-on-html-page', scene: { elements: [] }, topicId: linkTopic.id, pageId: htmlPage.id };
+const V2_HTML = { ...V2, pages: [...V2.pages, htmlPage, longPage, htmlRefPage], whiteboards: [...V2.whiteboards, boardOnHtmlPage] };
+// None of these may reach a share payload or view (every PRIVATE- text is checked as well).
+const HTML_CANARIES = [htmlPage.id, 'PRIVATE-html-title', 'PRIVATE-html-text', 'PRIVATE-html-deep-text', 'PRIVATE-html-source', EXTERNAL];
+
 const LINK_TITLES = [linkTopic.name, linkTopic.description, linkPage.title, linkPage2.title, embedsPage.title, linkSnippet.title, boardOnPrivPage.title, boardOnLinkPage.title];
 const PRIVATE_TITLES = [privTopic.name, privTopic.description, privPageInLink.title, privPage.title, note.title, inlineNote.title, inlineNote.contentMd, privSnippet.title, privBoard.title, crossTopicSnippet.title, 'PRIVATE-body', 'PRIVATE-tag', 'PRIVATE-code'];
 const ALL_TITLES = [...PRIVATE_TITLES, ...LINK_TITLES];
 
 const APP_ROUTES = [
-  '/', '/notes', '/snippets', '/boards', '/settings', '/shared', '/no-such-route',
+  '/', '/upload', '/notes', '/snippets', '/boards', '/settings', '/shared', '/no-such-route',
   '/search?q=PRIVATE', '/search?q=LINK', '/search?q=body&type=page',
   `/topics/${linkTopic.id}`, `/topics/${privTopic.id}`,
   ...V2.pages.map((p) => `/topics/${p.topicId}/${p.id}`),
@@ -156,6 +191,13 @@ const SHARE_ROUTES = [
   [`/s/${TOK.board}/boards/${boardOnPrivPage.id}`, null],
   ...['old-page-token', 'not-a-token', privTopic.id, linkTopic.id, note.id].map((t) => [`/s/${t}`, null]),
 ];
+// The same share links with an HTML document in the topic (V2_HTML), and share URLs aimed at that document.
+const HTML_SHARE_ROUTES = [
+  ...SHARE_ROUTES,
+  [`${T}/pages/${htmlRefPage.id}`, [htmlRefPage.title, 'LINK-html-ref-body', 'Unavailable item']],
+  [`${T}/boards/${boardOnHtmlPage.id}`, [boardOnHtmlPage.title]],
+  ...[`${T}/pages`, `${T}/snippets`, `${T}/boards`, `/s/${TOK.snippet}/pages`, `/s/${TOK.board}/pages`, '/s'].map((path) => [`${path}/${htmlPage.id}`, null]),
+];
 // The page's internal links point into the share view, never into the app.
 const SHARED_LINKS = [`${T}/snippets/${linkSnippet.id}`, `${T}/boards/${boardOnLinkPage.id}`, `${T}/pages/${linkPage2.id}`];
 const EMBED_LINKS = [`${T}/snippets/${linkSnippet.id}`, `${T}/boards/${boardOnLinkPage.id}`, `${T}/boards/${boardOnPrivPage.id}`];
@@ -184,18 +226,21 @@ async function snapshot(page) {
   return `${await page.content()}\n${await page.evaluate(() => document.body.innerText)}`;
 }
 
-async function newPage(browser, { envelope, session }) {
-  const context = await browser.newContext();
+async function newPage(browser, { envelope, session, html, bypassCSP = false }) {
+  const context = await browser.newContext({ bypassCSP });
+  await context.exposeBinding('leakRan', ({ page: from }, how) => fail(`an HTML document ran code (${how}) on ${from.url()}`));
+  if (html) await context.route(`${EXTERNAL}/**`, (request) => request.abort()); // counted below, but never really sent
   await context.addInitScript(
-    ([data, sess, media]) => {
+    ([data, sess, media, htmlSources]) => {
       if (sessionStorage.getItem('leak-seeded')) return; // seed once per tab, then let the app own storage
       sessionStorage.setItem('leak-seeded', '1');
       localStorage.clear();
       localStorage.setItem('learning_hub_data', JSON.stringify(data));
       localStorage.setItem('learning_hub_media', JSON.stringify(media));
+      if (htmlSources) localStorage.setItem('learning_hub_html', JSON.stringify(htmlSources));
       if (sess !== undefined) localStorage.setItem('learning_hub_session', JSON.stringify(sess));
     },
-    [envelope, session, MEDIA],
+    [envelope, session, MEDIA, html],
   );
   const page = await context.newPage();
   const host = (request) => new URL(request.url()).hostname;
@@ -237,8 +282,114 @@ async function checkPayloads() {
   if (payloads.filter(([, payload]) => payload).length !== 5) fail('positive control: expected 3 share views and 2 shared boards');
 }
 
+// 0b. The same payloads with an HTML document in the topic.
+const typedAddresses = []; // ways of typing an address that keep the item's id in the payload
+async function checkHtmlPayloads() {
+  const { module } = await runnerImport('./src/data/sharedView.ts', { configFile: false, logLevel: 'silent' });
+  const topicView = module.buildSharedView(V2_HTML, TOK.topic);
+  const payloads = [
+    ['get_shared topic', topicView],
+    ['get_shared snippet', module.buildSharedView(V2_HTML, TOK.snippet)],
+    ['get_shared board', module.buildSharedView(V2_HTML, TOK.board)],
+    ['get_shared_board on the HTML page', module.buildSharedBoard(V2_HTML, TOK.topic, boardOnHtmlPage.id)],
+  ];
+  for (const [name, payload] of payloads) {
+    if (!payload) fail(`positive control: ${name} is empty with an HTML document`);
+    const json = JSON.stringify(payload);
+    for (const canary of [...HTML_CANARIES, 'PRIVATE-']) if (json.includes(canary)) fail(`${name} payload carries "${canary}" of an HTML document`);
+  }
+  const ids = (list) => list.map((item) => item.id).sort().join();
+  if (ids(topicView.pages) !== ids([linkPage, linkPage2, embedsPage, htmlRefPage])) fail(`shared topic lists other pages than its Markdown ones: ${ids(topicView.pages)}`);
+  const board = topicView.boards.find((b) => b.id === boardOnHtmlPage.id);
+  if (!board || board.pageId !== null) fail(`the shared board on the HTML page is ${JSON.stringify(board)}, expected pageId null`);
+
+  // An address in a shared page's own text: an HTML document is treated exactly like a private Markdown page.
+  const asPayload = (target, write) => {
+    const page = { ...linkPage, contentMd: write(`/topics/${linkTopic.id}/${target.id}`) };
+    return JSON.stringify(module.buildSharedView({ ...V2_HTML, pages: [page, privPageInLink, htmlPage] }, TOK.topic)).replaceAll(target.id, 'TARGET-ID');
+  };
+  const links = [(to) => `[x](${to})`, (to) => `[x](<${to}> "t")`, (to) => `[page](${to} "embed")`, (to) => `[x][r]\n\n[r]: ${to}`];
+  const typed = [(to) => to, (to) => `\`${to}\``, (to) => ORIGIN + to, (to) => `[x](${ORIGIN}${to})`];
+  for (const write of [...links, ...typed]) {
+    const payload = asPayload(htmlPage, write);
+    if (payload !== asPayload(privPageInLink, write)) fail(`"${write('ADDRESS')}" to an HTML document is shared differently from one to a private page`);
+    if (!payload.includes('TARGET-ID')) continue;
+    if (links.includes(write)) fail(`"${write('ADDRESS')}" to an HTML document keeps its id in the payload`);
+    else typedAddresses.push(write('ADDRESS'));
+  }
+}
+
+/** No code ran, no frame or plug-in element. A request to another host fails in newPage. */
+async function assertInert(page, step) {
+  const seen = await snapshot(page);
+  const found = await page.evaluate(() => ({ ran: window.LEAK_RAN, embedded: document.querySelectorAll('iframe, object, embed').length }));
+  if (found.ran !== undefined) fail(`${step}: an HTML document ran code (${found.ran})`);
+  if (found.embedded || page.frames().length > 1) fail(`${step}: the page has an iframe, object or embed`);
+  return seen;
+}
+
+/** 7. A hostile file through the real upload screen, then every screen that shows something of it. */
+async function checkUpload(browser, bypassCSP) {
+  const mode = bypassCSP ? 'upload without CSP' : 'upload';
+  const { context, page } = await newPage(browser, { envelope: V2_HTML, session: { userId: OWNER.id }, html: HTML_SOURCES, bypassCSP });
+  page.setDefaultTimeout(15000);
+  const source = hostileHtml('UPLOADED');
+  const file = (name) => ({ name: `${name} <img src=x onerror=${trap('file name')}>.html`, mimeType: 'text/html', buffer: Buffer.from(source) });
+  /** The step must show `text`, so a screen that never came can't pass. */
+  const step = async (name, text) => {
+    await page.getByText(text).first().waitFor().catch(() => fail(`${mode}, ${name}: "${text}" never showed`));
+    return assertInert(page, `${mode}, ${name}`);
+  };
+
+  await page.goto(`${ORIGIN}/upload`);
+  await step('choose', 'Drop a Markdown or HTML file here');
+  await page.setInputFiles('input[type="file"]', file('first'));
+  await step('check', 'is ready');
+  if ((await page.inputValue('#upload-title')) !== `UPLOADED-title ${MARKUP}`) fail(`${mode}: the title is not the file's own`);
+  await page.getByRole('button', { name: linkTopic.name, exact: true }).click();
+  await page.getByRole('button', { name: 'Add to library' }).click();
+  await step('saved', 'is in your library');
+  await page.getByRole('link', { name: 'Open', exact: true }).click();
+  await step('HTML screen', 'Download file');
+  const uploadedId = new URL(page.url()).pathname.split('/').pop();
+  await page.setInputFiles('input[type="file"]', file('second'));
+  await step('replace dialog', 'Replace file?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace', exact: true }).click();
+  await step('replaced', 'File replaced.');
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem('learning_hub_html'))[key], uploadedId);
+  if (stored !== source) fail(`${mode}: the stored file is not the uploaded one`);
+
+  await page.keyboard.press('Control+k');
+  await page.fill('#quick-search-input', 'UPLOADED');
+  await page.getByRole('dialog').getByText('UPLOADED-title').first().waitFor();
+  await assertInert(page, `${mode}, quick search`);
+  const text = `UPLOADED-title ${MARKUP}`;
+  for (const [route, shown] of [
+    ['/', text],
+    ['/search?q=UPLOADED', 'UPLOADED-text'],
+    [`/topics/${linkTopic.id}`, text],
+    [`/topics/${linkTopic.id}/${uploadedId}`, 'Download file'],
+    [`/topics/${linkTopic.id}/${htmlPage.id}`, 'Download file'],
+  ]) {
+    await page.goto(ORIGIN + route);
+    await step(route, shown);
+  }
+  for (const [route, shown] of [
+    [T, linkTopic.name],
+    [`${T}/pages/${htmlRefPage.id}`, 'LINK-html-ref-body'],
+    [`${T}/pages/${uploadedId}`, 'Not available'],
+    [`${T}/pages/${htmlPage.id}`, 'Not available'],
+  ]) {
+    await page.goto(ORIGIN + route);
+    const seen = await step(route, shown);
+    for (const canary of ['UPLOADED-', uploadedId, ...HTML_CANARIES]) if (seen.includes(canary)) fail(`${mode}, ${route} shows "${canary}"`);
+  }
+  await context.close();
+}
+
 async function run() {
   await checkPayloads();
+  await checkHtmlPayloads();
   if (!(await fetch(ORIGIN)).headers.get('content-security-policy')?.includes("default-src 'self'")) fail('vite preview sends no CSP (vite.config.ts preview.headers)');
   const browser = await chromium.launch();
   try {
@@ -382,6 +533,71 @@ async function run() {
       }
       await context.close();
     }
+
+    // 5. Anonymous share views with an HTML document in the shared topic: nothing of it shows.
+    {
+      const { context, page } = await newPage(browser, { envelope: V2_HTML, html: HTML_SOURCES });
+      const unavailable = new Set();
+      for (const [route, expected] of HTML_SHARE_ROUTES) {
+        await page.goto(ORIGIN + route);
+        if (expected && (route.includes('/boards/') || route === `/s/${TOK.board}`)) {
+          await page.waitForSelector('canvas', { timeout: 15000 }).catch(() => fail(`${route}: board canvas never loaded`));
+        }
+        const seen = await assertInert(page, `anonymous ${route}`);
+        for (const canary of [...HTML_CANARIES, 'PRIVATE-']) if (seen.includes(canary)) fail(`anonymous ${route} shows "${canary}" of an HTML document`);
+        for (const title of expected ?? ['Not available']) if (!seen.includes(title)) fail(`anonymous ${route} is missing "${title}" (with an HTML document)`);
+        if (!expected) unavailable.add(await page.evaluate(() => document.body.innerHTML));
+      }
+      if (unavailable.size !== 1) fail(`share URLs that open nothing show ${unavailable.size} different screens, expected 1`);
+      await context.close();
+    }
+
+    // 6. Owner: the HTML document has its screen and its file (so the fixture is real), and the library
+    // shows a short excerpt only, whichever document is under "Continue reading".
+    {
+      const { context, page } = await newPage(browser, { envelope: V2_HTML, session: { userId: OWNER.id }, html: HTML_SOURCES });
+      page.setDefaultTimeout(15000);
+      for (const [doc, start] of [[htmlPage, 'PRIVATE-html-text'], [longPage, 'Long document start.']]) {
+        await page.goto(`${ORIGIN}/topics/${doc.topicId}/${doc.id}`);
+        if (doc === htmlPage) {
+          const button = page.getByRole('button', { name: 'Download file' });
+          await button.waitFor();
+          const seen = await assertInert(page, 'owner HTML screen');
+          if ((await page.locator('h1').innerText()) !== htmlPage.title) fail('positive control: the Owner does not see the title of the HTML document');
+          for (const canary of ['PRIVATE-html-text', 'PRIVATE-html-source']) if (seen.includes(canary)) fail(`owner HTML screen shows "${canary}"`);
+          const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+          if (readFileSync(await download.path(), 'utf8') !== HTML_SOURCES[htmlPage.id]) fail('positive control: the Owner does not get the HTML file as stored');
+        } else {
+          await page.getByText(start).first().waitFor();
+        }
+        await page.goto(`${ORIGIN}/`);
+        await page.locator('h1', { hasText: doc.title }).waitFor();
+        await page.getByText(start).first().waitFor();
+        const seen = await assertInert(page, 'library');
+        for (const { title } of V2_HTML.pages) if (!seen.includes(title)) fail(`positive control: the library does not list "${title}"`);
+        for (const canary of ['DEEP-markdown-canary', 'PRIVATE-html-deep-text', 'PRIVATE-html-source']) {
+          if (seen.includes(canary)) fail(`the library holds the full contents of a document ("${canary}")`);
+        }
+      }
+      await context.close();
+    }
+
+    // 7. Positive control first: opened as a page, the file runs every trap. Then through the app, also without the
+    // CSP: with it, a file put in the page would be stopped by the CSP, and the app itself must not run it either.
+    {
+      const context = await browser.newContext();
+      const ran = new Set();
+      await context.exposeBinding('leakRan', (_source, how) => void ran.add(how));
+      await context.route(`${EXTERNAL}/**`, (request) => request.abort());
+      const page = await context.newPage();
+      await page.setContent(hostileHtml('CONTROL') + MARKUP);
+      await page.waitForTimeout(500);
+      for (const how of TRAPS) if (!ran.has(how)) fail(`positive control: the hostile file never ran its "${how}" code`);
+      await context.close();
+      for (const bypassCSP of [false, true]) {
+        await checkUpload(browser, bypassCSP).catch((error) => fail(`upload ${bypassCSP ? 'without' : 'with'} CSP stopped early: ${error.stack}`));
+      }
+    }
   } finally {
     await browser.close();
   }
@@ -391,6 +607,8 @@ const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--stric
 try {
   await waitForServer();
   await run();
+} catch (error) {
+  fail(`stopped early: ${error.stack}`); // so the failures found before it are still listed
 } finally {
   server.kill();
 }
@@ -401,5 +619,8 @@ if (failures.length > 0) {
 }
 console.log(
   `Leak check passed: share payloads, ${SHARE_ROUTES.length} share routes (anonymous), ${APP_ROUTES.length} app routes ` +
-    `(signed out and Owner), v1 migration, requests only to ${[...ALLOWED_HOSTS].join(', ')}.`,
+    `(signed out and Owner), v1 migration, HTML documents (${HTML_SHARE_ROUTES.length} share routes, upload with and without CSP), requests only to ${[...ALLOWED_HOSTS].join(', ')}.`,
 );
+if (typedAddresses.length > 0) {
+  console.log(`Known, same as for a private Markdown page: an item's id stays in a shared page that types its address as ${typedAddresses.join(' or ')}.`);
+}

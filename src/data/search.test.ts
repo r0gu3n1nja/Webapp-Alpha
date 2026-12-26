@@ -65,6 +65,13 @@ describe('local search (twin of search_workspace)', () => {
     expect(results.some((r) => r.partial)).toBe(false);
   });
 
+  it('finds words in the first 200,000 characters only, like private.search_doc', async () => {
+    const contentMd = `earlymark ${'x '.repeat(100_000)} latemark`;
+    const page = await store.createPage(OWNER, { topicId: ids.topic, title: 'Long', contentMd });
+    expect((await store.search(OWNER, 'earlymark')).map((r) => [r.id, r.partial])).toEqual([[page.id, false]]);
+    expect((await store.search(OWNER, 'latemark')).map((r) => [r.id, r.partial])).toEqual([[page.id, true]]);
+  });
+
   it('returns nothing for blank or word-less queries', async () => {
     expect(await store.search(OWNER, '   ')).toEqual([]);
     expect(await store.search(OWNER, '!!!')).toEqual([]);

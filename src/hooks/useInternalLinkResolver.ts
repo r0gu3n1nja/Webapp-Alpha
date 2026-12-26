@@ -15,27 +15,17 @@ export type InternalLinkResolver = (href: string) => InternalLinkResolution | nu
 export function useInternalLinkResolver(viewer: Viewer): InternalLinkResolver {
   const { data } = useAsyncResource<AccessibleTitleIndex>(
     async () => {
-      const [topics, notes, snippets, whiteboards] = await Promise.all([
+      const [topics, documents, notes, snippets, whiteboards] = await Promise.all([
         dataStore.getTopics(viewer),
+        dataStore.getLibrary(viewer),
         dataStore.getNotes(viewer),
         dataStore.getSnippets(viewer),
         dataStore.getWhiteboards(viewer),
       ]);
 
-      const pagesByTopic = await Promise.all(
-        topics.map((topic) => dataStore.getPagesByTopic(viewer, topic.id)),
-      );
-
-      const pageMap = new Map<string, string>();
-      for (const topicPages of pagesByTopic) {
-        for (const page of topicPages) {
-          pageMap.set(`${page.topicId}/${page.id}`, page.title);
-        }
-      }
-
       return {
         topics: new Map(topics.map((topic) => [topic.id, topic.name])),
-        pages: pageMap,
+        pages: new Map(documents.map((page) => [`${page.topicId}/${page.id}`, page.title])),
         notes: new Map(notes.map((note) => [note.id, note.title])),
         snippets: new Map(snippets.map((snippet) => [snippet.id, snippet.title])),
         whiteboards: new Map(whiteboards.map((board) => [board.id, board.title])),

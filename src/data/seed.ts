@@ -96,6 +96,7 @@ export function createSeedData(): DataEnvelope {
         visibility: 'private',
         title: 'What is Cribl?',
         order: 0,
+        format: 'markdown',
         contentMd: `# What is Cribl?
 
 Cribl Stream sits between telemetry sources and analytics destinations so you can filter, enrich, mask, and route events before paying ingestion costs.
@@ -125,6 +126,7 @@ functions:
         visibility: 'private',
         title: 'Inside a Worker',
         order: 1,
+        format: 'markdown',
         contentMd: `# Inside a Worker
 
 A Worker Node runs one primary API process plus multiple Worker Processes pinned to available CPU cores.
@@ -152,6 +154,7 @@ ps -eo pid,ppid,cmd,%cpu,%mem --sort=-%cpu | head -n 10
         visibility: 'private',
         title: 'Deployment types',
         order: 2,
+        format: 'markdown',
         contentMd: `# Deployment types
 
 Compare single-instance labs, distributed self-managed clusters, and hybrid cloud setups.
@@ -174,6 +177,7 @@ Compare single-instance labs, distributed self-managed clusters, and hybrid clou
         visibility: 'link',
         title: 'Parsing and Line Breaking',
         order: 0,
+        format: 'markdown',
         contentMd: `# Parsing and Line Breaking
 
 Configure \`SHOULD_LINEMERGE\`, \`LINE_BREAKER\`, and \`TIME_PREFIX\` explicitly in \`props.conf\` to keep indexing throughput predictable.
@@ -190,6 +194,7 @@ Configure \`SHOULD_LINEMERGE\`, \`LINE_BREAKER\`, and \`TIME_PREFIX\` explicitly
         visibility: 'link',
         title: 'LogScale Query Basics',
         order: 0,
+        format: 'markdown',
         contentMd: `# LogScale Query Basics
 
 Filter early using tagged fields such as \`#event_simpleName\` before running regex extractions or aggregations.

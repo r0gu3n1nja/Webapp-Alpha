@@ -17,6 +17,7 @@ import { useInternalLinkResolver } from '../../hooks/useInternalLinkResolver';
 import { usePageReaderData } from '../../hooks/useTopicData';
 import type { Visibility } from '../../types/models';
 import { formatRelativeTime } from '../../utils/dates';
+import { HtmlDocumentPage } from './HtmlDocumentPage';
 import { useInlineNotes } from './InlineNotes';
 import { NOTES_DRAWER_ID, PageNotesPanel } from './PageNotesPanel';
 import { PageSwitcher } from './PageSwitcher';
@@ -44,6 +45,14 @@ export function PageReaderPage() {
     pageTitle: page?.title ?? '',
     notes: data?.pageNotes ?? [],
   });
+
+  const loadedPageId = page?.id;
+  useEffect(() => {
+    if (loadedPageId) {
+      // Only decides what "Continue reading" shows, so a failure is not worth a message.
+      dataStore.saveLastDocumentId(loadedPageId).catch(() => undefined);
+    }
+  }, [loadedPageId]);
 
   // Narrow screens show the drawer over the page; there it starts closed and isn't remembered.
   const [overlay, setOverlay] = useState(() => window.matchMedia(NARROW).matches);
@@ -125,7 +134,7 @@ export function PageReaderPage() {
         description="This page does not exist or you do not have permission to view it."
         action={
           <Link to="/" className={styles.backLink}>
-            Back to Home
+            Back to library
           </Link>
         }
       />
@@ -134,6 +143,20 @@ export function PageReaderPage() {
 
   const pages = data?.pages ?? [];
   const completedSet = new Set(data?.completedPageIds ?? []);
+
+  if (page.format === 'html') {
+    return (
+      <HtmlDocumentPage
+        key={page.id}
+        topic={topic}
+        page={page}
+        pages={pages}
+        completedPageIds={completedSet}
+        editable={editable}
+      />
+    );
+  }
+
   const isCompleted = completedSet.has(page.id);
   const pageNotes = data?.pageNotes ?? [];
 
@@ -199,7 +222,7 @@ export function PageReaderPage() {
         <div className={styles.topLeft}>
           <nav className={styles.breadcrumb} aria-label="Breadcrumb">
             <Link to="/" className={styles.crumbLink}>
-              Topics
+              Library
             </Link>
             <span aria-hidden="true">/</span>
             <PageSwitcher
